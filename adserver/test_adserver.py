@@ -158,6 +158,21 @@ class Server(unittest.TestCase):
         self.assertEqual([f.text for f in root.iter("MediaFile")],
                          ["https://cdn.test/ads/legit/ad.mp4", "https://cdn.test/ads/legit/index.m3u8"])
 
+    def test_each_ad_carries_the_ids_of_its_own_hand_ids_json(self):
+        # The tampered ad's hand_ids.json has a changed HAND ID (ad-packaging
+        # writes it). The ad server has no special case for it: both
+        # extensions carry what the file says.
+        changed = "10.23/AAAA-AAAA-AAAA-AAAA-FFFF"
+        self.write(self.bridge / "legit", json.dumps(hand_ids()))
+        self.write(self.bridge / "tampered", json.dumps(hand_ids({"type01": T01, "type02": T02, "type04": changed})))
+        for ad, type04 in (("legit", T04), ("tampered", changed)):
+            root = ET.fromstring(self.get(f"/vast?ad={ad}")[2])
+            self.assertEqual([h.text for h in root.iter("HandId")],
+                             [f"https://doi.org/{v}" for v in (T01, T02, type04)], ad)
+            signaling = next(e for e in root.iter("Extension") if e.get("type") == "creative_signaling")
+            payload = json.loads(base64.b64decode(signaling.text))
+            self.assertEqual([i["value"] for i in payload["identifiers"]], [T01, T02, type04], ad)
+
     def test_no_bridge_output_means_no_ad(self):
         self.write(self.bridge / "legit", json.dumps(hand_ids()))
         for path in ("/vast", "/vast?ad=tampered"):

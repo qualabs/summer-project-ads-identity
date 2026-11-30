@@ -4,6 +4,7 @@ Tests for package_ad.py that need no mezzanine, c2patool or ffmpeg.
   python -m unittest discover ad-packaging
 """
 
+import json
 import re
 import sys
 import tempfile
@@ -88,6 +89,33 @@ class ClearOutputs(unittest.TestCase):
 
             self.assertEqual(sorted(p.name for p in out.iterdir()), ["mezzanine.mp4", "other"])
             self.assertEqual(list(bridge_dir.rglob("*.json")), [])
+
+
+class WriteBridgeOutput(unittest.TestCase):
+    HAND = {"type01": "10.23/AAAA-AAAA-AAAA-AAAA-0001", "type02": "10.23/AAAA-AAAA-AAAA-AAAA-0002",
+            "type04": "10.23/AAAA-AAAA-AAAA-AAAA-0004"}
+
+    def test_only_the_tampered_ad_gets_the_changed_id(self):
+        hand_ids = {"ad_id": "QLAB0000001H", "hand": self.HAND, "resolver": "https://doi.org/",
+                    "source": {"file": "signed_ad.mp4", "duration": 78.047}}
+        changed = {**self.HAND, "type04": package_ad.tampered_id(self.HAND["type04"])}
+        with tempfile.TemporaryDirectory() as tmp:
+            bridge_dir = Path(tmp)
+            package_ad.write_bridge_output(bridge_dir, hand_ids, {"payload": {}}, changed)
+
+            def read(*parts):
+                return json.loads(bridge_dir.joinpath(*parts, "hand_ids.json").read_text())
+            self.assertEqual(read(), hand_ids)
+            self.assertEqual(read("legit"), hand_ids)
+            tampered = read("tampered")
+            self.assertEqual(tampered["hand"], changed)
+            self.assertNotEqual(tampered["hand"]["type04"], self.HAND["type04"])
+            # Everything else is the legit ad's: same Ad-ID, same media, same duration
+            self.assertEqual({**tampered, "hand": self.HAND}, hand_ids)
+            # The tampered ad still has no svta2053.json: nothing reads one there
+            self.assertEqual(sorted(p.relative_to(bridge_dir).as_posix() for p in bridge_dir.rglob("*.json")),
+                             ["hand_ids.json", "legit/hand_ids.json", "svta2053.json", "tampered/hand_ids.json"])
+        self.assertEqual(hand_ids["hand"], self.HAND)  # the legit IDs are not touched
 
 
 if __name__ == "__main__":
