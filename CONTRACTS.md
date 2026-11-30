@@ -8,13 +8,13 @@ building its own copy.
 
 All four are **Frozen**: agreed by both path owners. A change needs both to
 agree and is made in the same commit as the code that changes it. Contracts 1
-and 3 describe what the code already does; 2 and 4 are agreed designs that are
-not built yet.
+to 3 describe what the code already does; 4 is an agreed design that is not
+built yet.
 
 | # | Contract | Written by | Read by | Status |
 |---|----------|------------|---------|--------|
 | 1 | Bridge output | `pipeline/bridge.py` | ad server, ad packaging | Frozen (matches the code) |
-| 2 | VAST | ad server | MediaTailor, vast-2-sgai | Frozen (agreed, not built yet) |
+| 2 | VAST | ad server | MediaTailor, vast-2-sgai | Frozen (matches the code) |
 | 3 | Playlist signal | ad packaging (SGAI), MediaTailor (SSAI) | player | Frozen (matches the code) |
 | 4 | Signature proof | ad packaging | player | Frozen (agreed, not built yet) |
 
@@ -137,9 +137,8 @@ Agreed:
   `{"version": 1, "identifiers": [...]}` with the HAND IDs alone: bare
   (`10.23/…`), by the schemes of `ids.json`, no Ad-ID. vast-2-sgai ignores it.
 
-To test when each path is built: that MediaTailor picks the MP4 and vast-2-sgai
-the HLS playlist. This is a check of how the tools behave, not an open
-decision.
+Checked on the deployed demo: MediaTailor picks the MP4 and vast-2-sgai the
+HLS playlist ([adserver/README.md](adserver/README.md)).
 
 ## 3. Playlist signal
 
