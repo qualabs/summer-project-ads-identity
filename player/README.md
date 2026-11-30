@@ -26,7 +26,10 @@ multi-variant stream (MediaTailor's output) loads one playlist per rendition.
 
 The permission check (HAND registry) and the signature check (remote C2PA
 manifest) plug into `onAd(ad)` in `index.html`; the panel already has a line
-for each, marked "not built yet".
+for each, marked "not built yet". `onAd` runs when the ad starts, but the IDs
+are read earlier (in SGAI, as far ahead as hls.js buffers): the checks should
+start when the IDs are read, through a second callback, so their result is
+ready when the ad starts.
 
 - `player.js`: the two paths, calls `onAd(ad)` for each ad when it starts
   playing
