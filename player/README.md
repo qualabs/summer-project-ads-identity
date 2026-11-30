@@ -96,7 +96,12 @@ Any other playlist: `http://localhost:8090/player/?src=<url>`.
   asset list uses a path from the server root.
 - hls.js turns DATERANGEs into metadata cues only if the media is attached when
   the playlist arrives: attach first, then load.
-- During an interstitial, `video.currentTime` counts from 0 (the ad's own clock).
+- During an interstitial, `video.currentTime` counts from 0 (the ad's own
+  clock), and the seek bar is the ad's. That is because the player sets
+  `interstitialAppendInPlace: false`: otherwise hls.js appends the ad into the
+  programme's buffer (our break resumes exactly where the ad ends) and
+  ignores `X-RESTRICT="JUMP"`, so a seek past the break skips the ad and its
+  HAND IDs ([sgai/README.md](../sgai/README.md)).
 - The playlist MediaTailor stitches has no SVTA2053 `EXT-X-DATERANGE` unless
   the session is opened with `?aws.adSignalingEnabled=true`. It transcodes the
   MP4 and never reads the ad's own playlist: what it writes comes from the
