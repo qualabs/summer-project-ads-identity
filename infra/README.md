@@ -22,7 +22,7 @@ What goes where in the bucket:
 ```
 content/   out/content     index.m3u8, media.m3u8, seg_*.ts
 ad/        out/ad          legit/, tampered/, default/  (ad.mp4, index.m3u8, seg_*.ts)
-bridge/    out/bridge      hand_ids.json, legit/hand_ids.json, tampered/hand_ids.json
+bridge/    out/bridge      hand_ids.json, legit/hand_ids.json, tampered/hand_ids.json (one HAND ID changed)
 player/    player/         index.html, player.js, svta2053.js, test/ (playlists),
                            streams.json (written by upload.sh: the ssai_url output)
 out/test-media/  out/test-media  content/seg_*.ts, ad/seg_*.ts (synthetic)
@@ -120,7 +120,7 @@ Variables (`example.tfvars` shows them; copy it to `terraform.tfvars`):
 | `region` | `us-east-1` | Must be a region with MediaTailor |
 | `name` | `ads-identity-demo` | Prefix of every resource name; the bucket is `<name>-<account id>` |
 | `enable_mediatailor` | `true` | Create the playback configuration |
-| `mediatailor_ad` | `""` | The ad MediaTailor asks for (`legit`, `tampered`); empty is the default ad |
+| `mediatailor_ad` | `""` | The ad MediaTailor asks for (`legit`, `tampered`); empty is the default ad. With `tampered` the VAST, and so the stitched playlist, carries a changed HAND ID |
 
 Remove everything, the bucket and its contents included:
 

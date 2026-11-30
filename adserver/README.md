@@ -28,6 +28,11 @@ IDs.
 It does not verify the C2PA (the bridge did), does not query the HAND registry
 (the player does) and does not write the playlist.
 
+The demo's tampered ad is not a special case here: `?ad=tampered` is built
+from `tampered/hand_ids.json` like any other ad. That file has one HAND ID
+changed, and it is [ad-packaging](../ad-packaging/README.md) that writes it,
+not the bridge. The ad server never changes an ID itself.
+
 ## Run it
 
 Python 3.9+, standard library only.
