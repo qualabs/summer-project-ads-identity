@@ -8,8 +8,9 @@
 //         that playlist, so we hook the asset player.
 // This file is the hls.js wiring: it hands each playlist hls.js loads to
 // adreader.js, which reads the IDs and passes every ad to onAd(ad) when it
-// starts playing, not when its playlist arrives. The permission check (HAND
-// registry) and the signature check (remote C2PA manifest) plug into onAd.
+// starts playing, not when its playlist arrives. onRead(ad) gets the same
+// object as soon as the ad is read: the checks (HAND registry, remote C2PA
+// manifest) start there, so their result is ready when the ad starts.
 // onAdEnd() says the ad is over and the programme is back: when the
 // interstitial ends (SGAI), or when playback runs through the end of the
 // ad's DATERANGE (SSAI, from the seek guard, which knows where the ad is).
@@ -71,10 +72,10 @@ function watchCues(video, event) {
   video.textTracks.addEventListener("addtrack", (e) => hook(e.track));
 }
 
-export function createPlayer(video, { schemes, onAd, onAdEnd = () => {}, onEvent = () => {} }) {
+export function createPlayer(video, { schemes, onRead, onAd, onAdEnd = () => {}, onEvent = () => {} }) {
   // SSAI: the ads of the main playlist can't be seeked over
   const guard = guardSeeks(video, onEvent, onAdEnd);
-  const reader = createAdReader({ schemes, onAd, onEvent, onMainAd: guard.addBreak });
+  const reader = createAdReader({ schemes, onRead, onAd, onEvent, onMainAd: guard.addBreak });
 
   // interstitialAppendInPlace off: each SGAI ad plays in its own MediaSource.
   // Our break resumes exactly where the ad ends, so hls.js would otherwise

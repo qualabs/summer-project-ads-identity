@@ -60,11 +60,10 @@ line in the Events list at each change. The check behind it is mocked: 1.5 s
 after the ad starts it passes on a signed-ad scenario and on any `?src=`
 stream, and fails with one differing ID on a tampered-ad scenario.
 
-Nothing is checked yet. The permission check (HAND registry) and the
-signature check (remote C2PA manifest) plug into `onAd(ad)` in `index.html`.
-`onAd` runs when the ad starts, but the IDs are read earlier (in SGAI, as far
-ahead as hls.js buffers): the checks should start when the IDs are read,
-through a second callback, so their result is ready when the ad starts.
+The permission check (HAND registry) runs for real, from `onRead(ad)`, which
+the player calls as soon as an ad's IDs are read, ahead of the ad (see
+"Permission check"); the page state does not use its result yet. The
+signature check (remote C2PA manifest) is not built yet.
 
 - `scenarios.js`: the four scenarios. Which stream each one loads, which one
   the page's URL asks for, and what the two selectors show. No DOM
@@ -74,16 +73,19 @@ through a second callback, so their result is ready when the ad starts.
 - `qualabs-logo.svg`: the logo
 - `player.js`: the hls.js wiring of the two paths. It hands each playlist
   hls.js loads to `adreader.js` and tells `seekguard.js` where the ads are
-- `adreader.js`: reads the ads of a playlist, each one once, and calls
-  `onAd(ad)` when the ad starts playing. It takes the playlist as plain
-  objects, so it runs without hls.js
+- `adreader.js`: reads the ads of a playlist, each one once. It calls
+  `onRead(ad)` as soon as an ad is read and `onAd(ad)` (same object) when the
+  ad starts playing. It takes the playlist as plain objects, so it runs
+  without hls.js
+- `hand.js`: the permission check (see "Permission check")
 - `seekguard.js`: on SSAI, what a seek does around the ad (see "The ad can't
   be skipped"): the decision, and `guardSeeks`, which applies it to the video
 - `svta2053.js`: decodes the payload and sorts the identifiers by scheme
 - `pagestate.js`: what the page shows, from what the player reports (see
   "The state of the page"). No DOM and no hls.js
-- `test/`: hand-written playlists with placeholder IDs (`10.23/AAAA-…`), and
-  the unit tests of the modules above, all but `player.js`
+- `test/`: hand-written playlists with placeholder IDs (`10.23/AAAA-…`, not in
+  HAND, so their permission check fails), and the unit tests of the modules
+  above, all but `player.js`
 
 ## The state of the page
 
@@ -123,6 +125,28 @@ ad ends.
 runs through the end of the ad's DATERANGE (SSAI: the seek guard knows where
 the ad is). On SSAI an ad with no position in the video (a playlist without
 `EXT-X-PROGRAM-DATE-TIME`) is not guarded, so nothing says it ended.
+
+## Permission check (HAND registry)
+
+For each ad, the player looks up the Type 02 in the HAND registry with a DOIP
+Retrieve (`https://registry.hand-id.org/doip?operationId=0.DOIP/Op.Retrieve&targetId=<Type 02>`)
+and passes the ad only if:
+
+- the record is a Type 02 (`type` `LicensedHumanLikeness`)
+- its `productionEntity` is the Type 04 that came with the ad
+- its `licensedHuman` is the Type 01 that came with the ad (when one did)
+- its `consent.consentStatus` is `consented`
+
+The check starts when the IDs are read (`onRead`), not when the ad starts
+(`onAd`), so in SGAI it has as long as hls.js buffers ahead (about 30 s on the
+deployed stream) and in SSAI the whole programme before the break. Its result
+is kept on the ad (`ad.permission`, in `window.__ads`), and with `?debug=1`
+the Events list says when it finished, with the reasons when it failed. The
+ad plays either way.
+
+It does not feed the page state yet: the verdict is still the mock (see
+"The state of the page"). The signature check (remote C2PA manifest, #110)
+will start from `onRead` too.
 
 ## The ad can't be skipped
 
@@ -209,7 +233,8 @@ on a stand-in video, the reading of a playlist's ads, the state of the page
 nothing reports a failure before the check finishes), and the SVTA2053
 decoder (`svta2053.test.mjs`: which DATERANGEs are the signal, the payloads
 it accepts and refuses, MediaTailor's `custom_vast_data`, the sorting by
-scheme).
+scheme), and the permission check (`hand.test.mjs`, with a stand-in for the
+registry).
 
 ```bash
 node --test player/test/*.test.mjs
@@ -249,6 +274,10 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   `INTERSTITIAL_ASSET_STARTED` for an interstitial asset, and when playback
   reaches the DATERANGE's `START-DATE` for the main playlist. The Events list
   shows both moments ("SVTA2053 read from …", then "Ad playing").
+- The HAND registry needs no credentials for a Retrieve, and its CORS allows
+  any origin (it echoes the request's `Origin`), so the player calls it
+  directly: no proxy. An ID it doesn't know comes back as 401
+  `Unauthenticated`, not 404; `hand.js` reads that as "not in HAND".
 - hls.js 1.6.15 resolves a relative `URI` in the asset list against the page,
   not against the asset list's URL. vast-2-sgai returns absolute URLs; the test
   asset list uses a path from the server root.
