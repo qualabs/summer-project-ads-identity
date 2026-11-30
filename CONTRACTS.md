@@ -15,7 +15,7 @@ not built yet.
 |---|----------|------------|---------|--------|
 | 1 | Bridge output | `pipeline/bridge.py` | ad server, ad packaging | Frozen (matches the code) |
 | 2 | VAST | ad server | MediaTailor, vast-2-sgai | Frozen (agreed, not built yet) |
-| 3 | Playlist signal | ad packaging (SGAI), MediaTailor or post-stitch fix-up (SSAI) | player | Frozen (matches the code) |
+| 3 | Playlist signal | ad packaging (SGAI), MediaTailor (SSAI) | player | Frozen (matches the code) |
 | 4 | Signature proof | ad packaging | player | Frozen (agreed, not built yet) |
 
 The HAND IDs in the examples are placeholders (`10.23/AAAA-…`). Real IDs come
@@ -93,7 +93,7 @@ from `hand_ids.json`; it never opens the video file.
       <AdTitle>…</AdTitle>
       <Impression />
       <Creatives>
-        <Creative>
+        <Creative id="QLAB0000001H">
           <UniversalAdId idRegistry="ad-id.org">QLAB0000001H</UniversalAdId>
           <Linear>
             <Duration>00:01:18.047</Duration>
@@ -110,6 +110,7 @@ from `hand_ids.json`; it never opens the video file.
           <HandId type="02">https://doi.org/10.23/AAAA-AAAA-AAAA-AAAA-0002</HandId>
           <HandId type="04">https://doi.org/10.23/AAAA-AAAA-AAAA-AAAA-0004</HandId>
         </Extension>
+        <Extension type="creative_signaling"><![CDATA[<HAND IDs as an SVTA2053 payload, base64>]]></Extension>
       </Extensions>
     </InLine>
   </Ad>
@@ -126,6 +127,15 @@ Agreed:
 - **An empty `<Impression>`.** The demo tracks nothing, but VAST asks for the
   element in every `InLine` and MediaTailor refuses the whole VAST without it
   (`ERROR_ADS_RESPONSE_PARSE`), leaving the break unfilled.
+
+- **The Ad-ID also as the `Creative`'s `id`.** MediaTailor signals that
+  attribute as the Ad-ID in the stitched playlist; it does not read
+  `UniversalAdId`.
+- **A second extension, `creative_signaling`, for the SSAI path.** MediaTailor
+  ignores `hand-id` and copies only the extension with this name into the
+  playlist (contract 3). Its content is base64 of
+  `{"version": 1, "identifiers": [...]}` with the HAND IDs alone: bare
+  (`10.23/…`), by the schemes of `ids.json`, no Ad-ID. vast-2-sgai ignores it.
 
 To test when each path is built: that MediaTailor picks the MP4 and vast-2-sgai
 the HLS playlist. This is a check of how the tools behave, not an open
@@ -158,17 +168,33 @@ Rules:
 
 - **Who writes it.** SGAI: the ad's own playlist, written once when the ad is
   packaged; `START-DATE` is that playlist's first `EXT-X-PROGRAM-DATE-TIME`.
-  SSAI: MediaTailor if it can carry our identifiers, otherwise a fix-up of ours
-  after stitching; `START-DATE` is where the ad landed.
+  SSAI: MediaTailor, in a session opened with `?aws.adSignalingEnabled=true`
+  (off by default); `START-DATE` is where the ad landed.
+- **What MediaTailor writes** is one identifier, the Ad-ID (the VAST's
+  `Creative` `id`), with fields of its own. One of them, `custom_vast_data`,
+  is the VAST's `creative_signaling` extension as it came (contract 2):
+
+  ```json
+  { "version": 1, "identifiers": [ {
+      "scheme": "urn:smpte:ul:060E2B34.01040101.01200900.00000000",
+      "value": "QLAB0000001H",
+      "ad_position": "10", "ad_type": "avail", "tracking_uri": "…",
+      "custom_vast_data": "<HAND IDs as an SVTA2053 payload, base64>"
+  } ] }
+  ```
+
+  The player decodes `custom_vast_data` as a payload of this same contract and
+  adds its identifiers to the list. A `custom_vast_data` that is not one is
+  ignored.
 - `ID` is unique within the playlist. It is not the Ad-ID (that is inside the
   payload).
 - `EXT-X-PROGRAM-DATE-TIME` is required, also in VOD.
 - The player matches identifiers by `scheme`, not by position, and ignores
   schemes it does not know.
-- The player accepts both `CLASS` values:
-  `urn:svta:advertising-wg:ad-creative-signaling` (normative, what we write)
-  and `urn:svta:advertising-wg:ad-id-signaling` (used in the spec's examples;
-  what MediaTailor emits is still to be checked).
+- The player accepts three `CLASS` values:
+  `urn:svta:advertising-wg:ad-creative-signaling` (normative, what we write),
+  `urn:svta:advertising-wg:ad-id-signaling` (used in the spec's examples) and
+  `urn:sva:advertising-wg:ad-id-signaling` (what MediaTailor emits).
 - The `urn:hand-id:*` schemes are provisional, to be agreed with HAND. They
   live in `ids.json`; nothing else hardcodes them.
 - The content's SCTE-35 placement opportunity (0x34 / 0x35) only marks the

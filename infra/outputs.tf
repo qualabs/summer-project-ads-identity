@@ -36,13 +36,13 @@ output "player_links" {
     content       = "${local.media_url}/content/index.m3u8"
     ad_legit      = "${local.media_url}/ad/legit/index.m3u8"
     ad_tampered   = "${local.media_url}/ad/tampered/index.m3u8"
-    ssai_stitched = var.enable_mediatailor ? "${local.mediatailor_outputs["HlsManifestEndpointPrefix"]}index.m3u8" : null
+    ssai_stitched = local.ssai_url
   } : label => "${local.media_url}/player/index.html?src=${urlencode(src)}" if src != null }
 }
 
 output "ssai_url" {
   description = "The content stream with the ad stitched by MediaTailor (null without MediaTailor)."
-  value       = var.enable_mediatailor ? "${local.mediatailor_outputs["HlsManifestEndpointPrefix"]}index.m3u8" : null
+  value       = local.ssai_url
 }
 
 output "ssai_session_url" {

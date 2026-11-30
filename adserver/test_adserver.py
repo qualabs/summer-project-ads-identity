@@ -4,6 +4,7 @@ Tests for the ad server. HAND IDs here are placeholders, never real ones.
   python -m unittest discover adserver
 """
 
+import base64
 import contextlib
 import io
 import json
@@ -28,6 +29,8 @@ import vast  # noqa: E402
 T01 = "10.23/AAAA-AAAA-AAAA-AAAA-0001"
 T02 = "10.23/AAAA-AAAA-AAAA-AAAA-0002"
 T04 = "10.23/AAAA-AAAA-AAAA-AAAA-0004"
+SCHEMES = {"ad_id": "urn:test:ad-id", "type01": "urn:test:type01", "type02": "urn:test:type02",
+           "type04": "urn:test:type04"}
 MEDIA = {"mp4": "https://cdn.test/ad.mp4", "hls": "https://cdn.test/index.m3u8", "width": 1280, "height": 720}
 
 
@@ -42,7 +45,7 @@ def hand_ids(hand=None, seconds=78.047):
 
 class Vast(unittest.TestCase):
     def test_follows_the_contract(self):
-        root = ET.fromstring(vast.build(hand_ids(), MEDIA))
+        root = ET.fromstring(vast.build(hand_ids(), MEDIA, SCHEMES))
         self.assertEqual(root.tag, "VAST")
         self.assertEqual(root.get("version"), "4.2")
         self.assertEqual(root.find("Ad").get("id"), "QLAB0000001H")
@@ -52,6 +55,8 @@ class Vast(unittest.TestCase):
         self.assertEqual(root.findtext("Ad/InLine/Impression"), "")
         self.assertLess(inline.index("Impression"), inline.index("Creatives"))
 
+        # MediaTailor signals the Creative's id as the Ad-ID.
+        self.assertEqual(root.find("Ad/InLine/Creatives/Creative").get("id"), "QLAB0000001H")
         universal = root.find("Ad/InLine/Creatives/Creative/UniversalAdId")
         self.assertEqual((universal.get("idRegistry"), universal.text), ("ad-id.org", "QLAB0000001H"))
         self.assertEqual(root.findtext("Ad/InLine/Creatives/Creative/Linear/Duration"), "00:01:18.047")
@@ -71,14 +76,34 @@ class Vast(unittest.TestCase):
             ("04", "https://doi.org/" + T04),
         ])
 
+    def test_creative_signaling_carries_the_hand_ids(self):
+        """What MediaTailor copies into the playlist as custom_vast_data."""
+        xml = vast.build(hand_ids(), MEDIA, SCHEMES)
+        extensions = ET.fromstring(xml).findall("Ad/InLine/Extensions/Extension")
+        self.assertEqual([e.get("type") for e in extensions], ["hand-id", "creative_signaling"])
+        b64 = extensions[1].text
+        self.assertIn(f"<![CDATA[{b64}]]>", xml)
+        # The HAND IDs by scheme, bare. No Ad-ID: MediaTailor writes that one.
+        self.assertEqual(json.loads(base64.b64decode(b64)), {"version": 1, "identifiers": [
+            {"scheme": "urn:test:type01", "value": T01},
+            {"scheme": "urn:test:type02", "value": T02},
+            {"scheme": "urn:test:type04", "value": T04},
+        ]})
+
+    def test_refuses_a_hand_id_without_a_scheme(self):
+        with self.assertRaises(ValueError):
+            vast.build(hand_ids(), MEDIA, {"type01": "urn:test:type01", "type02": "urn:test:type02"})
+
     def test_type04_is_optional(self):
-        root = ET.fromstring(vast.build(hand_ids({"type01": T01, "type02": T02}), MEDIA))
+        root = ET.fromstring(vast.build(hand_ids({"type01": T01, "type02": T02}), MEDIA, SCHEMES))
         self.assertEqual([h.get("type") for h in root.iter("HandId")], ["01", "02"])
+        b64 = root.findall("Ad/InLine/Extensions/Extension")[1].text
+        self.assertEqual(len(json.loads(base64.b64decode(b64))["identifiers"]), 2)
 
     def test_refuses_an_ad_without_type01_or_type02(self):
         for hand in ({"type02": T02}, {"type01": T01}):
             with self.assertRaises(ValueError):
-                vast.build(hand_ids(hand), MEDIA)
+                vast.build(hand_ids(hand), MEDIA, SCHEMES)
 
     def test_duration(self):
         self.assertEqual(vast.duration(30), "00:00:30.000")

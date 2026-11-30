@@ -7,6 +7,11 @@
 locals {
   mediatailor_ads_url = var.mediatailor_ad == "" ? local.vast_url : "${local.vast_url}?ad=${var.mediatailor_ad}"
   mediatailor_outputs = one(aws_cloudformation_stack.mediatailor[*].outputs)
+
+  # aws.adSignalingEnabled: ad ID signaling is off unless the session asks for
+  # it, and it cannot be set on the playback configuration. Without it the
+  # stitched playlist has no SVTA2053 EXT-X-DATERANGE, so no HAND IDs.
+  ssai_url = var.enable_mediatailor ? "${local.mediatailor_outputs["HlsManifestEndpointPrefix"]}index.m3u8?aws.adSignalingEnabled=true" : null
 }
 
 resource "aws_cloudformation_stack" "mediatailor" {
