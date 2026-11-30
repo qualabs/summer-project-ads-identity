@@ -104,7 +104,7 @@ The URLs are Terraform outputs (`terraform output`):
 | `content_url` | The content stream, the break still colour bars |
 | `ad_url` | Base of the packaged ad (`/legit/index.m3u8`, `/tampered/ad.mp4`, …) |
 | `vast_url` | The ad server; `?ad=legit`, `?ad=tampered` for a named ad |
-| `ssai_url` | The content stream with the ad stitched by MediaTailor |
+| `ssai_url` | The content stream with the ad stitched by MediaTailor. Ends in `?aws.adSignalingEnabled=true`, which makes MediaTailor write the SVTA2053 `EXT-X-DATERANGE` |
 | `player_links` | The player on each of the streams above |
 
 To check the ad server once `upload.sh` ran:
@@ -133,8 +133,12 @@ terraform destroy
 - **MediaTailor through CloudFormation.** Neither Terraform provider (`aws`,
   `awscc`) has a playback configuration resource, so `mediatailor.tf` is a
   CloudFormation stack with that one resource, managed by Terraform.
-- **The Lambda zip is four files** of `adserver/`, listed in `adserver.tf`. A
-  new module there has to be added to that list.
+- **The Lambda zip is four files** of `adserver/`, listed in `adserver.tf`,
+  plus `ids.json` (the SVTA2053 schemes). A new module there has to be added
+  to that list.
+- **Ad ID signaling is asked for in the URL.** MediaTailor has no setting for
+  it on the playback configuration: each session turns it on with
+  `aws.adSignalingEnabled=true`, so the parameter is part of `ssai_url`.
 - **One ad per MediaTailor configuration.** The ADS URL is fixed, so switching
   between the legit and the tampered ad is `mediatailor_ad` and an apply. A
   player parameter (`?ad=[player_params.ad]`) would switch per session; not

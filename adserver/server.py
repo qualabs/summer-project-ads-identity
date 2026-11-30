@@ -28,6 +28,7 @@ a Lambda Function URL: see lambda_handler.py and infra/.
 """
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -47,6 +48,21 @@ TEXT = "text/plain; charset=utf-8"
 XML = "application/xml; charset=utf-8"
 HEADERS = {"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"}  # on every answer
 
+# ids.json has the SVTA2053 schemes of the HAND IDs. It is at the repo root;
+# the Lambda zip carries a copy next to this file (infra/adserver.tf).
+IDS_JSON = [Path(__file__).resolve().parent / "ids.json", ROOT / "ids.json"]
+_schemes = None
+
+
+def schemes():
+    global _schemes
+    if _schemes is None:
+        path = next((p for p in IDS_JSON if p.is_file()), None)
+        if path is None:
+            raise FileNotFoundError("ids.json")
+        _schemes = json.loads(path.read_text())["svta2053"]["schemes"]
+    return _schemes
+
 
 def vast_for(read_hand_ids, media_base, ad):
     """read_hand_ids is a source.reader. Returns (xml, served)."""
@@ -55,7 +71,7 @@ def vast_for(read_hand_ids, media_base, ad):
         return vast.empty(), False
     base = f"{media_base.rstrip('/')}/{ad or DEFAULT_AD}"
     media = {"mp4": f"{base}/ad.mp4", "hls": f"{base}/index.m3u8", "width": WIDTH, "height": HEIGHT}
-    return vast.build(hand_ids, media), True
+    return vast.build(hand_ids, media, schemes()), True
 
 
 def answer(read_hand_ids, media_base, path, query, log=print):
