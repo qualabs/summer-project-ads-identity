@@ -17,6 +17,12 @@ data "archive_file" "adserver" {
       content  = file("${path.module}/../adserver/${source.value}")
     }
   }
+
+  # The SVTA2053 schemes of the HAND IDs, for the creative_signaling extension.
+  source {
+    filename = "ids.json"
+    content  = file("${path.module}/../ids.json")
+  }
 }
 
 data "aws_iam_policy_document" "adserver_assume" {

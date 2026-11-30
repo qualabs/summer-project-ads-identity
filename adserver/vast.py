@@ -5,17 +5,25 @@ Builds the VAST the ad server returns (contract 2 in CONTRACTS.md) from the
 hand_ids.json the bridge wrote. It never opens the video: everything about
 the ad comes from that JSON, and the media URLs from the caller.
 
-  build(hand_ids, media)  the VAST for one verified ad
-  empty()                 the VAST for "no ad": what we answer when the bridge
-                          left no output, so the ad must not be served
+  build(hand_ids, media, schemes)  the VAST for one verified ad
+  empty()                          the VAST for "no ad": what we answer when the bridge
+                                            left no output, so the ad must not be served
+
+The HAND IDs go in twice. <Extension type="hand-id"> is the readable form.
+<Extension type="creative_signaling"> is the one MediaTailor copies into the
+stitched playlist (as custom_vast_data, see contract 3): it is the only part
+of a VAST that reaches the player on the SSAI path.
 """
 
+import base64
+import json
 import xml.etree.ElementTree as ET
 
 VERSION = "4.2"
 AD_SYSTEM = "ads-identity-demo"
 AD_ID_REGISTRY = "ad-id.org"
 EXTENSION_TYPE = "hand-id"
+SIGNALING_TYPE = "creative_signaling"  # the name MediaTailor looks for
 XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8"?>\n'
 
 
@@ -40,14 +48,30 @@ def _serialize(root):
     return XML_DECLARATION + ET.tostring(root, encoding="unicode") + "\n"
 
 
+def signaling(hand, schemes):
+    """The HAND IDs as an SVTA2053 payload, base64: the same shape as contract
+    3's X-AD-CREATIVE-SIGNALING, without the Ad-ID (MediaTailor writes that
+    identifier itself, from the Creative's id). schemes is ids.json's
+    svta2053.schemes."""
+    identifiers = []
+    for key in sorted(hand):
+        hand_type(key)
+        if not schemes.get(key):
+            raise ValueError(f"no SVTA2053 scheme for {key} in ids.json")
+        identifiers.append({"scheme": schemes[key], "value": hand[key]})
+    payload = {"version": 1, "identifiers": identifiers}
+    return base64.b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode()
+
+
 def empty():
     return _serialize(ET.Element("VAST", version=VERSION))
 
 
-def build(hand_ids, media):
+def build(hand_ids, media, schemes):
     """
     hand_ids  the parsed hand_ids.json
     media     {"mp4": url, "hls": url, "width": int, "height": int}
+    schemes   ids.json's svta2053.schemes
     """
     ad_id = hand_ids["ad_id"]
     hand = hand_ids["hand"]
@@ -67,7 +91,9 @@ def build(hand_ids, media):
     # MediaTailor refuses the whole answer without it.
     ET.SubElement(inline, "Impression")
 
-    creative = ET.SubElement(ET.SubElement(inline, "Creatives"), "Creative")
+    # id: MediaTailor takes the Ad-ID it signals from here, not from
+    # UniversalAdId. Without it the identifier's value is empty.
+    creative = ET.SubElement(ET.SubElement(inline, "Creatives"), "Creative", id=ad_id)
     ET.SubElement(creative, "UniversalAdId", idRegistry=AD_ID_REGISTRY).text = ad_id
     linear = ET.SubElement(creative, "Linear")
     ET.SubElement(linear, "Duration").text = duration(seconds)
@@ -75,8 +101,13 @@ def build(hand_ids, media):
     ET.SubElement(files, "MediaFile", delivery="progressive", type="video/mp4", **size).text = media["mp4"]
     ET.SubElement(files, "MediaFile", delivery="streaming", type="application/x-mpegURL", **size).text = media["hls"]
 
-    extension = ET.SubElement(ET.SubElement(inline, "Extensions"), "Extension", type=EXTENSION_TYPE)
+    extensions = ET.SubElement(inline, "Extensions")
+    extension = ET.SubElement(extensions, "Extension", type=EXTENSION_TYPE)
     for key in sorted(hand):
         ET.SubElement(extension, "HandId", type=hand_type(key)).text = hand_ids["resolver"] + hand[key]
 
-    return _serialize(root)
+    # In a CDATA node, as MediaTailor's documentation shows it. ElementTree
+    # writes none, so it is put in after serializing; base64 needs no escaping.
+    b64 = signaling(hand, schemes)
+    ET.SubElement(extensions, "Extension", type=SIGNALING_TYPE).text = b64
+    return _serialize(root).replace(f">{b64}</Extension>", f"><![CDATA[{b64}]]></Extension>")

@@ -15,6 +15,10 @@ shape of contract 2 in [CONTRACTS.md](../CONTRACTS.md):
 - an empty `<Impression>`: nothing is tracked, but MediaTailor needs the element
 - two `MediaFile`s: the MP4 (for MediaTailor) and the HLS playlist (for vast-2-sgai)
 - the HAND IDs in `<Extension type="hand-id">`, as resolvable URLs
+- the Ad-ID again as the `Creative`'s `id`, and the HAND IDs again in
+  `<Extension type="creative_signaling">` (an SVTA2053 payload, base64, with
+  the schemes of `ids.json`): the only two things MediaTailor copies from a
+  VAST into the stitched playlist
 
 Everything about the ad comes from the `hand_ids.json` the bridge wrote.
 **If that file is not there, the answer is an empty VAST**: the bridge did not
@@ -102,16 +106,30 @@ python -m unittest discover adserver
   (`NEW_CREATIVE`, then `TRANSCODE_IN_PROGRESS`) until MediaTailor has
   transcoded it, about two minutes here.
 - It sends no query parameters of its own to the ad server.
+- **The deployed ad server, with the empty `<Impression>`, works with
+  MediaTailor** (27 November 2026): the stitched playlist has the ad's 39
+  segments. It had no SVTA2053 `EXT-X-DATERANGE`: MediaTailor never reads
+  the ad's playlist, and the session did not ask for the signal (next point).
+- **MediaTailor carries nothing of the VAST to the player unless the session
+  asks for it and the VAST uses its names.** With
+  `?aws.adSignalingEnabled=true` on the playback URL it writes an SVTA2053
+  `EXT-X-DATERANGE` for the ad. Against the VAST as it was (no `Creative` `id`,
+  HAND IDs only in `hand-id`) that tag had an empty Ad-ID and an empty
+  `custom_vast_data`. Hence the `id` and the `creative_signaling` extension.
+  Checked with the new VAST served as a static file to a temporary playback
+  configuration: the tag carries the Ad-ID and, in `custom_vast_data`, the
+  extension as we wrote it; the HAND IDs in it are the ones in
+  `hand_ids.json`. The deployed ad server has not answered MediaTailor with
+  it yet.
+- **vast-2-sgai with the empty `<Impression>`** still picks the HLS
+  `MediaFile` (78.047 s). Its asset list now carries
+  `"tracking": [{"type": "impression", "urls": [""]}]` instead of `[]`. The
+  player ignores it (it is a version 2 payload) and hls.js fires no beacons;
+  a player that does would request an empty URL.
 
 ## Limitations and next steps
 
 - The `MediaFile` size is fixed at 1280x720. A packaged ad of another size
   needs the constant in `server.py` changed.
-- The MediaTailor findings above come from test VASTs served as static files
-  to a temporary playback configuration. The deployed ad server has not
-  answered MediaTailor with the new VAST yet.
-- vast-2-sgai accepted the VAST without `<Impression>` and picked the HLS
-  `MediaFile` (checked in the review of this piece). Not checked again with
-  the empty `<Impression>`.
 - `server.py` listens on localhost only. The public URL MediaTailor needs is
   the same code as a Lambda: see "Deployed" above.

@@ -15,10 +15,15 @@ through, SSAI (MediaTailor stitches it) or SGAI (an HLS Interstitial)?
 
 For each ad it shows the Ad-ID and the HAND IDs in a panel, matched by
 `scheme` (from `ids.json`, not hardcoded). It accepts both `CLASS` values
-(`ad-creative-signaling` and `ad-id-signaling`) and only version 1 payloads
+(`ad-creative-signaling`, `ad-id-signaling`, and MediaTailor's
+`urn:sva:…:ad-id-signaling`) and only version 1 payloads
 with `identifiers`, so vast-2-sgai's asset list `X-AD-CREATIVE-SIGNALING`
 (version 2, tracking) is never mistaken for it. Unknown schemes are ignored;
 a scheme that appears twice makes the payload unreadable.
+
+MediaTailor's payload has one identifier, the Ad-ID. The HAND IDs are inside
+its `custom_vast_data`, a payload of the same shape that the ad server put in
+the VAST: the player decodes it and adds its identifiers to the list.
 
 Each ad is reported once: per DATERANGE `ID` and `START-DATE`, in the main
 playlist or in one interstitial asset. Not per playlist URL, since a
@@ -26,9 +31,13 @@ multi-variant stream (MediaTailor's output) loads one playlist per rendition.
 
 The permission check (HAND registry) and the signature check (remote C2PA
 manifest) plug into `onAd(ad)` in `index.html`; the panel already has a line
-for each, marked "not built yet".
+for each, marked "not built yet". `onAd` runs when the ad starts, but the IDs
+are read earlier (in SGAI, as far ahead as hls.js buffers): the checks should
+start when the IDs are read, through a second callback, so their result is
+ready when the ad starts.
 
-- `player.js`: the two paths, calls `onAd(ad)` for each ad found
+- `player.js`: the two paths, calls `onAd(ad)` for each ad when it starts
+  playing
 - `svta2053.js`: decodes the payload and sorts the identifiers by scheme
 - `test/`: hand-written playlists with placeholder IDs (`10.23/AAAA-…`)
 
@@ -47,7 +56,7 @@ Open `http://localhost:8090/player/` and pick a source:
 |---|---|
 | `../out/sgai/legit.m3u8` | The SGAI path ([sgai/](../sgai/README.md)): the content stream with an interstitial → vast-2-sgai → the packaged ad's playlist with the DATERANGE. The first button, so the page opens on it. Needs vast-2-sgai and the ad server reachable |
 | `../out/sgai/tampered.m3u8` | Same, with the tampered ad |
-| The URL in `streams.json` | The SSAI button: the content stream with the ad stitched by MediaTailor. [infra/upload.sh](../infra/upload.sh) writes `streams.json` next to the page (`{"ssai": "<url>"}`, git-ignored); without it there is no SSAI button. The ad plays in the break, but the playlist has no DATERANGE, so no HAND IDs (see "What we found") |
+| The URL in `streams.json` | The SSAI button: the content stream with the ad stitched by MediaTailor. [infra/upload.sh](../infra/upload.sh) writes `streams.json` next to the page (`{"ssai": "<url>"}`, git-ignored); without it there is no SSAI button. The URL ends in `?aws.adSignalingEnabled=true`: without it MediaTailor writes no DATERANGE (see "What we found") |
 | `../out/ad/legit/index.m3u8` | The packaged ad (`ad-packaging/`), loaded on its own |
 | `../out/ad/tampered/index.m3u8` | Same ad with a changed HAND ID |
 
@@ -56,7 +65,9 @@ list: `?src=../out/content/index.m3u8`.
 
 Not in the list, by `?src=test/ssai.m3u8`: a hand-written stitched playlist
 (content, ad with the DATERANGE, content) that uses the `ad-id-signaling`
-CLASS. It is the only source that shows HAND IDs on the SSAI path today.
+CLASS. And `?src=test/ssai-mediatailor.m3u8`: the same, with the DATERANGE as
+MediaTailor writes it (its CLASS, at the end of the playlist, the HAND IDs in
+`custom_vast_data`).
 
 Not in the list either, by `?src=test/sgai.m3u8`: content with an interstitial
 → `test/asset-list.json` → `test/sgai-ad.m3u8` with the DATERANGE. It needs
@@ -74,14 +85,27 @@ Any other playlist: `http://localhost:8090/player/?src=<url>`.
   from the interstitial's asset player. The ad's playlist is preloaded, so the
   IDs arrive before the ad starts, in time for a permission check. How early
   depends on hls.js's buffering: in the SGAI test (ad at 8 s) we saw them at
-  5 s in one run and at 0.1 s in another.
+  5 s in one run and at 0.1 s in another; on the deployed SGAI stream (break
+  at 60 s, 30 s of forward buffer by default) at about 30 s. So the player
+  keeps what it read and calls `onAd(ad)` when the ad starts: on
+  `INTERSTITIAL_ASSET_STARTED` for an interstitial asset, and when playback
+  reaches the DATERANGE's `START-DATE` for the main playlist. The Events list
+  shows both moments ("SVTA2053 read from …", then "Ad playing").
 - hls.js 1.6.15 resolves a relative `URI` in the asset list against the page,
   not against the asset list's URL. vast-2-sgai returns absolute URLs; the test
   asset list uses a path from the server root.
 - hls.js turns DATERANGEs into metadata cues only if the media is attached when
   the playlist arrives: attach first, then load.
 - During an interstitial, `video.currentTime` counts from 0 (the ad's own clock).
-- The playlist MediaTailor stitches has no SVTA2053 `EXT-X-DATERANGE`: it
-  transcodes the MP4 and never reads the ad's own playlist. On the SSAI path
-  the panel stays empty until something writes that DATERANGE (contract 3
-  leaves open who does, and with which CLASS).
+- The playlist MediaTailor stitches has no SVTA2053 `EXT-X-DATERANGE` unless
+  the session is opened with `?aws.adSignalingEnabled=true`. It transcodes the
+  MP4 and never reads the ad's own playlist: what it writes comes from the
+  VAST (the `Creative` `id` and the `creative_signaling` extension).
+- With that parameter the deployed stream has the DATERANGE and the player
+  finds it, with CLASS `urn:sva:advertising-wg:ad-id-signaling`. Against the
+  ad server deployed before this change it is unreadable (empty Ad-ID, empty
+  `custom_vast_data`). `test/ssai-mediatailor.m3u8`, the same tag filled in by
+  hand, shows the Ad-ID and the three HAND IDs. With the new VAST (a
+  static file, a temporary playback configuration) the player shows the Ad-ID
+  and the three HAND IDs of the stitched ad. Still to be seen on the deployed
+  demo, once the ad server is.

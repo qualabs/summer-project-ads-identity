@@ -7,11 +7,12 @@
 // unreadable rather than picking one value. The HAND schemes come from ids.json (nothing here
 // hardcodes them).
 
-// Both CLASS values are accepted until we know what MediaTailor emits:
-// the normative one (what we write) and the one in the spec's examples.
+// The normative CLASS (what we write), the one in the spec's examples, and
+// the one MediaTailor emits ("sva", the SVTA's former name).
 export const CLASSES = [
   "urn:svta:advertising-wg:ad-creative-signaling",
   "urn:svta:advertising-wg:ad-id-signaling",
+  "urn:sva:advertising-wg:ad-id-signaling",
 ];
 export const ATTRIBUTE = "X-AD-CREATIVE-SIGNALING";
 
@@ -23,6 +24,22 @@ export function isSignal(dateRange) {
 // identifiers: vast-2-sgai's asset list uses the same attribute name for a
 // version 2 tracking object, which is not this signal.
 export function decode(b64) {
+  const obj = parse(b64);
+  // MediaTailor writes one identifier, the Ad-ID, and copies the VAST's
+  // creative_signaling extension into its custom_vast_data. Ours is a payload
+  // of the same shape with the HAND IDs: its identifiers join the list.
+  // Anything else in there is another ad server's data, and is ignored.
+  const carried = [];
+  for (const i of obj.identifiers) {
+    if (!i.custom_vast_data) continue;
+    let inner;
+    try { inner = parse(i.custom_vast_data); } catch { continue; }
+    carried.push(...inner.identifiers);
+  }
+  return { ...obj, identifiers: [...obj.identifiers, ...carried] };
+}
+
+function parse(b64) {
   const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
   const obj = JSON.parse(new TextDecoder().decode(bytes));
   if (obj.version !== 1 || !Array.isArray(obj.identifiers)) {
