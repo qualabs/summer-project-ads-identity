@@ -28,7 +28,8 @@ The permission check (HAND registry) and the signature check (remote C2PA
 manifest) plug into `onAd(ad)` in `index.html`; the panel already has a line
 for each, marked "not built yet".
 
-- `player.js`: the two paths, calls `onAd(ad)` for each ad found
+- `player.js`: the two paths, calls `onAd(ad)` for each ad when it starts
+  playing
 - `svta2053.js`: decodes the payload and sorts the identifiers by scheme
 - `test/`: hand-written playlists with placeholder IDs (`10.23/AAAA-…`)
 
@@ -74,7 +75,12 @@ Any other playlist: `http://localhost:8090/player/?src=<url>`.
   from the interstitial's asset player. The ad's playlist is preloaded, so the
   IDs arrive before the ad starts, in time for a permission check. How early
   depends on hls.js's buffering: in the SGAI test (ad at 8 s) we saw them at
-  5 s in one run and at 0.1 s in another.
+  5 s in one run and at 0.1 s in another; on the deployed SGAI stream (break
+  at 60 s, 30 s of forward buffer by default) at about 30 s. So the player
+  keeps what it read and calls `onAd(ad)` when the ad starts: on
+  `INTERSTITIAL_ASSET_STARTED` for an interstitial asset, and when playback
+  reaches the DATERANGE's `START-DATE` for the main playlist. The Events list
+  shows both moments ("SVTA2053 read from …", then "Ad playing").
 - hls.js 1.6.15 resolves a relative `URI` in the asset list against the page,
   not against the asset list's URL. vast-2-sgai returns absolute URLs; the test
   asset list uses a path from the server root.

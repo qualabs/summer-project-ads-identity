@@ -6,14 +6,24 @@
 //   SGAI: in the ad's own playlist, which hls.js loads in a separate player
 //         it creates for each interstitial asset. The main player never sees
 //         that playlist, so we hook the asset player.
-// Every ad found is passed to onAd(ad). The permission check (HAND registry)
-// and the signature check (remote C2PA manifest) plug in there.
+// Every ad found is passed to onAd(ad) when it starts playing, not when its
+// playlist arrives: hls.js loads the ad ahead of the break (as far ahead as
+// it buffers, 30 s by default), and showing the IDs then would put them on
+// screen during the programme. The permission check (HAND registry) and the
+// signature check (remote C2PA manifest) plug into onAd.
 
 import { ATTRIBUTE, byScheme, decode, isSignal } from "./svta2053.js";
 
 export function createPlayer(video, { schemes, onAd, onEvent }) {
   const seen = new Set();
   const event = (text, kind) => onEvent?.(text, kind);
+
+  // Ads read but not playing yet. SGAI: per interstitial asset, until hls.js
+  // starts that asset. Main playlist: until playback reaches START-DATE.
+  const waiting = new Map(); // scope -> [ad]
+  const started = new Set(); // asset scopes already playing
+  const report = (ad) => { onAd(ad); event(`Ad playing: HAND IDs from ${ad.path}`, "ad"); };
+  const assetScope = (d) => `asset|${d.event?.identifier ?? ""}|${d.asset?.identifier ?? ""}`;
 
   // Read every SVTA2053 DATERANGE of a loaded playlist. scope says which ad
   // this is: the main playlist, or one interstitial asset (SGAI).
@@ -35,8 +45,19 @@ export function createPlayer(video, { schemes, onAd, onEvent }) {
       } catch (e) {
         ad = { path, playlist: details.url, id: r.id, class: r.class, error: e.message };
       }
-      onAd(ad);
+      // The asset may already be playing (a seek straight into the break)
+      if (started.has(scope)) { report(ad); continue; }
+      if (!waiting.has(scope)) waiting.set(scope, []);
+      waiting.get(scope).push(ad);
+      event(`SVTA2053 read from ${path}: shown when the ad starts`);
     }
+  }
+
+  function release(scope, ready = () => true) {
+    const ads = waiting.get(scope) || [];
+    const later = ads.filter((ad) => !ready(ad));
+    ads.filter(ready).forEach(report);
+    if (later.length) waiting.set(scope, later); else waiting.delete(scope);
   }
 
   const hls = new Hls({ enableDateRangeMetadataCues: true });
@@ -55,12 +76,18 @@ export function createPlayer(video, { schemes, onAd, onEvent }) {
     // One scope per break and asset: two breaks may play ads whose DATERANGEs
     // share ID and START-DATE (each is relative to its own playlist). The same
     // break played again (a player created again after a seek) is the same ad.
-    const scope = `asset|${d.event?.identifier ?? ""}|${d.asset?.identifier ?? ""}`;
+    const scope = assetScope(d);
     event(`Interstitial asset player created for ${d.asset?.uri ?? "?"}`, "ad");
     assetHls?.on(Hls.Events.LEVEL_LOADED, (_, { details }) =>
       readPlaylist(details, "interstitial asset (SGAI)", scope));
   });
   hls.on(Hls.Events.INTERSTITIAL_STARTED, () => event("Interstitial started", "ad"));
+  // The ad of one asset is on screen: its IDs can be shown now
+  hls.on(Hls.Events.INTERSTITIAL_ASSET_STARTED, (_, d) => {
+    const scope = assetScope(d);
+    started.add(scope);
+    release(scope);
+  });
   hls.on(Hls.Events.INTERSTITIAL_ENDED, () => event("Interstitial ended, back to content"));
   hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) event(`Fatal error: ${d.details}`, "bad"); });
 
@@ -81,9 +108,20 @@ export function createPlayer(video, { schemes, onAd, onEvent }) {
   Array.from(video.textTracks).forEach(hook);
   video.textTracks.addEventListener("addtrack", (e) => hook(e.track));
 
+  // Main playlist (SSAI, or an ad playlist loaded on its own): an ad is shown
+  // once playback reaches its START-DATE. Without a date to compare (no
+  // EXT-X-PROGRAM-DATE-TIME), as soon as playback starts.
+  video.addEventListener("timeupdate", () => {
+    if (!waiting.has("main")) return;
+    const now = hls.playingDate;
+    release("main", (ad) => !now || !(ad.start instanceof Date) || now >= ad.start);
+  });
+
   return {
     load(src) {
       seen.clear();
+      waiting.clear();
+      started.clear();
       // Attach first: hls.js only turns DATERANGEs into cues if the media is
       // attached when the playlist arrives.
       hls.once(Hls.Events.MEDIA_ATTACHED, () => hls.loadSource(src));
