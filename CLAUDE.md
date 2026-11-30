@@ -26,8 +26,9 @@ parallel and share everything else:
   `out/sgai/legit.m3u8` and `tampered.m3u8`, the content playlist plus an HLS
   Interstitial at the break pointing at vast-2-sgai (see its README)
 - `player/` — the demo player: reads the HAND IDs from the SVTA2053
-  `EXT-X-DATERANGE` in both paths (SSAI and SGAI interstitials); `test/` has
-  hand-written playlists (see its README)
+  `EXT-X-DATERANGE` in both paths (SSAI and SGAI interstitials) and checks
+  them against the HAND registry (`hand.js`); `test/` has hand-written
+  playlists and the unit tests of `hand.js` (see its README)
 - `infra/` — the AWS side, in Terraform: the bucket and CloudFront that publish
   `out/`, the ad server as a Lambda (`adserver/lambda_handler.py`) and the
   MediaTailor configuration; `upload.sh` copies `out/` to the bucket (see its

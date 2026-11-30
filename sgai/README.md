@@ -147,5 +147,6 @@ Not verified:
 - Safari / native HLS Interstitials.
 - The deployed player with `interstitialAppendInPlace: false` (checked only
   from the console until this change is deployed). Firefox.
-- What the player shows when the IDs do not match: the permission check and
-  the signature check are not built yet (they plug into the player).
+- What the player shows when the signature does not match: the signature
+  check (remote C2PA manifest) is not built yet. When the IDs do not match
+  the HAND registry, the permission check flags it (`player/README.md`).
