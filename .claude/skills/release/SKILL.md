@@ -100,8 +100,14 @@ whatever section they are ("in review" or "ready to deploy": nobody has to move
 them on a merge). Show apart, and leave where they are unless the user says
 otherwise:
 
+- tickets a pull request links as context, not because it finishes them:
+  an epic (a ticket with subtasks), or a ticket with a subtask still open.
+  A pull request that does one part of a ticket links it too, and marking it
+  done would be wrong;
 - tickets in "ready to deploy" that no pull request of this version links;
 - pull requests with no Asana link.
+
+A ticket already complete (moved by hand) is listed as such and not touched.
 
 ## 3. Propose the version
 
@@ -196,7 +202,11 @@ usually one of:
 run that was re-run:
 
 1. Check the tag exists on `origin` and points to a commit of `main`.
-2. Its tickets: step 2, between the version tag before it and this one.
+2. Its tickets: step 2, between the version tag before it and this one
+   (`git describe --tags --abbrev=0 --match "v[0-9]*.[0-9]*.[0-9]*" vX.Y.Z^`).
+   If there is none, this was the first version: as in step 2, only "ready
+   to deploy" counts, and if that section is empty there is nothing to move.
+   Say so and stop after showing the run.
 3. Its Deploy run: the latest one for that tag (a re-run, or a run by hand with
    the tag as the ref, counts).
 4. Show the tickets and the run's result, and wait for the OK.

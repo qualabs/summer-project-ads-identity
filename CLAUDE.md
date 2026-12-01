@@ -44,7 +44,10 @@ parallel and share everything else:
   `project-review` checks a diff or a pull request against the rules of this
   repository; `ub-mode` is Uncle Bob's ub-mode (`/ub-mode`), with its push
   rule changed to this repo's flow. Its quality tools (crapper, dryer,
-  mutator) are installed separately and write to `.metrics/`, never committed
+  mutator) are installed separately and write to `.metrics/`, never committed;
+  `release` tags a version on main, waits for its deploy and moves the
+  tickets that went out to "done" (see `infra/README.md`, "Releasing a
+  version")
 - `ids.json` — only what is not in the C2PA manifest (test Ad-ID, SVTA2053 schemes)
 - `media_src/`, `out/` — local only, never committed
 
