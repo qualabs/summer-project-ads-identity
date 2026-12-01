@@ -32,17 +32,17 @@ output "vast_url" {
 # upload.sh gave it the URL of the stitched one: each link carries its ?src=.
 output "player_links" {
   description = "The demo player on each stream."
-  value = { for label, src in {
-    content       = "${local.media_url}/content/index.m3u8"
-    ad_legit      = "${local.media_url}/ad/legit/index.m3u8"
-    ad_tampered   = "${local.media_url}/ad/tampered/index.m3u8"
-    ssai_stitched = local.ssai_url
-  } : label => "${local.media_url}/player/index.html?src=${urlencode(src)}" if src != null }
+  value = { for label, src in merge({
+    content     = "${local.media_url}/content/index.m3u8"
+    ad_legit    = "${local.media_url}/ad/legit/index.m3u8"
+    ad_tampered = "${local.media_url}/ad/tampered/index.m3u8"
+    }, { for ad, url in local.ssai_urls : "ssai_${ad}" => url }
+  ) : label => "${local.media_url}/player/index.html?src=${urlencode(src)}" }
 }
 
-output "ssai_url" {
-  description = "The content stream with the ad stitched by MediaTailor (null without MediaTailor)."
-  value       = local.ssai_url
+output "ssai_urls" {
+  description = "The content stream with each ad stitched by MediaTailor, by ad name (empty without MediaTailor)."
+  value       = local.ssai_urls
 }
 
 output "ssai_session_url" {

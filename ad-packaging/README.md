@@ -106,8 +106,9 @@ python pipeline/svta2053.py <base64 of X-AD-CREATIVE-SIGNALING>
   the legit IDs through MediaTailor. So the tampered ad also has a changed
   `hand_ids.json`, which gives a changed VAST: the SSAI attack is on the VAST
   (a malicious ad server, or someone between it and MediaTailor), not on the
-  playlist. Not seen through MediaTailor yet: it needs `upload.sh media` and
-  `mediatailor_ad = "tampered"` (see [infra/](../infra/README.md)).
+  playlist. Not seen through MediaTailor yet: it needs `upload.sh media`; the
+  player's "SSAI · tampered" button then asks MediaTailor for this ad (see
+  [infra/](../infra/README.md)).
 - A changed `type04` is caught by the permission check (the HAND registry says
   who produced the Type 02). A changed ID of any type is caught by the
   signature check (Phase 6), which compares the playlist with the signed
