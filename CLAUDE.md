@@ -39,6 +39,8 @@ parallel and share everything else:
   version"). The media is never uploaded from there (see `infra/README.md`).
   `tests.yml` runs every piece's unit tests on each pull request and on pushes
   to main. Pull requests go to main; there is no dev branch
+- `.claude/skills/` — the skills shared by the team: `start-ticket` takes an
+  Asana ticket to an approved plan, a worktree and a pull request
 - `ids.json` — only what is not in the C2PA manifest (test Ad-ID, SVTA2053 schemes)
 - `media_src/`, `out/` — local only, never committed
 
