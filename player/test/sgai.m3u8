@@ -8,7 +8,7 @@
 ../../out/test-media/content/seg_000.ts
 #EXTINF:4.000,
 ../../out/test-media/content/seg_001.ts
-#EXT-X-DATERANGE:ID="break-1",CLASS="com.apple.hls.interstitial",START-DATE="2026-01-01T00:00:08.000Z",DURATION=12.000,X-ASSET-LIST="asset-list.json",X-RESUME-OFFSET=0
+#EXT-X-DATERANGE:ID="break-1",CLASS="com.apple.hls.interstitial",START-DATE="2026-01-01T00:00:08.000Z",DURATION=12.000,X-ASSET-LIST="asset-list.json",X-RESUME-OFFSET=0,X-RESTRICT="JUMP"
 #EXTINF:4.000,
 ../../out/test-media/content/seg_002.ts
 #EXTINF:4.000,

@@ -60,7 +60,12 @@ export function createPlayer(video, { schemes, onAd, onEvent }) {
     if (later.length) waiting.set(scope, later); else waiting.delete(scope);
   }
 
-  const hls = new Hls({ enableDateRangeMetadataCues: true });
+  // interstitialAppendInPlace off: each SGAI ad plays in its own MediaSource.
+  // Our break resumes exactly where the ad ends, so hls.js would otherwise
+  // append the ad into the programme's buffer, and in that mode it ignores
+  // X-RESTRICT="JUMP": a seek past the break would skip the ad and its HAND
+  // IDs (sgai/README.md). The cost: during the ad the seek bar is the ad's.
+  const hls = new Hls({ enableDateRangeMetadataCues: true, interstitialAppendInPlace: false });
 
   // SSAI (or an ad playlist loaded directly): the DATERANGE is in this playlist
   hls.on(Hls.Events.LEVEL_LOADED, (_, { details }) =>

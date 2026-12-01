@@ -12,10 +12,14 @@ The interstitial goes right after the break's SCTE35-OUT EXT-X-DATERANGE
 (content/make_stream.py), with the same START-DATE and DURATION:
 
   #EXT-X-DATERANGE:ID="break-1-sgai",CLASS="com.apple.hls.interstitial",
-    START-DATE="...",DURATION=78.083,X-ASSET-LIST="...",X-RESUME-OFFSET=78.083
+    START-DATE="...",DURATION=78.083,X-ASSET-LIST="...",X-RESUME-OFFSET=78.083,
+    X-RESTRICT="JUMP"
 
 X-RESUME-OFFSET is the break's duration, not the ad's: after the ad the player
-resumes past the colour bars. The playlist carries no HAND IDs (contract 3):
+resumes past the colour bars. X-RESTRICT="JUMP" makes a seek past the break
+play the ad first. Without it, seeking past the break never loads the ad, so
+the player never reads its HAND IDs. No SKIP: hls.js applies it only to its
+own skip API, not to the video's seek bar, so it would change nothing here. The playlist carries no HAND IDs (contract 3):
 they are in the ad's own playlist, which the asset list points to.
 
   python sgai/make_sgai.py <content media playlist, path or URL>
@@ -31,6 +35,7 @@ from urllib.parse import quote, urljoin
 
 ATTRIBUTE = re.compile(r'([A-Z0-9-]+)=("[^"]*"|[^,]*)')
 INTERSTITIAL = "com.apple.hls.interstitial"
+RESTRICT = "JUMP"
 ADS = ["legit", "tampered"]
 
 
@@ -52,7 +57,8 @@ def interstitial(break_tag, asset_list):
     return (
         f'#EXT-X-DATERANGE:ID="{a["ID"]}-sgai",CLASS="{INTERSTITIAL}",'
         f'START-DATE="{a["START-DATE"]}",DURATION={duration:.3f},'
-        f'X-ASSET-LIST="{asset_list}",X-RESUME-OFFSET={duration:.3f}'
+        f'X-ASSET-LIST="{asset_list}",X-RESUME-OFFSET={duration:.3f},'
+        f'X-RESTRICT="{RESTRICT}"'
     )
 
 
