@@ -64,9 +64,10 @@ import { createPlayer } from "./player.js";
 // the root once infra/upload.sh published it (the bucket has no out/ level).
 const LOCAL = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 const OUT = LOCAL ? "../out" : "..";
-// The stream MediaTailor stitched has a URL only the deployment knows:
-// infra/upload.sh writes it in streams.json, next to this page. Without that
-// file there is no SSAI button. The hand-written stitched playlist is
+// The streams MediaTailor stitched have URLs only the deployment knows:
+// infra/upload.sh writes them in streams.json, next to this page, one per ad
+// ({"ssai": {"legit": url, "tampered": url}}). Without that file there are no
+// SSAI buttons. The hand-written stitched playlist is
 // test/ssai.m3u8 (?src=test/ssai.m3u8), and the hand-written interstitial is
 // test/sgai.m3u8 (?src=test/sgai.m3u8).
 const streams = await fetch("./streams.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
@@ -74,7 +75,10 @@ const SOURCES = [
   // sgai/make_sgai.py: the content playlist plus an interstitial (vast-2-sgai)
   ["SGAI · legit", `${OUT}/sgai/legit.m3u8`],
   ["SGAI · tampered", `${OUT}/sgai/tampered.m3u8`],
-  ...(streams.ssai ? [["SSAI · MediaTailor", streams.ssai]] : []),
+  // MediaTailor: the same stream, the ad picked by the session (ads.ad)
+  // (a streams.json from before that has one URL, a string: no buttons)
+  ...Object.entries(typeof streams.ssai === "object" ? streams.ssai ?? {} : {})
+    .map(([ad, url]) => [`SSAI · ${ad}`, url]),
   ["Packaged ad · legit", `${OUT}/ad/legit/index.m3u8`],
   ["Packaged ad · tampered", `${OUT}/ad/tampered/index.m3u8`],
 ];

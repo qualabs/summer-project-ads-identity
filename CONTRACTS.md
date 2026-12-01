@@ -58,6 +58,12 @@ If the C2PA does not validate, it exits with code 2 and removes both files:
 - IDs are stored bare (`10.23/…`), as the HAND registry does. The resolvable
   form is `resolver + id`.
 - `ad_id` is not in the C2PA: it comes from `--ad-id` or `ids.json`.
+- **One `hand_ids.json` is not verified: the tampered ad's**
+  (`out/bridge/tampered/hand_ids.json`). `ad-packaging/package_ad.py` writes
+  it, in this same format: the legit one with one HAND ID changed, the same ID
+  it changes in the tampered playlist. It stands for an attacker who changes
+  the VAST on its way to MediaTailor (see "The tampered ad" below). Every
+  other `hand_ids.json` carries only what the bridge read from the manifest.
 
 ### `svta2053.json` — for whoever writes the playlist
 
@@ -139,6 +145,31 @@ Agreed:
 
 Checked on the deployed demo: MediaTailor picks the MP4 and vast-2-sgai the
 HLS playlist ([adserver/README.md](adserver/README.md)).
+
+### The tampered ad
+
+The demo's tampered ad (`?ad=tampered`) has to show a changed HAND ID on both
+paths, and the two paths read the IDs from different places:
+
+| Path | Where the player's IDs come from | What is changed |
+|------|----------------------------------|-----------------|
+| SGAI | the ad's own playlist | `out/ad/tampered/index.m3u8` |
+| SSAI | the VAST (`creative_signaling`), copied by MediaTailor, which never reads the ad's playlist | the VAST of `?ad=tampered` |
+
+Agreed: the ad server gets no special case. It builds the VAST of
+`?ad=tampered` from that ad's `hand_ids.json` like any other, and ad packaging
+writes that file with the changed ID (contract 1). So the VAST of
+`?ad=tampered` carries the changed ID in both extensions, also when
+vast-2-sgai asks for it (it ignores both). The video and the Ad-ID are the
+legit ad's.
+
+The alternatives were a proxy that rewrites the stitched playlist after
+MediaTailor (the exact equivalent of the SGAI attack, but one more piece to
+build) and showing no tampering on SSAI.
+
+On neither path does the player flag anything yet: it shows the IDs it
+receives. The changed ID is flagged once the player compares them with the
+signed manifest (contract 4).
 
 ## 3. Playlist signal
 

@@ -17,8 +17,10 @@ place (out/ad/ by default):
 That is the layout the ad server (adserver/) builds its MediaFile URLs from:
 <media-base>/<name>/ad.mp4 and <media-base>/<name>/index.m3u8, reading
 out/bridge/hand_ids.json for the default ad and out/bridge/<name>/hand_ids.json
-for a named one. Every name carries the legit IDs: the attack changes the
-playlist, not the VAST.
+for a named one. "tampered" has a hand_ids.json of its own, written here with
+the same changed HAND ID as its playlist: the ad server then answers a
+tampered VAST for it, which is how the attack reaches the SSAI path
+(MediaTailor never reads the ad's playlist, only the VAST).
 
 The bridge output is written last, once the packaging is complete. If
 anything fails (an invalid signature, the encode), the bridge output and the
@@ -94,18 +96,25 @@ def link_or_copy(src, dst):
         shutil.copyfile(src, dst)
 
 
-def write_bridge_output(bridge_dir, hand_ids, svta):
+def write_bridge_output(bridge_dir, hand_ids, svta, tampered_hand):
     """
     out/bridge/ for the default ad (and the other pieces' defaults), and only
-    hand_ids.json in out/bridge/<version>/: it is all the ad server reads, and
-    a svta2053.json there would not match the tampered playlist.
+    hand_ids.json in out/bridge/<version>/: it is all the ad server reads.
+
+    out/bridge/tampered/hand_ids.json is the one file there the bridge did not
+    verify: the legit one with tampered_hand (one HAND ID changed, the same as
+    in the tampered playlist) in place of the manifest's IDs. It simulates a
+    VAST changed on its way to MediaTailor, so the tampered ad is also
+    tampered on the SSAI path. The ad server needs no special case: it builds
+    the VAST from the hand_ids.json it is given.
     """
     bridge.write(bridge_dir, hand_ids, svta)
+    per_version = {"legit": hand_ids, "tampered": {**hand_ids, "hand": tampered_hand}}
     for v in VERSIONS:
         d = bridge_dir / v
         d.mkdir(parents=True, exist_ok=True)
         (d / "hand_ids.json").write_text(
-            json.dumps(hand_ids, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            json.dumps(per_version[v], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def with_daterange(playlist_text, daterange, segment_prefix=""):
@@ -145,7 +154,8 @@ def package(args, ids, out, hand_ids, attrs):
                                    attrs[svta2053.ATTRIBUTE], attrs["CLASS"])
     (legit / "index.m3u8").write_text(with_daterange(raw, line))
 
-    # 4. Tampered: same segments, one HAND ID changed in the payload
+    # 4. Tampered: same segments, one HAND ID changed in the payload (and,
+    #    at the end, in out/bridge/tampered/hand_ids.json: write_bridge_output)
     hand = dict(hand_ids["hand"])
     original = hand[args.tamper]
     hand[args.tamper] = tampered_id(original)
@@ -170,7 +180,9 @@ def package(args, ids, out, hand_ids, attrs):
         "legit": {"playlist": "legit/index.m3u8", "mp4": "legit/ad.mp4", "hand": hand_ids["hand"]},
         "tampered": {"playlist": "tampered/index.m3u8", "mp4": "tampered/ad.mp4",
                      "changed": args.tamper,
-                     "from": original, "to": hand[args.tamper]},
+                     "from": original, "to": hand[args.tamper],
+                     "in": ["tampered/index.m3u8 (SGAI)",
+                            "the bridge output's tampered/hand_ids.json, so the VAST (SSAI)"]},
         "default": {"same_as": "legit"},
     }, indent=2) + "\n", encoding="utf-8")
     return hand, original
@@ -214,7 +226,7 @@ def main():
         raise
 
     # 6. Last: the bridge output is what makes the ad servable
-    write_bridge_output(bridge_dir, hand_ids, svta)
+    write_bridge_output(bridge_dir, hand_ids, svta, hand)
 
     c = hand_ids["source"]["c2pa"]
     print(f"✅ C2PA {c['validation_state']}, signed by \"{c['signer']}\"")
@@ -223,6 +235,7 @@ def main():
     n = sum(1 for l in (out / "legit" / "index.m3u8").read_text().splitlines() if l.endswith(".ts"))
     print(f"→ {out / 'legit' / 'index.m3u8'}  ({n} segments, {attrs['DURATION']} s)")
     print(f"→ {out / 'tampered' / 'index.m3u8'}  ({args.tamper}: {original} → {hand[args.tamper]})")
+    print(f"→ {bridge_dir / 'tampered' / 'hand_ids.json'}  (the same change, for the VAST of ?ad=tampered)")
     print(f"→ {out / DEFAULT / 'index.m3u8'}  (the legit ad, for GET /vast without ?ad=)")
 
 

@@ -22,9 +22,9 @@ What goes where in the bucket:
 ```
 content/   out/content     index.m3u8, media.m3u8, seg_*.ts
 ad/        out/ad          legit/, tampered/, default/  (ad.mp4, index.m3u8, seg_*.ts)
-bridge/    out/bridge      hand_ids.json, legit/hand_ids.json, tampered/hand_ids.json
+bridge/    out/bridge      hand_ids.json, legit/hand_ids.json, tampered/hand_ids.json (one HAND ID changed)
 player/    player/         index.html, player.js, svta2053.js, test/ (playlists),
-                           streams.json (written by upload.sh: the ssai_url output)
+                           streams.json (written by upload.sh: the ssai_urls output)
 out/test-media/  out/test-media  content/seg_*.ts, ad/seg_*.ts (synthetic)
 sgai/      out/sgai        legit.m3u8, tampered.m3u8 (segments: ../content/)
 ids.json   ids.json
@@ -95,7 +95,7 @@ Still manual, from the machine that has the mezzanine and `out/`:
 - **`infra/vast2sgai/`** and **`infra/ci/`**: `terraform apply` in each.
 - **Variables.** The workflow applies with the defaults of `variables.tf`. A
   `terraform.tfvars` on someone's machine is not seen by it: to change what is
-  deployed (e.g. `mediatailor_ad`), change the default in a pull request.
+  deployed (e.g. `enable_mediatailor`), change the default in a pull request.
 
 The URLs are Terraform outputs (`terraform output`):
 
@@ -104,7 +104,7 @@ The URLs are Terraform outputs (`terraform output`):
 | `content_url` | The content stream, the break still colour bars |
 | `ad_url` | Base of the packaged ad (`/legit/index.m3u8`, `/tampered/ad.mp4`, …) |
 | `vast_url` | The ad server; `?ad=legit`, `?ad=tampered` for a named ad |
-| `ssai_url` | The content stream with the ad stitched by MediaTailor. Ends in `?aws.adSignalingEnabled=true`, which makes MediaTailor write the SVTA2053 `EXT-X-DATERANGE` |
+| `ssai_urls` | The content stream with the ad stitched by MediaTailor, one URL per ad (`legit`, `tampered`). Each has `aws.adSignalingEnabled=true`, which makes MediaTailor write the SVTA2053 `EXT-X-DATERANGE`, and `ads.ad=<name>`, which picks the ad |
 | `player_links` | The player on each of the streams above |
 
 To check the ad server once `upload.sh` ran:
@@ -120,7 +120,6 @@ Variables (`example.tfvars` shows them; copy it to `terraform.tfvars`):
 | `region` | `us-east-1` | Must be a region with MediaTailor |
 | `name` | `ads-identity-demo` | Prefix of every resource name; the bucket is `<name>-<account id>` |
 | `enable_mediatailor` | `true` | Create the playback configuration |
-| `mediatailor_ad` | `""` | The ad MediaTailor asks for (`legit`, `tampered`); empty is the default ad |
 
 Remove everything, the bucket and its contents included:
 
@@ -138,11 +137,18 @@ terraform destroy
   to that list.
 - **Ad ID signaling is asked for in the URL.** MediaTailor has no setting for
   it on the playback configuration: each session turns it on with
-  `aws.adSignalingEnabled=true`, so the parameter is part of `ssai_url`.
-- **One ad per MediaTailor configuration.** The ADS URL is fixed, so switching
-  between the legit and the tampered ad is `mediatailor_ad` and an apply. A
-  player parameter (`?ad=[player_params.ad]`) would switch per session; not
-  done until we see how MediaTailor calls the ad server.
+  `aws.adSignalingEnabled=true`, so the parameter is part of every URL in
+  `ssai_urls`.
+- **The session picks the ad.** The ADS URL is `…/vast?ad=[player_params.ad]`
+  and MediaTailor fills it with the `ads.ad` parameter of the playback URL,
+  so one playback configuration stitches the legit and the tampered ad and
+  the player has a button for each. With `ads.ad=tampered` the VAST, and so
+  the stitched playlist, carries a changed HAND ID. This replaced the
+  `mediatailor_ad` variable (one ad per configuration, switched by an apply).
+  Not seen on the deployed demo yet. MediaTailor's documentation does not say
+  what it sends for `[player_params.ad]` when a session has no `ads.ad`, so
+  no URL without it is published; the ad server answers a blank `ad=` with
+  the default ad and anything that is not an ad name with a 400.
 - **`bridge/` is private.** Only the Lambda's role reads it. It has no
   `s3:ListBucket`, so a missing `hand_ids.json` comes back as `AccessDenied`,
   which the ad server already reads as "no such ad".
@@ -207,8 +213,8 @@ Terraform.
   a separate configuration with its own state. The SGAI playlists
   ([sgai/](../sgai/README.md)) point at it, so they are written with its URL.
 - The player's built-in list covers the SGAI path, the stream MediaTailor
-  stitched and the packaged ad. `upload.sh` gives it the stitched stream's URL
-  in `player/streams.json`. The test playlists and the content stream as it
+  stitched and the packaged ad. `upload.sh` gives it the stitched stream's URLs,
+  one per ad, in `player/streams.json`. The test playlists and the content stream as it
   is are reached by `?src=` (see the player's README) or the `player_links`
   output.
 - CloudFront's default domain, no custom domain or certificate.

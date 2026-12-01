@@ -22,8 +22,17 @@ playlists over the same segments:
 The bridge output is written **last**, once all of that is in place:
 `hand_ids.json` and `svta2053.json` in `out/bridge/` (the default ad, and what
 the other pieces read by default), and only `hand_ids.json` in
-`out/bridge/legit/` and `out/bridge/tampered/` (all the ad server reads there;
-a `svta2053.json` would not match the tampered playlist).
+`out/bridge/legit/` and `out/bridge/tampered/` (all the ad server reads there).
+
+`out/bridge/tampered/hand_ids.json` is the only one that is not what the
+bridge verified: it has the same changed HAND ID as the tampered playlist.
+The ad server builds the VAST of `?ad=tampered` from it, and that is how the
+tampered ad reaches the SSAI path (CONTRACTS.md, "The tampered ad"):
+
+| Path | The player's IDs come from | Tampered by |
+|---|---|---|
+| SGAI | the ad's own playlist | `out/ad/tampered/index.m3u8` |
+| SSAI | the VAST, copied by MediaTailor | `out/bridge/tampered/hand_ids.json` |
 
 ## Where the files have to be
 
@@ -40,14 +49,15 @@ So `out/ad/` is laid out in that pattern, one folder per ad name (`legit`,
 `tampered`, and `default`, the name the ad server uses without `?ad=`), and
 served at `<media-base>`. The ad server also needs the bridge output under that
 name (`out/bridge/<name>/hand_ids.json`, or `out/bridge/hand_ids.json` for the
-default), or it answers an empty VAST. Every name carries the legit IDs: the
-attack changes the playlist, not the VAST.
+default), or it answers an empty VAST. `legit` and `default` carry the IDs of
+the manifest; `tampered` carries the changed one.
 
 To check that each name resolves (with `out/ad/` served on port 8090):
 
 ```bash
 python adserver/server.py --media-base http://localhost:8090/out/ad
 curl "http://127.0.0.1:8080/vast?ad=legit"
+curl "http://127.0.0.1:8080/vast?ad=tampered"   # one HandId differs
 ```
 
 ## When something fails
@@ -90,6 +100,15 @@ python pipeline/svta2053.py <base64 of X-AD-CREATIVE-SIGNALING>
   are a re-encode, so the mezzanine's signature does not cover them.
 - One encode serves both versions: only the playlist differs, which is also
   the realistic attack (the playlist is text and is not signed).
+- **A changed playlist does not reach the SSAI path.** MediaTailor transcodes
+  the MP4 and never reads the ad's playlist: the IDs the player gets there
+  come from the VAST. With only the playlist changed, the tampered ad showed
+  the legit IDs through MediaTailor. So the tampered ad also has a changed
+  `hand_ids.json`, which gives a changed VAST: the SSAI attack is on the VAST
+  (a malicious ad server, or someone between it and MediaTailor), not on the
+  playlist. Not seen through MediaTailor yet: it needs `upload.sh media`; the
+  player's "SSAI · tampered" button then asks MediaTailor for this ad (see
+  [infra/](../infra/README.md)).
 - A changed `type04` is caught by the permission check (the HAND registry says
   who produced the Type 02). A changed ID of any type is caught by the
   signature check (Phase 6), which compares the playlist with the signed

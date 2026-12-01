@@ -56,7 +56,7 @@ Open `http://localhost:8090/player/` and pick a source:
 |---|---|
 | `../out/sgai/legit.m3u8` | The SGAI path ([sgai/](../sgai/README.md)): the content stream with an interstitial → vast-2-sgai → the packaged ad's playlist with the DATERANGE. The first button, so the page opens on it. Needs vast-2-sgai and the ad server reachable |
 | `../out/sgai/tampered.m3u8` | Same, with the tampered ad |
-| The URL in `streams.json` | The SSAI button: the content stream with the ad stitched by MediaTailor. [infra/upload.sh](../infra/upload.sh) writes `streams.json` next to the page (`{"ssai": "<url>"}`, git-ignored); without it there is no SSAI button. The URL ends in `?aws.adSignalingEnabled=true`: without it MediaTailor writes no DATERANGE (see "What we found") |
+| The URLs in `streams.json` | The SSAI buttons, "SSAI · legit" and "SSAI · tampered": the content stream with the ad stitched by MediaTailor. [infra/upload.sh](../infra/upload.sh) writes `streams.json` next to the page (`{"ssai": {"legit": "<url>", "tampered": "<url>"}}`, git-ignored); without it there are no SSAI buttons. Each URL has `aws.adSignalingEnabled=true`, without which MediaTailor writes no DATERANGE (see "What we found"), and `ads.ad=<name>`, which picks the ad: the tampered one has a changed HAND ID in the VAST, so in the DATERANGE |
 | `../out/ad/legit/index.m3u8` | The packaged ad (`ad-packaging/`), loaded on its own |
 | `../out/ad/tampered/index.m3u8` | Same ad with a changed HAND ID |
 
@@ -96,7 +96,12 @@ Any other playlist: `http://localhost:8090/player/?src=<url>`.
   asset list uses a path from the server root.
 - hls.js turns DATERANGEs into metadata cues only if the media is attached when
   the playlist arrives: attach first, then load.
-- During an interstitial, `video.currentTime` counts from 0 (the ad's own clock).
+- During an interstitial, `video.currentTime` counts from 0 (the ad's own
+  clock), and the seek bar is the ad's. That is because the player sets
+  `interstitialAppendInPlace: false`: otherwise hls.js appends the ad into the
+  programme's buffer (our break resumes exactly where the ad ends) and
+  ignores `X-RESTRICT="JUMP"`, so a seek past the break skips the ad and its
+  HAND IDs ([sgai/README.md](../sgai/README.md)).
 - The playlist MediaTailor stitches has no SVTA2053 `EXT-X-DATERANGE` unless
   the session is opened with `?aws.adSignalingEnabled=true`. It transcodes the
   MP4 and never reads the ad's own playlist: what it writes comes from the

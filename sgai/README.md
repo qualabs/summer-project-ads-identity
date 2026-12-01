@@ -25,13 +25,20 @@ out/sgai/
 
 ```
 #EXT-X-DATERANGE:ID="break-1",START-DATE="2026-01-01T00:01:00.000Z",DURATION=78.083,SCTE35-OUT=0xFC302C…
-#EXT-X-DATERANGE:ID="break-1-sgai",CLASS="com.apple.hls.interstitial",START-DATE="2026-01-01T00:01:00.000Z",DURATION=78.083,X-ASSET-LIST="<vast-2-sgai>/api/asset-list?vasturl=<ad server>%2Fvast%3Fad%3Dlegit",X-RESUME-OFFSET=78.083
+#EXT-X-DATERANGE:ID="break-1-sgai",CLASS="com.apple.hls.interstitial",START-DATE="2026-01-01T00:01:00.000Z",DURATION=78.083,X-ASSET-LIST="<vast-2-sgai>/api/asset-list?vasturl=<ad server>%2Fvast%3Fad%3Dlegit",X-RESUME-OFFSET=78.083,X-RESTRICT="JUMP"
 ```
 
 - `START-DATE` and `DURATION` are the break's, copied from its tag.
 - `X-RESUME-OFFSET` is the break's duration (78.083 s), not the ad's
   (78.047 s): after the ad the player resumes past the colour bars, with no
   bars left on screen.
+- `X-RESTRICT="JUMP"`: a seek past the break plays the ad first, then goes on
+  from where the viewer sought. Without it, seeking past the break never
+  loads the ad, so the player never sees its HAND IDs. No `SKIP`: hls.js
+  applies it only to its own skip API (`interstitialsManager`), not to the
+  video's seek bar (checked: a seek inside the ad still worked), so it would
+  change nothing in this player. `JUMP` needs the player's
+  `interstitialAppendInPlace: false` (see "What we found").
 - `vasturl` is percent-encoded, so `?ad=` belongs to the VAST URL and not to
   vast-2-sgai's.
 - Everything else is the content playlist as it is, SCTE-35 tags included. The
@@ -103,8 +110,33 @@ segment paths, and the inputs it refuses.
   CloudFront read only its public prefixes, so in `sgai/` they answered `403`;
   the test above used `content/sgai/`, which `upload.sh` removes on its next
   run (it syncs `content/` with `--delete`). `sgai/*` is now a public prefix
-  and `upload.sh` uploads `out/sgai/`; it takes effect with the next
-  `terraform apply` of `infra/`.
+  and `upload.sh` uploads `out/sgai/` there: the player's buttons open
+  `sgai/legit.m3u8` and `sgai/tampered.m3u8`.
+- **Seeking past the break skipped the ad.** On the deployed stream, a seek
+  from 1.5 s to 160 s loaded no asset list and no ad, so the player showed no
+  HAND IDs; a seek to 90 s, inside the break, played the ad. hls.js 1.6.15
+  honours `X-RESTRICT`: with `JUMP`, a forward seek past an interstitial plays
+  it first. Checked with `player/test/sgai.m3u8` (ad at 8 s, seek to 14 s):
+  without `X-RESTRICT` the ad was skipped; with it the ad played and then the
+  programme went on from 14 s.
+- **`JUMP` alone was not enough on the deployed stream.** With both playlists
+  uploaded with `X-RESTRICT="JUMP"` (30 November 2026), the seek past the
+  break still skipped the ad: our break resumes exactly where the ad ends
+  (`X-RESUME-OFFSET` = `DURATION`), so hls.js appends the ad in place, into
+  the programme's buffer, and in that mode it ignores `JUMP`. The test
+  playlist (`X-RESUME-OFFSET=0`) never used that mode. The player turns it
+  off (`interstitialAppendInPlace: false` in `player/player.js`): each ad
+  plays in its own MediaSource. Checked on the deployed stream, with that
+  option set from the console:
+  - a seek from 1.5 s to 160 s plays the ad and shows its HAND IDs;
+  - the whole ad played without touching it returns to the programme;
+  - a seek back into a break already watched, or back before it, plays the
+    ad again from its start;
+  - no errors; a pause of 0.1–0.25 s entering and leaving the ad.
+
+  What changes for the viewer: during the ad the seek bar is the ad's (78 s,
+  from 0), and it can't take the viewer back to the programme until the ad
+  ends.
 - From a page served locally, the in-app browser used here got CloudFront's
   answers without `Access-Control-Allow-Origin` (curl, with the same `Origin`,
   gets `*`), so hls.js could not load the content. Served from CloudFront
@@ -113,5 +145,7 @@ segment paths, and the inputs it refuses.
 Not verified:
 
 - Safari / native HLS Interstitials.
+- The deployed player with `interstitialAppendInPlace: false` (checked only
+  from the console until this change is deployed). Firefox.
 - What the player shows when the IDs do not match: the permission check and
   the signature check are not built yet (they plug into the player).

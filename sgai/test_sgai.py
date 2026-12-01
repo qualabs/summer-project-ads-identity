@@ -70,6 +70,8 @@ class SgaiPlaylist(unittest.TestCase):
         self.assertEqual(i["X-ASSET-LIST"], self.asset_list)
         # Resume after the whole break (the bars), not after the ad
         self.assertEqual(i["X-RESUME-OFFSET"], "13.500")
+        # The ad can't be skipped: a seek past the break plays it first
+        self.assertEqual(i["X-RESTRICT"], "JUMP")
 
     def test_right_after_the_break_tag(self):
         lines = self.text.splitlines()
