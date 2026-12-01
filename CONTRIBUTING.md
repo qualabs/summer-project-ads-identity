@@ -52,29 +52,23 @@ Bob: [crapper](https://github.com/unclebob/crapper) (complexity and coverage
 per function), [dryer](https://github.com/unclebob/dryer) (duplicated code)
 and [mutator](https://github.com/unclebob/mutator) (mutation testing). They
 are optional: without them the skill still applies, and says those parts were
-not done. To install them, clone the three next to this repository (mutator
-needs `../crapper`), with Python 3.11 or later:
+not done. To install them, with Python 3.11 or later:
 
 ```bash
-git clone https://github.com/unclebob/crapper
-git clone https://github.com/unclebob/dryer
-git clone https://github.com/unclebob/mutator
+python .claude/skills/ub-mode/install_tools.py
 ```
 
-Run them from the root of this repository. They write to `.metrics/`, which is
-not committed.
+It clones the three next to this repository (`../crapper`, `../dryer`,
+`../mutator`; mutator needs `../crapper`), creates each one's virtualenv the
+same way on macOS, Linux and Windows, and prints how to run them. Run it again
+with `--update` to pull their latest version. Their own scripts
+(`../crapper/crapper`, …) also work on macOS and Linux, not on Windows: they
+expect `.venv/bin/python`.
 
-- **macOS and Linux**: `../crapper/crapper`, `../dryer/dryer`,
-  `../mutator/mutator`. The first run creates each tool's `.venv`.
-- **Windows**: their scripts expect `.venv/bin/python`, which a Windows venv
-  does not have. Create each venv once, then call its Python:
-
-  ```bash
-  cd ../crapper && python -m venv .venv && .venv/Scripts/python -m pip install -e . && cd -
-  ../crapper/.venv/Scripts/python -m crapper --no-coverage
-  ```
-
-  The same for `dryer` and `mutator` (`python -m dryer`, `python -m mutator`).
+Run the tools from the root of this repository, for example
+`../crapper/.venv/bin/python -m crapper --no-coverage`
+(`..\crapper\.venv\Scripts\python -m crapper --no-coverage` on Windows). They
+write to `.metrics/`, which is not committed.
 
 Start with `crapper --no-coverage` and `dryer`, which take seconds. `mutator`
 runs the tests once per mutation: give it one file (`mutator player/hand.js`),
