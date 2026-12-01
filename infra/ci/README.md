@@ -12,11 +12,11 @@ A separate Terraform configuration, with its own state
 |---|---|
 | An IAM OIDC identity provider for `token.actions.githubusercontent.com` | AWS trusts the short-lived token GitHub gives each workflow run. One per account |
 | Role `ads-identity-ci-plan` | Pull requests: `ReadOnlyAccess`, enough for `terraform plan`. Only a `pull_request` run of this repository may assume it |
-| Role `ads-identity-ci-deploy` | Merges to main: what `infra/` needs to apply and `upload.sh code` to upload. Only a run on `refs/heads/main` of this repository may assume it |
+| Role `ads-identity-ci-deploy` | Version tags: what `infra/` needs to apply and `upload.sh code` to upload. Only a run on a tag `refs/tags/v*` of this repository may assume it |
 
 The workflows that use them are `.github/workflows/plan.yml` and
-`deploy.yml`. What they do is in [`../README.md`](../README.md), "Deploy on
-merge".
+`deploy.yml`. What they do is in [`../README.md`](../README.md), "Deploy on a
+version tag".
 
 ## Run it
 
@@ -53,12 +53,13 @@ terraform import aws_iam_openid_connect_provider.github \
   last one hour. There is nothing to rotate or to leak.
 - **Two roles.** A pull request runs the Terraform of its own branch, before
   anyone reviewed it, so it gets a role that can only read. The role that can
-  change things is tied to main.
+  change things is tied to version tags: no branch may assume it, so neither
+  a merge nor a run by hand on a branch can deploy.
 - **The roles are not named `ads-identity-demo-*`.** The deploy role may
   manage the IAM roles with that prefix (the ad server's execution role). With
   another prefix it cannot change its own permissions. `variables.tf` refuses
   a `role_prefix` that starts with `name`.
-- **Not applied by the workflows.** A merge must not be able to widen what the
+- **Not applied by the workflows.** A deploy must not be able to widen what the
   next merge may do. A change here is a manual apply.
 - **The deploy role is scoped by service**, not `PowerUserAccess`: S3,
   CloudFront, Lambda, CloudWatch Logs, CloudFormation and MediaTailor, plus the
@@ -76,8 +77,13 @@ terraform import aws_iam_openid_connect_provider.github \
   assumed `ads-identity-ci-plan` and planned `infra/` with "No changes". So
   `ReadOnlyAccess` is enough for the plan, and the runner (Linux) builds the
   same ad server zip as our machines.
-- **The deploy role has not been used yet.** Whether its policy is enough for
-  an apply of `infra/` shows on the first merge to main.
+- **The deploy role works**: `deploy.yml` assumed it on the merge to main of
+  1 December 2026, applied `infra/` and uploaded the player.
+- **Trust in tags: not applied yet.** It has to be, by hand, before the
+  first tag. The deploy role
+  trusted `refs/heads/main`; it now trusts `refs/tags/v*`, a pattern, so its
+  `sub` condition is `StringLike`. Until this is applied, a tag cannot assume
+  the role: the deploy fails at the credentials step and changes nothing.
 - **The `sub` is not `repo:<owner>/<name>:…` here.** The repository has
   immutable subjects on, so GitHub sends
   `repo:<owner>@<owner id>/<name>@<repository id>:…`. A role that expected the

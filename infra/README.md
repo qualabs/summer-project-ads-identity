@@ -74,17 +74,45 @@ server answers an empty VAST.
 `upload.sh media` uploads only what is in `out/`, and `upload.sh code` only
 what is in the repository (the player, its test playlists and `ids.json`).
 
-## Deploy on merge
+## Deploy on a version tag
 
-A merge to main deploys what the repository holds, with GitHub Actions:
+Pull requests go to main. A merge to main runs the tests and deploys nothing:
+we deploy when a version is ready, by pushing its tag. GitHub Actions then
+deploys what the repository holds at that tag:
 
 | Workflow | When | What |
 |---|---|---|
 | `.github/workflows/plan.yml` | A pull request that touches `infra/`, `adserver/`, `player/`, `ids.json` or the workflows | The ad server's tests, `terraform fmt -check`, `validate` and `plan` of `infra/`. The plan is a comment in the pull request. Changes nothing |
-| `.github/workflows/deploy.yml` | A push to main that touches `infra/` (not `ci/`, `vast2sgai/` or a README), `adserver/`, `player/` or `ids.json`; or by hand (Actions → Deploy → Run workflow) | The ad server's tests, `terraform apply` of `infra/` (the infrastructure and the ad server Lambda), `upload.sh code`, CloudFront invalidation |
+| `.github/workflows/deploy.yml` | A pushed tag that starts with `v` (every one, whatever changed); or by hand (Actions → Deploy → Run workflow) with a tag as the ref | The ad server's tests, `terraform apply` of `infra/` (the infrastructure and the ad server Lambda), `upload.sh code`, CloudFront invalidation |
 
 They reach the account through the roles of [`ci/`](ci/README.md), with no
-stored keys.
+stored keys. The deploy role trusts only tags `v*`, so no branch can deploy.
+
+### Releasing a version
+
+From main, up to date, once what is merged is what we want to show:
+
+```bash
+git checkout main && git pull
+git tag -a v0.2.0 -m "What this version adds"
+git push origin v0.2.0
+```
+
+Or on GitHub: Releases → Draft a new release, with a new tag on main. Either
+way the push of the tag starts the deploy; creating the tag only on a machine
+does not.
+
+- **The name.** `vMAJOR.MINOR.PATCH`: a new MINOR for what is new to show
+  (a phase, a weekly demo), a new PATCH for a fix to what is published. MAJOR
+  stays 0 while this is a proof of concept. GitHub does not compare numbers:
+  any new tag that starts with `v` deploys the commit it points to.
+- **Back to an earlier version.** Actions → Deploy → Run workflow, with that
+  tag as the ref. Fix in main afterwards and release a new PATCH.
+- **A tag on the wrong commit.** Before its deploy ran: delete it
+  (`git push origin :refs/tags/v0.2.0`) and tag again. After: do not reuse the
+  number, release the next one.
+- **What is deployed now** is the latest successful run of Deploy (Actions),
+  and the tag it ran on.
 
 Still manual, from the machine that has the mezzanine and `out/`:
 
