@@ -13,7 +13,8 @@
 // from: where playback was before the seek. to: where the viewer asked to go.
 // Returns one of
 //   {action: "allow"}
-//   {action: "block", to}             stay in the ad: seek back to `to`
+//   {action: "block", to}             a seek out of the ad that is playing:
+//                                     seek back to `to`, where playback was
 //   {action: "redirect", to, resume}  play the ad from `to` (its start) first;
 //                                     resume is the position asked for when it
 //                                     is past the ad, null when it was inside
@@ -21,7 +22,10 @@ export function decideSeek(breaks, from, to) {
   const unplayed = breaks.filter((b) => !b.played).sort((a, b) => a.start - b.start);
   const inside = (b, t) => t >= b.start && t < b.end;
 
-  if (unplayed.some((b) => inside(b, from))) return { action: "block", to: from };
+  // In the ad: the seek stays in it, as in SGAI, where the seek bar is the
+  // ad's while it plays.
+  const current = unplayed.find((b) => inside(b, from));
+  if (current) return inside(current, to) ? { action: "allow" } : { action: "block", to: from };
 
   // The first unplayed ad the seek would skip, or land in the middle of
   for (const b of unplayed) {

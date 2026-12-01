@@ -98,9 +98,10 @@ export function createPlayer(video, { schemes, onAd, onEvent }) {
     if (own !== null && Math.abs(to - own) < 0.01) { own = null; return; }
     if (Math.abs(to - last) < NUDGE) return;
     const d = decideSeek(breaks, last, to);
-    if (d.action === "allow") { last = to; resume = null; return; }
+    // resume is kept: a seek within the ad doesn't cancel where to go after it
+    if (d.action === "allow") { last = to; return; }
     if (d.action === "block") {
-      event("Seek blocked: the ad is playing", "ad");
+      event("Seek out of the ad blocked: the ad is playing", "ad");
     } else {
       resume = d.resume;
       event("Seek over the ad: the ad plays first" +

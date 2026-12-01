@@ -57,13 +57,20 @@ On the video's `seeking` event, `seekguard.js` decides:
 
 | The seek | What happens |
 |---|---|
-| During an ad that has not played | Sent back to where playback was |
+| During an ad that has not played, to another point of the ad | Allowed, forward or back |
+| During an ad that has not played, out of it | Sent back to where playback was |
 | From before the ad to after it | The ad plays from its start, then playback goes on to the position asked for |
 | Into the middle of an ad that has not played | The ad plays from its start |
 | Anything else, and any seek once the ad has played | Allowed |
 
+It is what SGAI does: there the seek bar is the ad's while it plays, so the
+viewer can move inside the ad and not out of it. As there, a seek to just
+before the ad's end leaves the rest of it unseen: what neither path allows is
+reaching the content past the break without entering the ad.
+
 An ad has played once playback runs through its end. The Events list shows
-each decision ("Seek blocked", "Seek over the ad", "Ad played").
+each decision ("Seek out of the ad blocked", "Seek over the ad", "Ad
+played").
 
 Limits:
 
@@ -71,7 +78,7 @@ Limits:
   segment is in the playlist from the start, so another player, or this one
   with the guard removed, can still skip the ad.
 - The seek bar still shows the whole video during the ad (the browser's own
-  controls): the seek is undone, not prevented. In SGAI the bar is the ad's.
+  controls): a seek out of the ad is undone, not prevented. In SGAI the bar is the ad's.
 - A playlist without `EXT-X-PROGRAM-DATE-TIME` gives the DATERANGE no position
   in the video: the ad is not guarded, and the Events list says so.
 - An ad's own playlist loaded by `?src=` is all ad: no seeking until it has
@@ -163,10 +170,13 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   demo, once the ad server is.
 - The seek guard, tried in the browser on `test/ssai.m3u8` and
   `test/ssai-mediatailor.m3u8` (ad at 8–20 s): a seek from 2 s to 25 s plays
-  the ad from 8 s and then jumps to 25 s; seeks during the ad come back; once
-  the ad has played, seeks to 2 s, 15 s and 26 s land where asked.
+  the ad from 8 s and then jumps to 25 s; during the ad, seeks to 15 s and
+  10 s land where asked and seeks to 25 s and 2 s come back; once the ad has
+  played, seeks to 2 s, 15 s and 26 s land where asked.
   `test/sgai.m3u8` behaves as before (no ad in the main playlist, so nothing to
-  guard).
+  guard). There, during the interstitial, seeks inside the ad go through in
+  both directions (`X-RESTRICT="JUMP"` only stops the jump over the break), so
+  the SSAI guard allows them too.
 - hls.js moves `currentTime` by itself over small gaps (a stitched ad starts
   and ends at a discontinuity), which also fires `seeking`. The guard ignores
   a seek shorter than 0.5 s, or it would send those back and stall.

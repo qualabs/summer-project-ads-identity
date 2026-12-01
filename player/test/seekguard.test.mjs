@@ -21,10 +21,17 @@ test("with no breaks every seek is allowed", () => {
   assert.deepEqual(decideSeek([], 1, 25), { action: "allow" });
 });
 
-test("during an unplayed ad, a seek is sent back to where playback was", () => {
-  // forward out of the ad, backward out of it, and within it
-  for (const to of [25, 2, 15, 9]) {
+test("during an unplayed ad, a seek out of it is sent back to where playback was", () => {
+  // forward out of the ad (also exactly to its end), and backward out of it
+  for (const to of [25, 20, 2, 7.9]) {
     assert.deepEqual(decideSeek(oneBreak(), 12, to), { action: "block", to: 12 });
+  }
+});
+
+// As in SGAI, where the seek bar is the ad's while it plays
+test("during an unplayed ad, a seek within it is allowed, both ways", () => {
+  for (const to of [15, 19.9, 9, 8]) {
+    assert.deepEqual(decideSeek(oneBreak(), 12, to), { action: "allow" });
   }
 });
 
