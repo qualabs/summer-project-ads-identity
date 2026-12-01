@@ -79,11 +79,11 @@ terraform import aws_iam_openid_connect_provider.github \
   same ad server zip as our machines.
 - **The deploy role works**: `deploy.yml` assumed it on the merge to main of
   1 December 2026, applied `infra/` and uploaded the player.
-- **Trust in tags: not applied yet.** It has to be, by hand, before the
-  first tag. The deploy role
-  trusted `refs/heads/main`; it now trusts `refs/tags/v*`, a pattern, so its
-  `sub` condition is `StringLike`. Until this is applied, a tag cannot assume
-  the role: the deploy fails at the credentials step and changes nothing.
+- **Trust in tags, applied** (1 December 2026). The deploy role trusted
+  `refs/heads/main`; it now trusts `refs/tags/v*`, a pattern, so its `sub`
+  condition is `StringLike`. The plan role was not touched. Since then a push
+  to main cannot assume the deploy role: a deploy started that way fails at
+  the credentials step and changes nothing.
 - **The `sub` is not `repo:<owner>/<name>:…` here.** The repository has
   immutable subjects on, so GitHub sends
   `repo:<owner>@<owner id>/<name>@<repository id>:…`. A role that expected the
