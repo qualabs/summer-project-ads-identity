@@ -34,12 +34,15 @@ parallel and share everything else:
   Terraform state. Both states are in S3 (see `infra/README.md`).
   `infra/ci/` has the roles GitHub Actions assumes (see its README)
 - `.github/workflows/` — `plan.yml` shows the Terraform plan of `infra/` in a
-  pull request; `deploy.yml` applies it and uploads the player on a merge to
-  main. The media is never uploaded from there (see `infra/README.md`).
+  pull request; `deploy.yml` applies it and uploads the player when a version
+  tag (`v*`) is pushed, not on a merge (see `infra/README.md`, "Releasing a
+  version"). The media is never uploaded from there (see `infra/README.md`).
   `tests.yml` runs every piece's unit tests on each pull request and on pushes
-  to main and dev
-- `.claude/skills/` — the skills shared by the team: `project-review` checks
-  a diff or a pull request against the rules of this repository
+  to main. Pull requests go to main; there is no dev branch
+- `.claude/skills/` — the skills shared by the team: `start-ticket` takes an
+  Asana ticket to an approved plan, a worktree and a pull request;
+  `project-review` checks a diff or a pull request against the rules of this
+  repository
 - `ids.json` — only what is not in the C2PA manifest (test Ad-ID, SVTA2053 schemes)
 - `media_src/`, `out/` — local only, never committed
 
