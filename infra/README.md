@@ -102,10 +102,17 @@ Or on GitHub: Releases → Draft a new release, with a new tag on main. Either
 way the push of the tag starts the deploy; creating the tag only on a machine
 does not.
 
+Who may create or delete tags `v*` is a tag ruleset's call (Settings → Rules
+→ Rulesets: restrict creations and deletions, the two of us in its bypass
+list). Without one, anyone with write access can deploy.
+
 - **The name.** `vMAJOR.MINOR.PATCH`: a new MINOR for what is new to show
   (a phase, a weekly demo), a new PATCH for a fix to what is published. MAJOR
-  stays 0 while this is a proof of concept. GitHub does not compare numbers:
-  any new tag that starts with `v` deploys the commit it points to.
+  stays 0 while this is a proof of concept. Only that shape deploys:
+  `vast-test` or `v2` do not start it. GitHub does not compare numbers: any
+  new tag of that shape deploys the commit it points to.
+- **Only commits on main.** The deploy refuses a tag whose commit is not on
+  main (a branch's commit, tagged by mistake), before it touches anything.
 - **Back to an earlier version.** Actions → Deploy → Run workflow, with that
   tag as the ref. Fix in main afterwards and release a new PATCH.
 - **A tag on the wrong commit.** Before its deploy ran: delete it
