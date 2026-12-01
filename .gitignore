@@ -165,3 +165,6 @@ player/streams.json
 # .claude/skills/ is shared and committed.
 .claude/worktrees/
 .claude/settings.local.json
+
+# Written by the ub-mode quality tools (crapper, dryer, mutator)
+.metrics/
