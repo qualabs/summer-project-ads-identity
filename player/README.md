@@ -56,7 +56,7 @@ Open `http://localhost:8090/player/` and pick a source:
 |---|---|
 | `../out/sgai/legit.m3u8` | The SGAI path ([sgai/](../sgai/README.md)): the content stream with an interstitial → vast-2-sgai → the packaged ad's playlist with the DATERANGE. The first button, so the page opens on it. Needs vast-2-sgai and the ad server reachable |
 | `../out/sgai/tampered.m3u8` | Same, with the tampered ad |
-| The URL in `streams.json` | The SSAI button: the content stream with the ad stitched by MediaTailor. [infra/upload.sh](../infra/upload.sh) writes `streams.json` next to the page (`{"ssai": "<url>"}`, git-ignored); without it there is no SSAI button. The URL ends in `?aws.adSignalingEnabled=true`: without it MediaTailor writes no DATERANGE (see "What we found") |
+| The URLs in `streams.json` | The SSAI buttons, "SSAI · legit" and "SSAI · tampered": the content stream with the ad stitched by MediaTailor. [infra/upload.sh](../infra/upload.sh) writes `streams.json` next to the page (`{"ssai": {"legit": "<url>", "tampered": "<url>"}}`, git-ignored); without it there are no SSAI buttons. Each URL has `aws.adSignalingEnabled=true`, without which MediaTailor writes no DATERANGE (see "What we found"), and `ads.ad=<name>`, which picks the ad: the tampered one has a changed HAND ID in the VAST, so in the DATERANGE |
 | `../out/ad/legit/index.m3u8` | The packaged ad (`ad-packaging/`), loaded on its own |
 | `../out/ad/tampered/index.m3u8` | Same ad with a changed HAND ID |
 

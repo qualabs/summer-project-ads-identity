@@ -20,14 +20,3 @@ variable "enable_mediatailor" {
   type        = bool
   default     = true
 }
-
-variable "mediatailor_ad" {
-  description = "Which ad MediaTailor asks the ad server for: a name under out/ad/ (legit, tampered). Empty asks for the default ad."
-  type        = string
-  default     = ""
-
-  validation {
-    condition     = can(regex("^[A-Za-z0-9_-]{0,64}$", var.mediatailor_ad))
-    error_message = "An ad name as the ad server accepts it: letters, digits, _ and -."
-  }
-}

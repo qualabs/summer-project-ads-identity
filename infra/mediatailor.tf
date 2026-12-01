@@ -5,13 +5,20 @@
 # resource, so it is a one-resource CloudFormation stack.
 
 locals {
-  mediatailor_ads_url = var.mediatailor_ad == "" ? local.vast_url : "${local.vast_url}?ad=${var.mediatailor_ad}"
+  # The session picks the ad: MediaTailor fills [player_params.ad] with the
+  # ads.ad parameter of the playback URL, so one configuration stitches the
+  # legit and the tampered ad.
+  mediatailor_ads_url = "${local.vast_url}?ad=[player_params.ad]"
   mediatailor_outputs = one(aws_cloudformation_stack.mediatailor[*].outputs)
 
   # aws.adSignalingEnabled: ad ID signaling is off unless the session asks for
   # it, and it cannot be set on the playback configuration. Without it the
   # stitched playlist has no SVTA2053 EXT-X-DATERANGE, so no HAND IDs.
-  ssai_url = var.enable_mediatailor ? "${local.mediatailor_outputs["HlsManifestEndpointPrefix"]}index.m3u8?aws.adSignalingEnabled=true" : null
+  ssai_base = var.enable_mediatailor ? "${local.mediatailor_outputs["HlsManifestEndpointPrefix"]}index.m3u8?aws.adSignalingEnabled=true" : null
+
+  # One playback URL per ad of the demo: a name under out/ad/. Empty without
+  # MediaTailor.
+  ssai_urls = { for ad in(var.enable_mediatailor ? ["legit", "tampered"] : []) : ad => "${local.ssai_base}&ads.ad=${ad}" }
 }
 
 resource "aws_cloudformation_stack" "mediatailor" {
