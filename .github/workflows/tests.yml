@@ -38,6 +38,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends ffmpeg
 
+      # The player's unit tests are plain ES modules run by Node's own test
+      # runner: 22 reads them without a package.json.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Ad server
         run: python -m unittest discover adserver
 
@@ -49,3 +55,6 @@ jobs:
 
       - name: SGAI playlists
         run: python -m unittest discover sgai
+
+      - name: Player
+        run: node --test player/test/*.test.mjs
