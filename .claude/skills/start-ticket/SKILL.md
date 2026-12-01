@@ -1,13 +1,13 @@
 ---
 name: start-ticket
-description: Start work on a ticket of the Ads-Identity Asana project. Reads the ticket, drafts its description or splits it into child tickets when it is too thin or too big to start, creates a git worktree on a new branch cut from main, reads the contracts and the README of the piece, and proposes a plan before writing any code. Use when the user runs /start-ticket, or says they are picking up, starting or taking a ticket ("arranco con el ticket X", "agarro el ticket de…", "start the ticket about…").
+description: Start work on a ticket of the Ads-Identity Asana project. Reads the ticket, drafts its description or splits it into child tickets when it is too thin or too big to start, reads the contracts and the README of the piece, proposes a plan and, once it is approved, creates a git worktree on a new branch cut from main and carries the ticket to a pull request. Use when the user runs /start-ticket, or says they are picking up, starting or taking a ticket ("arranco con el ticket X", "agarro el ticket de…", "start the ticket about…").
 argument-hint: "[Asana task link | words from the ticket name]"
 ---
 
 # Start a ticket
 
 Takes one ticket from the **Ads-Identity** Asana project from "backlog" to a
-plan the user has approved, in its own worktree. Then carries it to a pull
+plan the user has approved. Then, in its own worktree, carries it to a pull
 request against `main`. A ticket that is not ready to start is first written
 up or split in Asana, with the user's OK.
 
@@ -44,7 +44,7 @@ A ticket is ready when it says, in its own words or under any headings:
 
 and it is small enough for one pull request. If it is ready, go to step 3.
 
-If it is not, don't start it. Create no worktree and write no code. Say what is
+If it is not, don't start it. Write no plan and no code. Say what is
 missing in one or two lines, then do one of these:
 
 ### The ticket is too thin
@@ -55,7 +55,7 @@ It has only a title, or no "done when".
    what the repository holds today, not a guess.
 2. Draft the description: **Goal**, **What changes**, **To decide** (only if
    something is the team's call) and **Done when**. No implementation steps:
-   those belong to the plan of step 5.
+   those belong to the plan of step 4.
 3. Put what you cannot know as questions to the user. Never fill a gap with an
    invented requirement.
 4. Show the draft and wait for the user's OK. Then write it to the ticket in
@@ -79,7 +79,36 @@ It is an epic, or it holds several changes that could each be merged alone.
 In both cases the ticket in Asana is the record: what the user explains in the
 conversation goes into the ticket, so the next person finds it there.
 
-## 3. Create the worktree
+## 3. Read before planning
+
+Nothing is created yet, so read from the user's checkout. It may be on
+another branch: run `git fetch origin` and read the files as they are on
+`origin/main` (`git show origin/main:<path>`) when they differ.
+
+- `CLAUDE.md` and `CONTRACTS.md`.
+- The README of every piece the ticket touches, and that piece's tests.
+- The code the change will modify.
+
+## 4. Propose a plan and wait
+
+Write the plan in the conversation, short:
+
+- What the ticket asks for, in one or two sentences.
+- The files to change and what changes in each.
+- The tests to add or update.
+- Whether it changes a format in `CONTRACTS.md`. If it does, say so first: a
+  format changes only when the user asks for it.
+- What is not clear in the ticket, as questions.
+
+**Wait for the user's OK. Write no code before it.**
+
+If the user does not approve, change the plan or stop. Nothing was created,
+so there is nothing to clean up.
+
+## 5. Create the worktree
+
+Only once the user approved the plan. First move the ticket to "in progress"
+and assign it to the user if it has no assignee.
 
 Each ticket gets its own folder and branch, so two tickets can be in progress
 without touching each other.
@@ -116,28 +145,6 @@ A new worktree has only what is in git. What is local is handled like this:
   plan. The state is remote, so nothing else is needed.
 
 If the main checkout has no `media_src/` or `out/`, say so; don't invent media.
-
-## 4. Read before planning
-
-- `CLAUDE.md` and `CONTRACTS.md`.
-- The README of every piece the ticket touches, and that piece's tests.
-- The code the change will modify.
-
-## 5. Propose a plan and wait
-
-Write the plan in the conversation, short:
-
-- What the ticket asks for, in one or two sentences.
-- The files to change and what changes in each.
-- The tests to add or update.
-- Whether it changes a format in `CONTRACTS.md`. If it does, say so first: a
-  format changes only when the user asks for it.
-- What is not clear in the ticket, as questions.
-
-**Wait for the user's OK. Write no code before it.**
-
-Once the user approves, move the ticket to "in progress" and assign it to the
-user if it has no assignee.
 
 ## 6. Implement
 
