@@ -47,6 +47,39 @@ of the team's board: it reads the contracts and the README of the piece,
 proposes a plan and, once you approve it, creates a worktree on a new branch
 cut from `main` (`.claude/skills/start-ticket/`).
 
+`/ub-mode` (`.claude/skills/ub-mode/`) asks for three quality tools by Uncle
+Bob: [crapper](https://github.com/unclebob/crapper) (complexity and coverage
+per function), [dryer](https://github.com/unclebob/dryer) (duplicated code)
+and [mutator](https://github.com/unclebob/mutator) (mutation testing). They
+are optional: without them the skill still applies, and says those parts were
+not done. To install them, clone the three next to this repository (mutator
+needs `../crapper`), with Python 3.11 or later:
+
+```bash
+git clone https://github.com/unclebob/crapper
+git clone https://github.com/unclebob/dryer
+git clone https://github.com/unclebob/mutator
+```
+
+Run them from the root of this repository. They write to `.metrics/`, which is
+not committed.
+
+- **macOS and Linux**: `../crapper/crapper`, `../dryer/dryer`,
+  `../mutator/mutator`. The first run creates each tool's `.venv`.
+- **Windows**: their scripts expect `.venv/bin/python`, which a Windows venv
+  does not have. Create each venv once, then call its Python:
+
+  ```bash
+  cd ../crapper && python -m venv .venv && .venv/Scripts/python -m pip install -e . && cd -
+  ../crapper/.venv/Scripts/python -m crapper --no-coverage
+  ```
+
+  The same for `dryer` and `mutator` (`python -m dryer`, `python -m mutator`).
+
+Start with `crapper --no-coverage` and `dryer`, which take seconds. `mutator`
+runs the tests once per mutation: give it one file (`mutator player/hand.js`),
+or `--scan` to list what it would change without running anything.
+
 #### 5. Make your changes
 
 -   Write clear, modular code.
