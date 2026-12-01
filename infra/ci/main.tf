@@ -2,7 +2,7 @@
 # as an OIDC identity provider, and two roles its workflows assume.
 #
 #   <role_prefix>-plan    read-only, for pull requests (terraform plan)
-#   <role_prefix>-deploy  what infra/ needs to apply, only from main
+#   <role_prefix>-deploy  what infra/ needs to apply, only from a version tag
 #
 # Applied by hand, by someone who may manage IAM. The workflows never apply
 # this configuration: a deploy must not be able to change its own permissions.
@@ -20,11 +20,13 @@ resource "aws_iam_openid_connect_provider" "github" {
 }
 
 # Who may assume each role: a workflow of this repository, and only for the
-# given `sub` (what GitHub says the run is: a pull request, or a ref).
+# given `sub` (what GitHub says the run is: a pull request, or a ref). The
+# deploy's is a pattern, refs/tags/v*: every version tag, and no branch, so
+# it is compared with StringLike; the plan's is one exact subject.
 data "aws_iam_policy_document" "assume" {
   for_each = {
-    plan   = "${var.subject_prefix}:pull_request"
-    deploy = "${var.subject_prefix}:ref:refs/heads/main"
+    plan   = { test = "StringEquals", sub = "${var.subject_prefix}:pull_request" }
+    deploy = { test = "StringLike", sub = "${var.subject_prefix}:ref:refs/tags/v*" }
   }
 
   statement {
@@ -42,9 +44,9 @@ data "aws_iam_policy_document" "assume" {
     }
 
     condition {
-      test     = "StringEquals"
+      test     = each.value.test
       variable = "${local.github}:sub"
-      values   = [each.value]
+      values   = [each.value.sub]
     }
   }
 }
@@ -62,10 +64,10 @@ resource "aws_iam_role_policy_attachment" "plan_read_only" {
   policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
 }
 
-# main: apply infra/ and upload the player.
+# A version tag: apply infra/ and upload the player.
 resource "aws_iam_role" "deploy" {
   name               = "${var.role_prefix}-deploy"
-  description        = "GitHub Actions, main of ${var.repository}: terraform apply of infra/ and the player upload"
+  description        = "GitHub Actions, version tags of ${var.repository}: terraform apply of infra/ and the player upload"
   assume_role_policy = data.aws_iam_policy_document.assume["deploy"].json
 }
 
