@@ -29,9 +29,10 @@ Each ad is reported once: per DATERANGE `ID` and `START-DATE`, in the main
 playlist or in one interstitial asset. Not per playlist URL, since a
 multi-variant stream (MediaTailor's output) loads one playlist per rendition.
 
-The permission check (HAND registry) and the signature check (remote C2PA
-manifest) plug into `onAd(ad)` in `index.html`; the panel already has a line
-for each, marked "not built yet". `onAd` runs when the ad starts, but the IDs
+The page is the demo's first version: it shows the legit ad through both
+paths, the events as they happen and the IDs once the ad starts. Nothing is
+checked yet. The permission check (HAND registry) and the signature check
+(remote C2PA manifest) plug into `onAd(ad)` in `index.html`. `onAd` runs when the ad starts, but the IDs
 are read earlier (in SGAI, as far ahead as hls.js buffers): the checks should
 start when the IDs are read, through a second callback, so their result is
 ready when the ad starts.
@@ -50,34 +51,39 @@ python player/test/make_test_media.py        # synthetic segments in out/test-me
 python -m http.server 8090 --bind ::1
 ```
 
-Open `http://localhost:8090/player/` and pick a source:
+Open `http://localhost:8090/player/`. The page has two buttons, both with the
+legit ad:
 
-| Source | What it tests |
+| Button | Source | What it shows |
+|---|---|---|
+| SGAI · HLS Interstitials | `../out/sgai/legit.m3u8` | The SGAI path ([sgai/](../sgai/README.md)): the content stream with an interstitial → vast-2-sgai → the packaged ad's playlist with the DATERANGE. The first button, so the page opens on it. Needs vast-2-sgai and the ad server reachable |
+| SSAI · MediaTailor | `ssai.legit` in `streams.json` | The content stream with the ad stitched by MediaTailor. [infra/upload.sh](../infra/upload.sh) writes `streams.json` next to the page (`{"ssai": {"legit": "<url>", "tampered": "<url>"}}`, git-ignored); without it there is no SSAI button. The URL has `aws.adSignalingEnabled=true`, without which MediaTailor writes no DATERANGE (see "What we found"), and `ads.ad=legit`, which picks the ad |
+
+Everything else loads by `?src=<url>`, with no button:
+
+| `?src=` | What it tests |
 |---|---|
-| `../out/sgai/legit.m3u8` | The SGAI path ([sgai/](../sgai/README.md)): the content stream with an interstitial → vast-2-sgai → the packaged ad's playlist with the DATERANGE. The first button, so the page opens on it. Needs vast-2-sgai and the ad server reachable |
-| `../out/sgai/tampered.m3u8` | Same, with the tampered ad |
-| The URLs in `streams.json` | The SSAI buttons, "SSAI · legit" and "SSAI · tampered": the content stream with the ad stitched by MediaTailor. [infra/upload.sh](../infra/upload.sh) writes `streams.json` next to the page (`{"ssai": {"legit": "<url>", "tampered": "<url>"}}`, git-ignored); without it there are no SSAI buttons. Each URL has `aws.adSignalingEnabled=true`, without which MediaTailor writes no DATERANGE (see "What we found"), and `ads.ad=<name>`, which picks the ad: the tampered one has a changed HAND ID in the VAST, so in the DATERANGE |
+| `../out/sgai/tampered.m3u8` | The SGAI path with the tampered ad |
+| `ssai.tampered` in `streams.json` | The SSAI path with the tampered ad (`ads.ad=tampered`): a changed HAND ID in the VAST, so in the DATERANGE |
 | `../out/ad/legit/index.m3u8` | The packaged ad (`ad-packaging/`), loaded on its own |
 | `../out/ad/tampered/index.m3u8` | Same ad with a changed HAND ID |
 
-The content stream as it is, colour bars in the break, is no longer in the
-list: `?src=../out/content/index.m3u8`.
+The content stream as it is, colour bars in the break, also loads that way:
+`?src=../out/content/index.m3u8`.
 
-Not in the list, by `?src=test/ssai.m3u8`: a hand-written stitched playlist
+By `?src=test/ssai.m3u8`: a hand-written stitched playlist
 (content, ad with the DATERANGE, content) that uses the `ad-id-signaling`
 CLASS. And `?src=test/ssai-mediatailor.m3u8`: the same, with the DATERANGE as
 MediaTailor writes it (its CLASS, at the end of the playlist, the HAND IDs in
 `custom_vast_data`).
 
-Not in the list either, by `?src=test/sgai.m3u8`: content with an interstitial
+By `?src=test/sgai.m3u8`: content with an interstitial
 → `test/asset-list.json` → `test/sgai-ad.m3u8` with the DATERANGE. It needs
 neither AWS nor vast-2-sgai (local asset list, synthetic segments), so it
 tells a player problem from an infra one.
 
 Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
-(`../ad/`, `../content/`): the list picks the path from the hostname.
-
-Any other playlist: `http://localhost:8090/player/?src=<url>`.
+(`../ad/`, `../content/`): the page picks the path from the hostname.
 
 ## What we found
 
