@@ -38,6 +38,8 @@ parallel and share everything else:
   main. The media is never uploaded from there (see `infra/README.md`).
   `tests.yml` runs every piece's unit tests on each pull request and on pushes
   to main and dev
+- `.claude/skills/` — the skills shared by the team: `project-review` checks
+  a diff or a pull request against the rules of this repository
 - `ids.json` — only what is not in the C2PA manifest (test Ad-ID, SVTA2053 schemes)
 - `media_src/`, `out/` — local only, never committed
 
