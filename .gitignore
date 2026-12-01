@@ -151,11 +151,17 @@ vite.config.ts.timestamp-*
 # Python
 __pycache__/
 
-# Local media (signed mezzanines, manifests)
-media_src/
+# Local media (signed mezzanines, manifests). No trailing slash: in a worktree
+# it is a link to the main checkout's folder (.claude/skills/start-ticket)
+media_src
 
 # Written by infra/upload.sh: the stitched stream's URL, for the player
 player/streams.json
 
 # macOS
 .DS_Store
+
+# Claude Code: one worktree per ticket, and each person's local settings.
+# .claude/skills/ is shared and committed.
+.claude/worktrees/
+.claude/settings.local.json

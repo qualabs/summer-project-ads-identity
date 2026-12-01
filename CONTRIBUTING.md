@@ -42,6 +42,11 @@ Each proof of concept lives in its own folder with a README that explains:
 
 Follow the setup steps in the README of the folder you're working on.
 
+If you work with Claude Code, `/start-ticket` does steps 3 and 4 for a ticket
+of the team's board: it creates a worktree on a new branch cut from `main`,
+reads the contracts and the README of the piece, and proposes a plan before
+writing code (`.claude/skills/start-ticket/`).
+
 #### 5. Make your changes
 
 -   Write clear, modular code.
