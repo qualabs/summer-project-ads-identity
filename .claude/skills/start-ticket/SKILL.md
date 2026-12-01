@@ -100,6 +100,11 @@ Write the plan in the conversation, short:
   format changes only when the user asks for it.
 - What is not clear in the ticket, as questions.
 
+If `.claude/skills/` has `ub-mode` and the ticket changes code, read it now:
+the plan follows its "First Make it Work". Say what can be taken out before
+anything is added, get the data shape right before the logic, and split the
+work into small units that are checked one by one, each with its test first.
+
 **Wait for the user's OK. Write no code before it.**
 
 If the user does not approve, change the plan or stop. Nothing was created,
@@ -157,14 +162,31 @@ Follow the rules in `CLAUDE.md`. The ones that are easy to miss:
 - Update the README of the piece: how to run it and what we found.
 - Run the piece's unit tests, and every test the change could affect.
 
+If `.claude/skills/` has `ub-mode`, follow all of it while writing the code.
+Two limits, which hold over what it says:
+
+- **The ticket sets the scope.** A redesign bigger than the ticket is proposed
+  to the user, not done.
+- **The formats in `CONTRACTS.md` stay as they are**, even when a better data
+  shape is in sight. Say so and leave it to the user.
+
+Commit as you go, on the ticket's branch: small commits in order, each one
+saying why, what changed and how it was checked. The branch is local and the
+ticket's own, so a commit there needs no question. Nothing is pushed yet.
+
 ## 7. Review and open the pull request
 
 1. Review the diff: the project's review skill if `.claude/skills/` has one,
    `/code-review` if not. Fix what it finds.
-2. Show the user the result and ask before committing and pushing.
+2. Show the user the result and the commits, and ask before pushing. Pushing
+   and opening the pull request are what leave this machine: never without
+   the user's OK.
 3. Open the pull request against `main`, with what `CONTRIBUTING.md` asks for
    (what, why, how to test, standards references, limitations) and the link to
-   the Asana ticket.
+   the Asana ticket. If `ub-mode` was followed, put the summary of its log
+   there, and name the quality tools it asks for (`crapper`, `dryer`,
+   `mutator`) that are not installed: those parts were not done, don't count
+   them as passed.
 4. Move the ticket to "in review" and add the pull request link as a comment.
 
 A merge to `main` is the user's decision, never part of this skill.
