@@ -222,3 +222,8 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   kills its 13 mutants (0 before). dryer reads TypeScript but not `.js` or
   `.mjs`, so it does not see the player; run on `.ts` copies of
   `svta2053.js`, its tests and `seekguard.js`, it finds no duplicates.
+- mutator (ub-mode's tools) kills every mutant of `decideSeek` and
+  `markPlayed` (in `seekguard.js`) but one, which no test can kill:
+  `from < b.start` → `<=` in `decideSeek`. With `from === b.start` the ad
+  already counts as playing (the check before it), so the two never give
+  different answers. The tests sit on every other edge.
