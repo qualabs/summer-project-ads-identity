@@ -153,6 +153,35 @@ class MediaPlaylist(unittest.TestCase):
         self.assertEqual(text.splitlines()[-1], "media.m3u8")
 
 
+
+class MediaPlaylistEdges(unittest.TestCase):
+    """What mutator found no test pinned in playlist.py."""
+
+    def test_every_segment_has_its_own_date_also_after_a_later_program_date_time(self):
+        # The break writes EXT-X-PROGRAM-DATE-TIME on later segments too: the
+        # date of a segment after one of them counts from that tag
+        parsed = playlist.parse_media(playlist.media_playlist(segments(), [BREAK], START))
+        for s in parsed["segments"]:
+            self.assertEqual(s["date"], START + timedelta(seconds=s["offset"]), s["uri"])
+
+    def test_a_break_right_after_the_first_segment_and_a_one_segment_break(self):
+        for first, last in ((1, 4), (2, 2)):
+            with self.subTest(first=first, last=last):
+                text = playlist.media_playlist(
+                    segments(), [{"id": "break-1", "event_id": 1, "first": first, "last": last}], START)
+                self.assertIn('#EXT-X-DATERANGE:ID="break-1"', text)
+
+    def test_target_duration_is_rounded_up_and_at_least_1(self):
+        def target(durations):
+            segs = [{"uri": f"s{i}.ts", "duration": d, "pts": 0.0} for i, d in enumerate(durations)]
+            line = next(l for l in playlist.media_playlist(segs, [], START).splitlines()
+                        if l.startswith("#EXT-X-TARGETDURATION:"))
+            return int(line.split(":")[1])
+        self.assertEqual(target([6.0, 6.2, 2.0]), 7)  # RFC 8216: no segment longer than it
+        self.assertEqual(target([6.0, 4.0]), 6)
+        self.assertEqual(target([0.001, 0.001]), 1)
+
+
 class Plan(unittest.TestCase):
     def test_cuts_at_the_break_and_at_its_end(self):
         pieces, cuts, breaks = make_stream.plan([10], 13.5, Fraction(25), 30, segment_seconds=6)
