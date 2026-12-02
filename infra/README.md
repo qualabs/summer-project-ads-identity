@@ -23,7 +23,7 @@ What goes where in the bucket:
 content/   out/content     index.m3u8, media.m3u8, seg_*.ts
 ad/        out/ad          legit/, tampered/, default/  (ad.mp4, index.m3u8, seg_*.ts)
 bridge/    out/bridge      hand_ids.json, legit/hand_ids.json, tampered/hand_ids.json (one HAND ID changed)
-player/    player/         index.html, player.js, svta2053.js, test/ (playlists),
+player/    player/         index.html, the player's *.js, test/ (playlists),
                            streams.json (written by upload.sh: the ssai_urls output)
 out/test-media/  out/test-media  content/seg_*.ts, ad/seg_*.ts (synthetic)
 sgai/      out/sgai        legit.m3u8, tampered.m3u8 (segments: ../content/)
