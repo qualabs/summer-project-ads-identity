@@ -142,9 +142,12 @@ node --test player/test/*.test.mjs
 the browser with the three test playlists above.
 
 The player has no `package.json`, so for crapper and mutator the coverage
-comes from Node's own test runner, written as LCOV where they read it:
+comes from Node's own test runner, written as LCOV where they read it. Node
+does not create the folder of `--test-reporter-destination` (without it, it
+exits 7), hence the `mkdir`:
 
 ```bash
+mkdir -p coverage
 node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=coverage/lcov.info "player/test/*.test.mjs"
 ../crapper/.venv/bin/python -m crapper --use-existing-coverage player/svta2053.js
 ../mutator/.venv/bin/python -m mutator --use-existing-coverage --test-command 'node --test "player/test/*.test.mjs"' player/svta2053.js
