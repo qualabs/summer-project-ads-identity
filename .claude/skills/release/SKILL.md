@@ -17,9 +17,10 @@ Arguments: `$ARGUMENTS`
 - **A tag that already exists** (`v0.1.0`): don't tag anything. Reconcile that
   version: find its Deploy run and its tickets, and do step 7 (see
   "Reconciling a tag").
-- **`--dry-run`**, with or without a tag: do everything up to the OK, or up to
-  the result of the run, and say what would be tagged and moved. Push nothing,
-  move nothing.
+- **`--dry-run`**: push nothing, move nothing, comment nothing. Without a tag,
+  do steps 1 to 4 and stop where the OK would be asked, saying what would be
+  tagged and moved. With a tag, reconcile it up to the run's result and say
+  what step 7 would do.
 
 Never, in any mode: push a tag without the user's OK in this conversation,
 merge a pull request, delete or move a tag that was pushed, or move a ticket
@@ -27,20 +28,31 @@ when the deploy did not succeed.
 
 ## Reading GitHub
 
-The repository is public, so its runs, pull requests and tags can be read
-without a token. Use `gh` if it is installed and logged in; otherwise the REST
-API with `curl` (`https://api.github.com/repos/<owner>/<name>/…`, owner and
-name from `git remote get-url origin`). Without a token the API allows 60
-requests an hour: don't poll faster than once a minute.
+The repository is public, so its runs and pull requests can be read without
+a token. Use `gh` if it is installed and logged in; otherwise the REST API with
+`curl` (`https://api.github.com/repos/<owner>/<name>/…`, owner and name from
+`git remote get-url origin`), reading the JSON with Python (`python -c` with
+`json`; the repository already needs Python). Without a token the API allows
+60 requests an hour: don't poll faster than once a minute. Tags are read with
+git, not the API.
 
 What this skill reads:
 
-| What | `gh` | REST |
+| What | `gh` | REST, or git |
 |---|---|---|
-| The runs of a commit | `gh run list --commit <sha>` | `actions/runs?head_sha=<sha>` |
+| The Tests run of a commit | `gh run list --workflow tests.yml --commit <sha>` | `actions/workflows/tests.yml/runs?head_sha=<sha>&event=push` |
+| The latest Tests run on main | `gh run list --workflow tests.yml --branch main --event push -L 1` | `actions/workflows/tests.yml/runs?branch=main&event=push&per_page=1` |
 | The Deploy runs | `gh run list --workflow deploy.yml` | `actions/workflows/deploy.yml/runs` |
 | The steps of a run | `gh run view <id>` | `actions/runs/<id>/jobs` |
 | A pull request | `gh pr view <n> --json title,body,url` | `pulls/<n>` |
+| The commit a tag points to | | `git rev-parse vX.Y.Z^{commit}` |
+| The tags on GitHub | | `git ls-remote --tags origin "v*"` |
+
+The tags are annotated: `git rev-parse vX.Y.Z` gives the tag object, not the
+commit. Compare commits with `vX.Y.Z^{commit}`.
+
+`actions/runs?head_sha=` returns every workflow of the commit (Deploy too):
+use the `tests.yml` endpoint above, or keep only the runs named "Tests".
 
 ## 1. Check main
 
@@ -52,21 +64,37 @@ Work on `origin/main`, whatever branch the checkout is on. Its tip is the
 commit to release: write down its SHA now and use that SHA from here on, so a
 merge that lands while the skill runs does not go out unseen.
 
-- **Tests**: the last "Tests" run of that SHA must have succeeded. A commit
-  that changed only `.md` files has no Tests run (`tests.yml` ignores them):
-  then take the latest run on `main` and say which commit it covered. A run
-  still in progress: wait for it. Failed: stop and show which step failed.
-- **Nothing new**: if the last version tag already points at that SHA, there
-  is nothing to release. Say so and stop.
-
-## 2. What goes out
-
-The last version is the newest tag reachable from `main` with the shape
-`vX.Y.Z`:
+The last version is the newest tag reachable from it with the shape `vX.Y.Z`:
 
 ```bash
 git describe --tags --abbrev=0 --match "v[0-9]*.[0-9]*.[0-9]*" <sha>
 ```
+
+It fails when there is no tag yet: then this is the first version.
+
+In this order:
+
+1. **Nothing new**: if the last version's commit (`vX.Y.Z^{commit}`) is the
+   SHA, there is nothing to release. Before saying so, check that version
+   finished: its Deploy run (step 6) succeeded, and its tickets are not still
+   in "ready to deploy". If either is not the case, the release was left half
+   done: say what is missing and offer `/release vX.Y.Z` to reconcile it.
+   Then stop.
+2. **Tests**: the "Tests" run of the SHA, event `push`, must have succeeded. A
+   commit that changed only `.md` files has no Tests run (`tests.yml` ignores
+   them): then take the latest "Tests" run on `main` (event `push`) and say
+   which commit it covered. A run still in progress: wait for it. Failed: stop
+   and show which step failed.
+3. **Nothing that deploys**: a tag deploys only `infra/` (not `infra/ci/` or
+   `infra/vast2sgai/`), `adserver/`, `player/` and `ids.json`; their `.md`
+   files don't change the demo. If no other file there changed since the last
+   version (`git diff --name-only <last tag>..<sha>`), a release would publish
+   the same demo again: say so, list what changed instead (docs, skills,
+   workflows), and release only if the user still wants to.
+
+## 2. What goes out
+
+The last version is the one found in step 1.
 
 No tag yet: this is the first version. Everything on `main` goes out, and the
 whole history is not a useful list: take the tickets from "ready to deploy"
@@ -91,9 +119,11 @@ commit with neither was pushed without a pull request: list it as such.
    Ads-Identity project.
 
 Find the project and its sections by name ("Ads-Identity", "in review",
-"ready to deploy", "done"). Don't write their IDs in the repository. If the
-Asana connector is not available, say so: the release can still go out, and
-step 7 then lists the tickets for the user to move by hand.
+"ready to deploy", "done"): search the Asana connector for the project by its
+name, then list its sections. Don't take IDs from links in old tags or pull
+requests, and don't write them in the repository. If the Asana connector is
+not available, say so: the release can still go out, and step 7 then lists the
+tickets for the user to move by hand.
 
 The tickets that go out are the ones linked from the pull requests, in
 whatever section they are ("in review" or "ready to deploy": nobody has to move
@@ -113,9 +143,12 @@ A ticket already complete (moved by hand) is listed as such and not touched.
 
 From the last tag, following "Releasing a version" in `infra/README.md`:
 
-- a new **MINOR** (`v0.2.0` → `v0.3.0`, PATCH back to 0) when something new
-  to show goes out: a `feat` pull request, a phase, the weekly demo;
-- a new **PATCH** (`v0.2.0` → `v0.2.1`) when only fixes go out;
+- a new **MINOR** (`v0.2.0` → `v0.3.0`, PATCH back to 0) when the demo shows
+  or does something it did not: a new behaviour in `player/`, `adserver/` or
+  `infra/`, a phase, the weekly demo. Judge by what the pull requests change,
+  not by their titles or branch names;
+- a new **PATCH** (`v0.2.0` → `v0.2.1`) when what goes out only fixes what is
+  already published;
 - **MAJOR** stays 0 while this is a proof of concept. A `v1.0.0` is the user's
   call, never a proposal.
 
@@ -157,8 +190,12 @@ vX.Y.Z
 Pull requests:
 - #N Title
 Tickets:
-- Ticket name (Asana link)
+- Ticket name
 ```
+
+Ticket names only: an Asana link carries the workspace's and the project's
+IDs, and the tag is part of the repository. The pull requests link their
+tickets, and step 7 links the ticket back to the tag.
 
 If the push is refused, the tag ruleset said no (only the people in its bypass
 list may create `v*` tags) or the tag exists: show the message, delete the
@@ -201,7 +238,9 @@ usually one of:
 `/release vX.Y.Z` with a tag that already exists, for a tag pushed by hand or a
 run that was re-run:
 
-1. Check the tag exists on `origin` and points to a commit of `main`.
+1. Check the tag exists on `origin` (`git ls-remote --tags origin vX.Y.Z`) and
+   that its commit (`vX.Y.Z^{commit}`) is on `main`
+   (`git merge-base --is-ancestor <commit> origin/main`).
 2. Its tickets: step 2, between the version tag before it and this one
    (`git describe --tags --abbrev=0 --match "v[0-9]*.[0-9]*.[0-9]*" vX.Y.Z^`).
    If there is none, this was the first version: as in step 2, only "ready
