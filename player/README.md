@@ -45,7 +45,8 @@ ready when the ad starts.
 - `seekguard.js`: on SSAI, what a seek does around the ad (see "The ad can't
   be skipped"): the decision, and `guardSeeks`, which applies it to the video
 - `svta2053.js`: decodes the payload and sorts the identifiers by scheme
-- `test/`: hand-written playlists with placeholder IDs (`10.23/AAAA-…`)
+- `test/`: hand-written playlists with placeholder IDs (`10.23/AAAA-…`), and
+  the unit tests of `seekguard.js` and `svta2053.js`
 
 ## The ad can't be skipped
 
@@ -128,7 +129,10 @@ neither AWS nor vast-2-sgai (local asset list, synthetic segments), so it
 tells a player problem from an infra one.
 
 Unit tests (Node 22, no dependencies): the seek guard's decisions, the guard
-on a stand-in video, and the reading of a playlist's ads.
+on a stand-in video, the reading of a playlist's ads, and the SVTA2053
+decoder (`svta2053.test.mjs`: which DATERANGEs are the signal, the payloads
+it accepts and refuses, MediaTailor's `custom_vast_data`, the sorting by
+scheme).
 
 ```bash
 node --test player/test/*.test.mjs
@@ -136,6 +140,15 @@ node --test player/test/*.test.mjs
 
 `player.js` itself has none: it needs hls.js and a video. It is checked in
 the browser with the three test playlists above.
+
+The player has no `package.json`, so for crapper and mutator the coverage
+comes from Node's own test runner, written as LCOV where they read it:
+
+```bash
+node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=coverage/lcov.info "player/test/*.test.mjs"
+../crapper/.venv/bin/python -m crapper --use-existing-coverage player/svta2053.js
+../mutator/.venv/bin/python -m mutator --use-existing-coverage --test-command 'node --test "player/test/*.test.mjs"' player/svta2053.js
+```
 
 Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
 (`../ad/`, `../content/`): the page picks the path from the hostname.
@@ -197,3 +210,9 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   the DATERANGE. Seeking there is not tried yet: the segments' CloudFront
   sends no CORS header to a page on `localhost`, so that stream only plays
   from the deployed page.
+- `svta2053.js` was only checked by hand in the browser until its unit
+  tests (2 December 2026). With them, crapper (coverage from Node's test
+  runner) puts its four functions at CRAP 3–6, down from 12–42, and mutator
+  kills its 13 mutants (0 before). dryer reads TypeScript but not `.js` or
+  `.mjs`, so it does not see the player; run on `.ts` copies of
+  `svta2053.js`, its tests and `seekguard.js`, it finds no duplicates.
