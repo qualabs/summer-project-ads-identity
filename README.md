@@ -97,13 +97,18 @@ python ad-packaging/package_ad.py media_src/signed_ad.mp4
 # 2. The content stream, with a break as long as the ad
 python content/make_stream.py media_src/tears_of_steel_720p.mov
 
-# 3. The ad server
-python adserver/server.py
-curl "http://127.0.0.1:8080/vast?ad=legit"
-
-# 4. The player, with the repository served on port 8090
+# 3. The player's synthetic test segments
 python player/test/make_test_media.py
+
+# 4. The repository served on port 8090: the player, and the packaged ad the
+#    VAST points to. Keeps running.
 python -m http.server 8090 --bind ::1
+
+# 5. The ad server, in another terminal. Keeps running.
+python adserver/server.py
+
+# 6. In a third one: the VAST of the legit ad
+curl "http://127.0.0.1:8080/vast?ad=legit"
 ```
 
 Then open `http://localhost:8090/player/`. To run only the bridge:
