@@ -212,3 +212,22 @@ test("an ad whose DATERANGE has no date is read all the same, once", () => {
   r.playbackAt(AT(0));
   assert.equal(ads.length, 1);
 });
+
+test("an onAd that throws on one ad does not cost the page the others", () => {
+  const ads = [];
+  const r = createAdReader({
+    schemes: SCHEMES,
+    onAd: (ad) => {
+      if (ad.id === "ad-1") throw new Error("the page could not show ad-1");
+      ads.push(ad.id);
+    },
+  });
+  r.read(playlist(dateRange(), dateRange({ id: "ad-2", startDate: AT(40) })), "main playlist", MAIN);
+
+  // The page's error is not swallowed
+  assert.throws(() => r.playbackAt(null), /could not show ad-1/);
+  assert.deepEqual(ads, ["ad-2"]);
+  // and neither ad is given again
+  r.playbackAt(null);
+  assert.deepEqual(ads, ["ad-2"]);
+});

@@ -60,12 +60,23 @@ function read(s, playlist, path, scope) {
   }
 }
 
-// Report the ads of a scope that are ready, keep the others waiting
+// Report every ad of the list. If the page's onAd throws on one, the others
+// are still reported, and the first error is thrown once they are.
+function reportAll(s, ads) {
+  const errors = [];
+  for (const ad of ads) {
+    try { report(s, ad); } catch (e) { errors.push(e); }
+  }
+  if (errors.length) throw errors[0];
+}
+
+// Report the ads of a scope that are ready, keep the others waiting. An ad
+// leaves the waiting list before it is reported: it is given to the page once.
 function release(s, scope, ready) {
   const ads = s.waiting.get(scope) || [];
   const later = ads.filter((ad) => !ready(ad));
   if (later.length) s.waiting.set(scope, later); else s.waiting.delete(scope);
-  ads.filter(ready).forEach((ad) => report(s, ad));
+  reportAll(s, ads.filter(ready));
 }
 
 // An ad of the main playlist starts when playback reaches its START-DATE.
