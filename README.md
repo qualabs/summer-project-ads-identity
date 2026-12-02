@@ -56,7 +56,7 @@ run it and what we found.
 
 | Folder | What it is |
 |---|---|
-| `pipeline/` | The bridge. [`bridge.py`](pipeline/bridge.py) verifies the C2PA of the mezzanine and writes `out/bridge/hand_ids.json` and `svta2053.json`; [`extract_hand.py`](pipeline/extract_hand.py) is the C2PA read and validation, [`svta2053.py`](pipeline/svta2053.py) the SVTA2053 payload. No README of its own yet |
+| [`pipeline/`](pipeline/README.md) | The bridge. [`bridge.py`](pipeline/bridge.py) verifies the C2PA of the mezzanine and writes `out/bridge/hand_ids.json` and `svta2053.json`; [`extract_hand.py`](pipeline/extract_hand.py) is the C2PA read and validation, [`svta2053.py`](pipeline/svta2053.py) the SVTA2053 payload |
 | [`ad-packaging/`](ad-packaging/README.md) | The packaged ad, MP4 and HLS, in a legit and a tampered version (one HAND ID changed). Its playlist carries the SVTA2053 `EXT-X-DATERANGE` |
 | [`adserver/`](adserver/README.md) | The ad server: `GET /vast` answers the VAST built from the bridge output, locally or as an AWS Lambda |
 | [`content/`](content/README.md) | The content stream: the programme as HLS VOD, with the ad break marked by SCTE-35 `0x34`/`0x35` in `EXT-X-DATERANGE` |
