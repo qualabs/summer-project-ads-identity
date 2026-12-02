@@ -124,6 +124,30 @@ class BadInput(unittest.TestCase):
         with self.assertRaises(ValueError):
             make_sgai.sgai_playlist("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nmedia.m3u8\n", "x")
 
+    def test_not_a_playlist_or_no_program_date_time(self):
+        # Each half of the check on its own
+        no_header = CONTENT.replace("#EXTM3U\n", "", 1)
+        no_dates = "\n".join(l for l in CONTENT.splitlines() if "PROGRAM-DATE-TIME" not in l)
+        for name, text in (("no #EXTM3U", no_header), ("no PROGRAM-DATE-TIME", no_dates)):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "not a media playlist"):
+                make_sgai.sgai_playlist(text, "x")
+
+
+class SegmentUri(unittest.TestCase):
+    def test_left_as_it_is(self):
+        # No base, a segment with its own URL, a segment from the server root:
+        # each on its own keeps the segment's URI
+        for base, uri in (("", "seg_0000.ts"),
+                          ("../content/", "https://cdn.example/seg_0000.ts"),
+                          ("../content/", "/content/seg_0000.ts")):
+            with self.subTest(base=base, uri=uri):
+                self.assertEqual(make_sgai.segment_uri(base, uri), uri)
+
+    def test_a_relative_segment_gets_the_base(self):
+        self.assertEqual(make_sgai.segment_uri("../content/", "seg_0000.ts"), "../content/seg_0000.ts")
+        self.assertEqual(make_sgai.segment_uri("https://cdn.example/content/", "seg_0000.ts"),
+                         "https://cdn.example/content/seg_0000.ts")
+
 
 if __name__ == "__main__":
     unittest.main()
