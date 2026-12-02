@@ -1,4 +1,4 @@
-// node --test player/test/
+// node --test "player/test/*.test.mjs"
 //
 // The SVTA2053 decoder (player/svta2053.js, CONTRACTS.md contract 3): which
 // EXT-X-DATERANGEs are the signal, what a payload decodes to, and how the

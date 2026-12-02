@@ -150,6 +150,9 @@ node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-de
 ../mutator/.venv/bin/python -m mutator --use-existing-coverage --test-command 'node --test "player/test/*.test.mjs"' player/svta2053.js
 ```
 
+On Windows the paths are `.venv\Scripts\python`, and mutator needs Windows
+Developer Mode: its workers are built with symlinks.
+
 Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
 (`../ad/`, `../content/`): the page picks the path from the hostname.
 
