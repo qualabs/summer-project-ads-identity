@@ -120,7 +120,7 @@ test("playback that starts exactly at a break's end does not play it", () => {
   assert.equal(breaks[0].played, false);
 });
 
-// decideSeek's "from < b.start" (line 32) has an equivalent mutant: with
+// decideSeek's "from < b.start" (its first redirect check) has an equivalent mutant: with
 // from === b.start the ad counts as playing (the check above it), so
 // "from <= b.start" is never reached with that value and no test can tell
 // the two apart.
