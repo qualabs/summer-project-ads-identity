@@ -59,9 +59,11 @@ python .claude/skills/ub-mode/install_tools.py
 ```
 
 It clones the three next to this repository (`../crapper`, `../dryer`,
-`../mutator`; mutator needs `../crapper`), creates each one's virtualenv the
-same way on macOS, Linux and Windows, and prints how to run them. Run it again
-with `--update` to pull their latest version. Their own scripts
+`../mutator`; mutator needs `../crapper`), at the commits this repository was
+checked with (pinned in the script), creates each one's virtualenv the same
+way on macOS, Linux and Windows, and prints how to run them. Run from a
+worktree, it still puts them next to the main checkout. `--update` moves them
+to their latest commit, on purpose. Their own scripts
 (`../crapper/crapper`, …) also work on macOS and Linux, not on Windows: they
 expect `.venv/bin/python`.
 
@@ -71,7 +73,7 @@ Run the tools from the root of this repository, for example
 write to `.metrics/`, which is not committed.
 
 Start with `crapper --no-coverage` and `dryer`, which take seconds. `mutator`
-runs the tests once per mutation: give it one file (`mutator player/hand.js`),
+runs the tests once per mutation: give it one file (`mutator player/svta2053.js`),
 or `--scan` to list what it would change without running anything.
 
 #### 5. Make your changes
