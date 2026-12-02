@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ATTRIBUTE, CLASSES, decode, isSignal } from "../svta2053.js";
+import { ATTRIBUTE, CLASSES, byScheme, decode, isSignal } from "../svta2053.js";
 
 const ids = JSON.parse(readFileSync(new URL("../../ids.json", import.meta.url)));
 const schemes = ids.svta2053.schemes;
@@ -68,4 +68,59 @@ test("an identifier without scheme or without value is refused", () => {
     assert.throws(() => decode(b64(payload([adId, bad]))), /identifier without scheme or value/,
       JSON.stringify(bad));
   }
+});
+
+// What MediaTailor writes (contract 3): one identifier, the Ad-ID, with fields
+// of its own; custom_vast_data is our payload with the HAND IDs, as it came in
+// the VAST.
+const mediaTailor = (customVastData) => payload([{
+  ...adId, ad_position: "10", ad_type: "avail", tracking_uri: "https://example.com/t",
+  ...(customVastData === undefined ? {} : { custom_vast_data: customVastData }),
+}]);
+
+test("MediaTailor's payload: the HAND IDs inside custom_vast_data join the list after the Ad-ID", () => {
+  const outer = mediaTailor(b64(payload(hand)));
+  assert.deepEqual(decode(b64(outer)).identifiers, [...outer.identifiers, ...hand]);
+  assert.equal(decode(b64(outer)).version, 1);
+});
+
+test("an identifier without custom_vast_data adds nothing", () => {
+  for (const p of [mediaTailor(undefined), mediaTailor("")]) {
+    assert.deepEqual(decode(b64(p)), p);
+  }
+});
+
+test("a custom_vast_data that is not our payload is another ad server's data, and is ignored", () => {
+  for (const other of ["not base64 at all!", b64({ campaign: "x" }), b64({ version: 2, identifiers: hand })]) {
+    const p = mediaTailor(other);
+    assert.deepEqual(decode(b64(p)), p, other);
+  }
+});
+
+test("identifiers are sorted by scheme, whatever their order", () => {
+  const sorted = { adId: adId.value, hand: { type01: hand[0].value, type02: hand[1].value, type04: hand[2].value } };
+  assert.deepEqual(byScheme([adId, ...hand], schemes), sorted);
+  assert.deepEqual(byScheme([hand[2], hand[0], adId, hand[1]], schemes), sorted);
+});
+
+test("a payload without some identifiers leaves them empty", () => {
+  assert.deepEqual(byScheme([], schemes), { adId: null, hand: {} });
+  assert.deepEqual(byScheme([hand[1]], schemes), { adId: null, hand: { type02: hand[1].value } });
+});
+
+test("unknown schemes are ignored", () => {
+  const unknown = { scheme: "urn:example:other", value: "x" };
+  assert.deepEqual(byScheme([unknown, adId], schemes), { adId: adId.value, hand: {} });
+});
+
+test("a scheme that appears twice makes the payload unreadable, rather than picking one value", () => {
+  const twice = { scheme: hand[0].scheme, value: "10.23/AAAA-AAAA-AAAA-AAAA-0009" };
+  assert.throws(() => byScheme([adId, hand[0], twice], schemes), /appears more than once/);
+  assert.throws(() => byScheme([adId, adId], schemes), new RegExp(`scheme ${schemes.ad_id} appears`));
+});
+
+test("a known scheme of a kind that is not a HAND type is not taken for a HAND ID", () => {
+  const withIsci = { ...schemes, isci: "urn:example:isci" };
+  const isci = { scheme: withIsci.isci, value: "x" };
+  assert.deepEqual(byScheme([isci, hand[0]], withIsci), { adId: null, hand: { type01: hand[0].value } });
 });
