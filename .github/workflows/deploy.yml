@@ -5,6 +5,9 @@
 # bridge/, sgai/, out/test-media/) is not in the repository and is never
 # touched here: it stays a manual `infra/upload.sh media` (infra/README.md).
 name: Deploy
+# The run's title in Actions: the version it deploys ("Deploy v0.2.0"), not
+# the last commit's subject, which says nothing about what was released.
+run-name: Deploy ${{ github.ref_name }}
 
 # Every version tag deploys: a paths filter does not apply to tags. Only tags
 # shaped vMAJOR.MINOR.PATCH (v0.2.0), so another tag that starts with v
