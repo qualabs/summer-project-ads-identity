@@ -37,10 +37,13 @@ are read earlier (in SGAI, as far ahead as hls.js buffers): the checks should
 start when the IDs are read, through a second callback, so their result is
 ready when the ad starts.
 
-- `player.js`: the two paths, calls `onAd(ad)` for each ad when it starts
-  playing
+- `player.js`: the hls.js wiring of the two paths. It hands each playlist
+  hls.js loads to `adreader.js` and tells `seekguard.js` where the ads are
+- `adreader.js`: reads the ads of a playlist, each one once, and calls
+  `onAd(ad)` when the ad starts playing. It takes the playlist as plain
+  objects, so it runs without hls.js
 - `seekguard.js`: on SSAI, what a seek does around the ad (see "The ad can't
-  be skipped")
+  be skipped"): the decision, and `guardSeeks`, which applies it to the video
 - `svta2053.js`: decodes the payload and sorts the identifiers by scheme
 - `test/`: hand-written playlists with placeholder IDs (`10.23/AAAA-…`)
 
@@ -124,11 +127,15 @@ By `?src=test/sgai.m3u8`: content with an interstitial
 neither AWS nor vast-2-sgai (local asset list, synthetic segments), so it
 tells a player problem from an infra one.
 
-Unit tests of the seek guard's decisions (Node 22, no dependencies):
+Unit tests (Node 22, no dependencies): the seek guard's decisions, the guard
+on a stand-in video, and the reading of a playlist's ads.
 
 ```bash
 node --test player/test/*.test.mjs
 ```
+
+`player.js` itself has none: it needs hls.js and a video. It is checked in
+the browser with the three test playlists above.
 
 Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
 (`../ad/`, `../content/`): the page picks the path from the hostname.
@@ -180,6 +187,12 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
 - hls.js moves `currentTime` by itself over small gaps (a stitched ad starts
   and ends at a discontinuity), which also fires `seeking`. The guard ignores
   a seek shorter than 0.5 s, or it would send those back and stall.
+- `createPlayer` was the most complex function in the repository
+  (complexity 53 in ub-mode's crapper, no tests). Split into `adreader.js`,
+  `guardSeeks` and the hls.js wiring, it is at 2 and no function of the
+  player is over 9; the two moved parts have unit tests. The three test
+  playlists give the same events, IDs and seek results as before the split.
+  What is left without a unit test is the hls.js wiring in `player.js`.
 - On the deployed MediaTailor stream the player finds the ad at 60–138 s from
   the DATERANGE. Seeking there is not tried yet: the segments' CloudFront
   sends no CORS header to a page on `localhost`, so that stream only plays

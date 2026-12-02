@@ -1,0 +1,107 @@
+// adreader.js — the ads of the playlists the player loads, and when each one
+// is given to the page.
+//
+// The HAND IDs are read when a playlist arrives, which is ahead of the ad:
+// hls.js loads an SGAI ad as far ahead of the break as it buffers (30 s by
+// default), and an SSAI playlist has every ad from the start. Showing the IDs
+// then would put them on screen during the programme, so each ad is held and
+// passed to onAd(ad) when it starts playing.
+//
+// No hls.js and no DOM here: player.js hands over what hls.js loaded, as
+// plain objects. A playlist is {url, dateRanges}; a scope says which ad it
+// is: MAIN, the playlist the player loads (SSAI, or an ad's own playlist), or
+// one interstitial asset (SGAI).
+
+import { ATTRIBUTE, byScheme, decode, isSignal } from "./svta2053.js";
+
+export const MAIN = "main";
+
+// The ad of one SVTA2053 DATERANGE r. An unreadable payload is still an ad:
+// it has error instead of the IDs.
+function toAd(r, playlist, path, schemes) {
+  const ad = { path, playlist: playlist.url, id: r.id, class: r.class };
+  try {
+    const payload = decode(r.attr[ATTRIBUTE]);
+    return { ...ad, start: r.startDate, duration: r.duration,
+             payload, ...byScheme(payload.identifiers, schemes) };
+  } catch (e) {
+    return { ...ad, error: e.message };
+  }
+}
+
+// Each ad once. Not keyed on the playlist URL: LEVEL_LOADED fires for every
+// rendition of a multi-variant stream (and live playlists reload), and each
+// would be the same ad again.
+function isNew(s, scope, r) {
+  const key = `${scope}|${r.id}|${r.startDate?.getTime?.() ?? r.startDate}`;
+  if (s.seen.has(key)) return false;
+  s.seen.add(key);
+  return true;
+}
+
+function report(s, ad) {
+  s.onAd(ad);
+  s.event(`Ad playing: HAND IDs from ${ad.path}`, "ad");
+}
+
+function hold(s, scope, ad) {
+  // The asset may already be playing (a seek straight into the break)
+  if (s.started.has(scope)) { report(s, ad); return; }
+  s.waiting.set(scope, [...(s.waiting.get(scope) || []), ad]);
+  s.event(`SVTA2053 read from ${ad.path}: shown when the ad starts`);
+}
+
+function read(s, playlist, path, scope) {
+  for (const r of Object.values(playlist.dateRanges || {})) {
+    if (!isSignal(r) || !isNew(s, scope, r)) continue;
+    // Before the payload is read: unreadable or not, it is an ad
+    if (scope === MAIN) s.onMainAd(r);
+    hold(s, scope, toAd(r, playlist, path, s.schemes));
+  }
+}
+
+// Report every ad of the list. If the page's onAd throws on one, the others
+// are still reported, and the first error is thrown once they are.
+function reportAll(s, ads) {
+  const errors = [];
+  for (const ad of ads) {
+    try { report(s, ad); } catch (e) { errors.push(e); }
+  }
+  if (errors.length) throw errors[0];
+}
+
+// Report the ads of a scope that are ready, keep the others waiting. An ad
+// leaves the waiting list before it is reported: it is given to the page once.
+function release(s, scope, ready) {
+  const ads = s.waiting.get(scope) || [];
+  const later = ads.filter((ad) => !ready(ad));
+  if (later.length) s.waiting.set(scope, later); else s.waiting.delete(scope);
+  reportAll(s, ads.filter(ready));
+}
+
+// An ad of the main playlist starts when playback reaches its START-DATE.
+// With no date to compare (no EXT-X-PROGRAM-DATE-TIME), as soon as it starts.
+const reached = (now) => (ad) => !now || !(ad.start instanceof Date) || now >= ad.start;
+
+// schemes: ids.json's svta2053.schemes. onAd(ad): an ad started playing.
+// onEvent(text, kind): what happened, for the page's list. onMainAd(r): the
+// main playlist has an ad at DATERANGE r (the seek guard's business).
+// Returns
+//   read(playlist, path, scope)  a playlist arrived; path is the text shown
+//                                to the viewer for where the IDs came from
+//   assetStarted(scope)          hls.js started playing an interstitial asset
+//   playbackAt(date)             where the main playlist's playback is
+//                                (hls.playingDate; null when it has none)
+//   reset()                      a new stream
+export function createAdReader({ schemes, onAd, onEvent = () => {}, onMainAd = () => {} }) {
+  const s = { schemes, onAd, event: onEvent, onMainAd,
+              seen: new Set(),      // ads already read
+              waiting: new Map(),   // scope -> ads read but not playing yet
+              started: new Set() }; // asset scopes already playing
+  return {
+    read: (playlist, path, scope) => read(s, playlist, path, scope),
+    assetStarted(scope) { s.started.add(scope); release(s, scope, () => true); },
+    playbackAt(now) { if (s.waiting.has(MAIN)) release(s, MAIN, reached(now)); },
+    reset() { s.seen.clear(); s.waiting.clear(); s.started.clear(); },
+  };
+}
