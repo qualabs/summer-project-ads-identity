@@ -80,6 +80,7 @@ class Duration(unittest.TestCase):
             self.assertEqual(bridge.duration("ad.mp4"), 78.083)
         self.assertEqual(run.call_args.args[0][0], "ffprobe")
         self.assertEqual(run.call_args.args[0][-1], "ad.mp4")
+        self.assertEqual(run.call_args.kwargs, {"capture_output": True, "text": True})
 
     def test_no_duration_is_none(self):
         with self.ffprobe_prints(""):
@@ -93,9 +94,12 @@ class Outputs(unittest.TestCase):
         self.out = Path(tmp.name) / "bridge"
 
     def test_write_then_clear(self):
-        bridge.write(self.out, {"a": 1}, {"b": "ñ"})
+        nested = self.out / "deeper"  # its parent does not exist yet
+        bridge.write(nested, {"a": 1}, {"b": "ñ"})
+        bridge.write(nested, {"a": 1}, {"b": "ñ"})  # the folder exists by now
+        self.out = nested
         self.assertEqual(json.loads((self.out / "hand_ids.json").read_text(encoding="utf-8")), {"a": 1})
-        self.assertEqual(json.loads((self.out / "svta2053.json").read_text(encoding="utf-8")), {"b": "ñ"})
+        self.assertIn('"ñ"', (self.out / "svta2053.json").read_text(encoding="utf-8"))  # not escaped
         bridge.clear(self.out)
         self.assertEqual(list(self.out.iterdir()), [])
         bridge.clear(self.out)  # nothing left to remove: no error
@@ -103,9 +107,13 @@ class Outputs(unittest.TestCase):
     def main(self, run):
         stdout = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
         argv = ["bridge.py", "signed_ad.mp4", "--out", str(self.out)]
-        with mock.patch.object(sys, "argv", argv), mock.patch.object(sys, "stdout", stdout), \
-                mock.patch.object(bridge, "run", **run):
-            bridge.main()
+        try:
+            with mock.patch.object(sys, "argv", argv), mock.patch.object(sys, "stdout", stdout), \
+                    mock.patch.object(bridge, "run", **run):
+                bridge.main()
+        finally:
+            stdout.flush()
+            self.printed = stdout.buffer.getvalue().decode("utf-8")
 
     def test_an_untrusted_file_exits_2_and_removes_the_previous_output(self):
         bridge.write(self.out, {"stale": True}, {"stale": True})
@@ -122,6 +130,10 @@ class Outputs(unittest.TestCase):
                                     {"base64": "QUJD"})})
         self.assertEqual(json.loads((self.out / "hand_ids.json").read_text(encoding="utf-8"))["hand"], HAND)
         self.assertEqual(json.loads((self.out / "svta2053.json").read_text(encoding="utf-8")), {"base64": "QUJD"})
+        # It says which file goes where
+        lines = self.printed.splitlines()
+        self.assertIn("hand_ids.json", next(line for line in lines if "ad server" in line))
+        self.assertIn("svta2053.json", next(line for line in lines if "DATERANGE" in line))
 
 
 if __name__ == "__main__":

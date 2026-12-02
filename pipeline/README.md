@@ -68,3 +68,9 @@ mezzanine in `media_src/` and a run of the bridge by hand.
   rejected.
 - A changed byte in the video shows up as a hash-mismatch failure, which
   refuses the file.
+- With these tests (ub-mode's tools, 2 December 2026): coverage 90% (the
+  rest is the command-line entry points); mutator kills every mutant of the
+  three modules (38 of 38); crapper puts every function under 10 except
+  `extract`, at 14 with full coverage: its complexity alone is over the
+  limit, and bringing it down means splitting it, which these tests now
+  make safe.

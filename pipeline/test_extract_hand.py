@@ -68,6 +68,9 @@ class NoManifest(unittest.TestCase):
         with c2patool_prints(store([identity(humanIdentity=T01, licensedHumanLikeness=T02)])) as run:
             extract_hand.extract("media_src/ad.mp4")
         self.assertEqual(run.call_args.args[0], ["c2patool", "media_src/ad.mp4"])
+        # The output read as text, and a failing c2patool raising (not an
+        # empty output read as a store)
+        self.assertEqual(run.call_args.kwargs, {"capture_output": True, "text": True, "check": True})
 
 
 class Validation(unittest.TestCase):
