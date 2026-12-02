@@ -39,8 +39,50 @@ ready when the ad starts.
 
 - `player.js`: the two paths, calls `onAd(ad)` for each ad when it starts
   playing
+- `seekguard.js`: on SSAI, what a seek does around the ad (see "The ad can't
+  be skipped")
 - `svta2053.js`: decodes the payload and sorts the identifiers by scheme
 - `test/`: hand-written playlists with placeholder IDs (`10.23/AAAA-…`)
+
+## The ad can't be skipped
+
+In SGAI hls.js does it: the interstitial has `X-RESTRICT="JUMP"`, and during
+the ad the seek bar is the ad's. In SSAI the ad is part of the one video the
+player loads, and nothing in the stream stops a seek over it, so the player
+does. It knows where the ad is from the same SVTA2053 `EXT-X-DATERANGE` it
+reads the IDs from: hls.js places it on the video's timeline (`startTime`,
+from the playlist's `EXT-X-PROGRAM-DATE-TIME`) and `DURATION` gives its end.
+
+On the video's `seeking` event, `seekguard.js` decides:
+
+| The seek | What happens |
+|---|---|
+| During an ad that has not played, to another point of the ad | Allowed, forward or back |
+| During an ad that has not played, out of it | Sent back to where playback was |
+| From before the ad to after it | The ad plays from its start, then playback goes on to the position asked for |
+| Into the middle of an ad that has not played | The ad plays from its start |
+| Anything else, and any seek once the ad has played | Allowed |
+
+It is what SGAI does: there the seek bar is the ad's while it plays, so the
+viewer can move inside the ad and not out of it. As there, a seek to just
+before the ad's end leaves the rest of it unseen: what neither path allows is
+reaching the content past the break without entering the ad.
+
+An ad has played once playback runs through its end. The Events list shows
+each decision ("Seek out of the ad blocked", "Seek over the ad", "Ad
+played").
+
+Limits:
+
+- **The client enforces it, not the stream.** In SSAI VOD every content
+  segment is in the playlist from the start, so another player, or this one
+  with the guard removed, can still skip the ad.
+- The seek bar still shows the whole video during the ad (the browser's own
+  controls): a seek out of the ad is undone, not prevented. In SGAI the bar is the ad's.
+- A playlist without `EXT-X-PROGRAM-DATE-TIME` gives the DATERANGE no position
+  in the video: the ad is not guarded, and the Events list says so.
+- An ad's own playlist loaded by `?src=` is all ad: no seeking until it has
+  played once.
 
 ## How to run
 
@@ -82,6 +124,12 @@ By `?src=test/sgai.m3u8`: content with an interstitial
 neither AWS nor vast-2-sgai (local asset list, synthetic segments), so it
 tells a player problem from an infra one.
 
+Unit tests of the seek guard's decisions (Node 22, no dependencies):
+
+```bash
+node --test player/test/*.test.mjs
+```
+
 Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
 (`../ad/`, `../content/`): the page picks the path from the hostname.
 
@@ -120,3 +168,19 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   static file, a temporary playback configuration) the player shows the Ad-ID
   and the three HAND IDs of the stitched ad. Still to be seen on the deployed
   demo, once the ad server is.
+- The seek guard, tried in the browser on `test/ssai.m3u8` and
+  `test/ssai-mediatailor.m3u8` (ad at 8–20 s): a seek from 2 s to 25 s plays
+  the ad from 8 s and then jumps to 25 s; during the ad, seeks to 15 s and
+  10 s land where asked and seeks to 25 s and 2 s come back; once the ad has
+  played, seeks to 2 s, 15 s and 26 s land where asked.
+  `test/sgai.m3u8` behaves as before (no ad in the main playlist, so nothing to
+  guard). There, during the interstitial, seeks inside the ad go through in
+  both directions (`X-RESTRICT="JUMP"` only stops the jump over the break), so
+  the SSAI guard allows them too.
+- hls.js moves `currentTime` by itself over small gaps (a stitched ad starts
+  and ends at a discontinuity), which also fires `seeking`. The guard ignores
+  a seek shorter than 0.5 s, or it would send those back and stall.
+- On the deployed MediaTailor stream the player finds the ad at 60–138 s from
+  the DATERANGE. Seeking there is not tried yet: the segments' CloudFront
+  sends no CORS header to a page on `localhost`, so that stream only plays
+  from the deployed page.

@@ -12,7 +12,18 @@
 // screen during the programme. The permission check (HAND registry) and the
 // signature check (remote C2PA manifest) plug into onAd.
 
+//
+// SSAI only: the ad is part of the video the player loads, so nothing in the
+// stream stops a seek over it. The player does (seekguard.js): the ad's
+// DATERANGE says where it is. In SGAI hls.js enforces X-RESTRICT="JUMP".
+
+import { decideSeek, markPlayed } from "./seekguard.js";
 import { ATTRIBUTE, byScheme, decode, isSignal } from "./svta2053.js";
+
+// A seek this short is not the viewer's: hls.js nudges currentTime over small
+// gaps (a stitched ad starts and ends at a discontinuity). Sending those back
+// would stall playback at the gap.
+const NUDGE = 0.5; // seconds
 
 export function createPlayer(video, { schemes, onAd, onEvent }) {
   const seen = new Set();
@@ -36,6 +47,8 @@ export function createPlayer(video, { schemes, onAd, onEvent }) {
       const key = `${scope}|${r.id}|${r.startDate?.getTime?.() ?? r.startDate}`;
       if (seen.has(key)) continue;
       seen.add(key);
+      // Guarded even if the payload below turns out unreadable: it is an ad
+      if (scope === "main") addBreak(r);
       let ad;
       try {
         const payload = decode(r.attr[ATTRIBUTE]);
@@ -52,6 +65,68 @@ export function createPlayer(video, { schemes, onAd, onEvent }) {
       event(`SVTA2053 read from ${path}: shown when the ad starts`);
     }
   }
+
+  // --- SSAI seek guard ---
+  const breaks = [];       // the main playlist's ads: {start, end, played}
+  let last = 0;            // where playback is, not counting a seek in progress
+  let own = null;          // the target of a seek the guard made itself
+  let resume = null;       // where the viewer asked to go, once the ad has played
+  let interstitial = false; // an SGAI ad has the video: its clock, hls.js's rules
+
+  // hls.js places the DATERANGE on the video's timeline (startTime) from the
+  // playlist's EXT-X-PROGRAM-DATE-TIME. Without it there is nothing to guard.
+  function addBreak(r) {
+    const start = r.startTime;
+    const end = start + r.duration;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+      event(`Ad ${r.id}: no position in the video, a seek can skip it`, "bad");
+      return;
+    }
+    breaks.push({ start, end, played: false });
+    event(`Ad ${r.id} at ${start.toFixed(1)}–${end.toFixed(1)} s: seeks can't skip it`);
+  }
+
+  function seekTo(t) {
+    own = t;
+    last = t;
+    video.currentTime = t;
+  }
+
+  video.addEventListener("seeking", () => {
+    if (interstitial || !breaks.length) return;
+    const to = video.currentTime;
+    if (own !== null && Math.abs(to - own) < 0.01) { own = null; return; }
+    if (Math.abs(to - last) < NUDGE) return;
+    const d = decideSeek(breaks, last, to);
+    // resume is kept: a seek within the ad doesn't cancel where to go after it
+    if (d.action === "allow") { last = to; return; }
+    if (d.action === "block") {
+      event("Seek out of the ad blocked: the ad is playing", "ad");
+    } else {
+      resume = d.resume;
+      event("Seek over the ad: the ad plays first" +
+            (resume === null ? "" : `, then on to ${resume.toFixed(1)} s`), "ad");
+    }
+    seekTo(d.to);
+  });
+
+  // Playback moved to t: the ads it ran through are played, and a seek that
+  // was waiting for one of them goes on.
+  function advance(t) {
+    if (interstitial || !breaks.length) return;
+    const done = markPlayed(breaks, last, t);
+    last = t;
+    if (!done.length) return;
+    event("Ad played: seeking works again", "ad");
+    if (resume === null) return;
+    const to = resume;
+    resume = null;
+    // Not through seekTo: another unplayed ad may be on the way, and the
+    // guard has to see this seek too.
+    video.currentTime = to;
+  }
+  video.addEventListener("timeupdate", () => { if (!video.seeking) advance(video.currentTime); });
+  video.addEventListener("ended", () => advance(Infinity));
 
   function release(scope, ready = () => true) {
     const ads = waiting.get(scope) || [];
@@ -86,14 +161,14 @@ export function createPlayer(video, { schemes, onAd, onEvent }) {
     assetHls?.on(Hls.Events.LEVEL_LOADED, (_, { details }) =>
       readPlaylist(details, "interstitial asset (SGAI)", scope));
   });
-  hls.on(Hls.Events.INTERSTITIAL_STARTED, () => event("Interstitial started", "ad"));
+  hls.on(Hls.Events.INTERSTITIAL_STARTED, () => { interstitial = true; event("Interstitial started", "ad"); });
   // The ad of one asset is on screen: its IDs can be shown now
   hls.on(Hls.Events.INTERSTITIAL_ASSET_STARTED, (_, d) => {
     const scope = assetScope(d);
     started.add(scope);
     release(scope);
   });
-  hls.on(Hls.Events.INTERSTITIAL_ENDED, () => event("Interstitial ended, back to content"));
+  hls.on(Hls.Events.INTERSTITIAL_ENDED, () => { interstitial = false; event("Interstitial ended, back to content"); });
   hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) event(`Fatal error: ${d.details}`, "bad"); });
 
   // When an ad's DATERANGE is reached during playback
@@ -127,11 +202,14 @@ export function createPlayer(video, { schemes, onAd, onEvent }) {
       seen.clear();
       waiting.clear();
       started.clear();
+      breaks.length = 0;
+      last = 0; own = null; resume = null; interstitial = false;
       // Attach first: hls.js only turns DATERANGEs into cues if the media is
       // attached when the playlist arrives.
       hls.once(Hls.Events.MEDIA_ATTACHED, () => hls.loadSource(src));
       hls.attachMedia(video);
     },
     hls,
+    breaks,
   };
 }
