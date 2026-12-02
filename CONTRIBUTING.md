@@ -47,6 +47,35 @@ of the team's board: it reads the contracts and the README of the piece,
 proposes a plan and, once you approve it, creates a worktree on a new branch
 cut from `main` (`.claude/skills/start-ticket/`).
 
+`/ub-mode` (`.claude/skills/ub-mode/`) asks for three quality tools by Uncle
+Bob: [crapper](https://github.com/unclebob/crapper) (complexity and coverage
+per function), [dryer](https://github.com/unclebob/dryer) (duplicated code)
+and [mutator](https://github.com/unclebob/mutator) (mutation testing). They
+are optional: without them the skill still applies, and says those parts were
+not done. To install them, with Python 3.11 or later:
+
+```bash
+python .claude/skills/ub-mode/install_tools.py
+```
+
+It clones the three next to this repository (`../crapper`, `../dryer`,
+`../mutator`; mutator needs `../crapper`), at the commits this repository was
+checked with (pinned in the script), creates each one's virtualenv the same
+way on macOS, Linux and Windows, and prints how to run them. Run from a
+worktree, it still puts them next to the main checkout. `--update` moves them
+to their latest commit, on purpose. Their own scripts
+(`../crapper/crapper`, …) also work on macOS and Linux, not on Windows: they
+expect `.venv/bin/python`.
+
+Run the tools from the root of this repository, for example
+`../crapper/.venv/bin/python -m crapper --no-coverage`
+(`..\crapper\.venv\Scripts\python -m crapper --no-coverage` on Windows). They
+write to `.metrics/`, which is not committed.
+
+Start with `crapper --no-coverage` and `dryer`, which take seconds. `mutator`
+runs the tests once per mutation: give it one file (`mutator player/svta2053.js`),
+or `--scan` to list what it would change without running anything.
+
 #### 5. Make your changes
 
 -   Write clear, modular code.
