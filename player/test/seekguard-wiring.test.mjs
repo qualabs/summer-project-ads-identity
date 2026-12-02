@@ -140,6 +140,15 @@ test("a move shorter than half a second is not a seek: it is left alone", () => 
   assert.equal(events.length, 1);
 });
 
+test("a move of half a second is a seek", () => {
+  const { video, texts } = guarded(AD);
+  video.playTo(7.9);
+  video.playTo(8);
+  video.currentTime = 7.5;  // out of the ad
+  assert.equal(video.currentTime, 8);
+  assert.equal(texts().at(-1), "Seek out of the ad blocked: the ad is playing");
+});
+
 test("after resuming past one ad, the next unplayed ad still plays first", () => {
   const { video, texts } = guarded(AD, { id: "ad-2", startTime: 30, duration: 10 });
   video.playTo(2);

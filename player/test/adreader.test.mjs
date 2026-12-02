@@ -204,3 +204,11 @@ test("reset forgets what was read: the same ad is a new one", () => {
   r.read(playlist(dateRange()), "interstitial asset (SGAI)", "asset|break-1|a");
   assert.equal(ads.length, 1);
 });
+
+test("an ad whose DATERANGE has no date is read all the same, once", () => {
+  const { r, ads } = reader();
+  r.read(playlist(dateRange({ startDate: undefined })), "main playlist", MAIN);
+  r.read(playlist(dateRange({ startDate: undefined })), "main playlist", MAIN);
+  r.playbackAt(AT(0));
+  assert.equal(ads.length, 1);
+});
