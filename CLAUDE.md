@@ -12,7 +12,8 @@ parallel and share everything else:
 - `pipeline/bridge.py` — verifies the C2PA of the mezzanine, extracts the HAND
   IDs, writes `out/bridge/hand_ids.json` and `out/bridge/svta2053.json`
 - `pipeline/extract_hand.py` — the C2PA read and validation used by the bridge
-- `pipeline/svta2053.py` — SVTA2053 payload and `EXT-X-DATERANGE` line
+- `pipeline/svta2053.py` — SVTA2053 payload and `EXT-X-DATERANGE` line (the
+  three, their tests and what they don't cover: `pipeline/README.md`)
 - `ad-packaging/` — the packaged ad: `package_ad.py` writes `out/ad/legit/`
   and `out/ad/tampered/` (MP4 and HLS, the playlist with the SVTA2053
   `EXT-X-DATERANGE`) in the layout the ad server points to (see its README)

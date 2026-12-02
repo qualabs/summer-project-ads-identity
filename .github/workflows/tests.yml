@@ -44,6 +44,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Bridge
+        run: python -m unittest discover pipeline
+
       - name: Ad server
         run: python -m unittest discover adserver
 
