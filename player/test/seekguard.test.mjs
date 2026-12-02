@@ -1,4 +1,4 @@
-// node --test player/test/
+// node --test "player/test/*.test.mjs"
 //
 // The SSAI seek guard's decision (player/seekguard.js): given the ad breaks of
 // the stitched playlist, where playback was and where the viewer asked to go,
@@ -96,3 +96,31 @@ test("a break already played is not reported again", () => {
   const breaks = [{ start: 8, end: 20, played: true }];
   assert.deepEqual(markPlayed(breaks, 19.8, 20.05), []);
 });
+
+// The edges of each comparison, where < and <= part ways
+
+test("a seek back from after an unplayed ad to exactly its end is allowed", () => {
+  // Its end is not inside the ad, so there is nothing to play first
+  assert.deepEqual(decideSeek(oneBreak(), 26, 20), { action: "allow" });
+});
+
+test("a break is played by playback from exactly its start through its end", () => {
+  const breaks = oneBreak();
+  assert.deepEqual(markPlayed(breaks, 8, 20.05), [breaks[0]]);
+});
+
+test("a break is played by playback that reaches exactly its end", () => {
+  const breaks = oneBreak();
+  assert.deepEqual(markPlayed(breaks, 19.8, 20), [breaks[0]]);
+});
+
+test("playback that starts exactly at a break's end does not play it", () => {
+  const breaks = oneBreak();
+  assert.deepEqual(markPlayed(breaks, 20, 20.25), []);
+  assert.equal(breaks[0].played, false);
+});
+
+// decideSeek's "from < b.start" (line 32) has an equivalent mutant: with
+// from === b.start the ad counts as playing (the check above it), so
+// "from <= b.start" is never reached with that value and no test can tell
+// the two apart.
