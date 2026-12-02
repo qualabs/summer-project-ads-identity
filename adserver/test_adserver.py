@@ -338,5 +338,52 @@ class Lambda(unittest.TestCase):
         self.assertEqual(len(list(ET.fromstring(response["body"]).iter("HandId"))), 3)
 
 
+
+class Served(unittest.TestCase):
+    """CLAUDE.md: a missing bridge output means the ad is not served. The
+    VAST is empty either way; served says why, and drives the log."""
+
+    def answer(self, reader):
+        logged = []
+        status, body, _ = server.answer(reader, "https://cdn.test/ad", "/vast", "ad=legit", log=logged.append)
+        return status, body, logged
+
+    def test_no_bridge_output_is_not_served(self):
+        xml, served = server.vast_for(lambda ad: None, "https://cdn.test/ad", "legit")
+        self.assertFalse(served)
+        self.assertEqual(len(ET.fromstring(xml)), 0)
+
+    def test_a_bridge_output_is_served(self):
+        xml, served = server.vast_for(lambda ad: hand_ids(), "https://cdn.test/ad", "legit")
+        self.assertTrue(served)
+        self.assertEqual(len(list(ET.fromstring(xml).iter("HandId"))), 3)
+
+    def test_the_log_says_why_there_is_no_ad(self):
+        def down(ad):
+            raise OSError("S3 is down")
+        cases = (
+            ("served", lambda ad: hand_ids(), []),
+            ("no bridge output", lambda ad: None, ["no bridge output for ad=legit: empty VAST"]),
+            ("unreadable", down, ["unusable hand_ids.json for ad=legit: OSError('S3 is down')",
+                                  "no bridge output for ad=legit: empty VAST"]),
+        )
+        for name, reader, expected in cases:
+            with self.subTest(name):
+                status, _, logged = self.answer(reader)
+                self.assertEqual(status, 200)
+                self.assertEqual(logged, expected)
+
+
+class HandType(unittest.TestCase):
+    def test_the_type_number_of_a_key(self):
+        self.assertEqual(vast.hand_type("type02"), "02")
+
+    def test_a_key_that_is_not_a_hand_type_is_refused(self):
+        # Each half of the check on its own: the prefix, then the number
+        for key in ("kind02", "typeXX", "type"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "unexpected HAND ID key"):
+                vast.hand_type(key)
+
+
 if __name__ == "__main__":
     unittest.main()
