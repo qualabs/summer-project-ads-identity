@@ -64,6 +64,16 @@ class Run(unittest.TestCase):
                          {"CLASS": CFG["class"], "X-AD-CREATIVE-SIGNALING": svta["base64"], "DURATION": 78.083})
         self.assertEqual(svta["source"]["sha256"], hashlib.sha256(b"not a real video").hexdigest())
 
+    def test_the_programme_s_eidr_goes_in_the_payload(self):
+        eidr = IDS["content"]["eidr"]
+        hand_ids, svta = bridge.run(self.video, AD_ID, CFG, eidr)
+        self.assertEqual(svta["payload"]["identifiers"][-1], {"scheme": CFG["schemes"]["eidr"], "value": eidr})
+        self.assertNotIn("eidr", hand_ids)  # hand_ids.json is about the ad only
+
+    def test_without_an_eidr_the_payload_has_none(self):
+        _, svta = bridge.run(self.video, AD_ID, CFG)
+        self.assertNotIn(CFG["schemes"]["eidr"], [i["scheme"] for i in svta["payload"]["identifiers"]])
+
     def test_an_untrusted_file_raises_before_anything_is_built(self):
         bridge.extract_hand.extract.side_effect = extract_hand.NotTrusted("invalid manifest")
         with self.assertRaises(extract_hand.NotTrusted):
@@ -109,7 +119,7 @@ class Outputs(unittest.TestCase):
         argv = ["bridge.py", "signed_ad.mp4", "--out", str(self.out)]
         try:
             with mock.patch.object(sys, "argv", argv), mock.patch.object(sys, "stdout", stdout), \
-                    mock.patch.object(bridge, "run", **run):
+                    mock.patch.object(bridge, "run", **run) as self.run_mock:
                 bridge.main()
         finally:
             stdout.flush()
@@ -130,6 +140,8 @@ class Outputs(unittest.TestCase):
                                     {"base64": "QUJD"})})
         self.assertEqual(json.loads((self.out / "hand_ids.json").read_text(encoding="utf-8"))["hand"], HAND)
         self.assertEqual(json.loads((self.out / "svta2053.json").read_text(encoding="utf-8")), {"base64": "QUJD"})
+        # run gets ids.json's EIDR
+        self.assertEqual(self.run_mock.call_args.args[3], IDS["content"]["eidr"])
         # It says which file goes where
         lines = self.printed.splitlines()
         self.assertIn("hand_ids.json", next(line for line in lines if "ad server" in line))
