@@ -28,6 +28,9 @@ parallel and share everything else:
 - `player/` — the demo player: reads the HAND IDs from the SVTA2053
   `EXT-X-DATERANGE` in both paths (SSAI and SGAI interstitials); `test/` has
   hand-written playlists (see its README)
+- `demos/` — the page shown at each demo, one folder per date
+  (`demos/2026-12-03/index.html`) and `index.html`, their list; published
+  under `demos/` by `upload.sh code` (see its README)
 - `infra/` — the AWS side, in Terraform: the bucket and CloudFront that publish
   `out/`, the ad server as a Lambda (`adserver/lambda_handler.py`) and the
   MediaTailor configuration; `upload.sh` copies `out/` to the bucket (see its

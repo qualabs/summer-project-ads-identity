@@ -13,6 +13,11 @@ output "media_url" {
   value       = local.media_url
 }
 
+output "demos_url" {
+  description = "The list of the pages shown at each demo."
+  value       = "${local.media_url}/demos/index.html"
+}
+
 output "content_url" {
   description = "The content stream, with the break still as colour bars."
   value       = "${local.media_url}/content/index.m3u8"

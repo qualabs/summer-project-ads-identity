@@ -9,6 +9,7 @@ on:
       - "infra/**"
       - "adserver/**"
       - "player/**"
+      - "demos/**"
       - "ids.json"
       - ".github/workflows/**"
 

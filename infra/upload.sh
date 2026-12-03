@@ -9,7 +9,7 @@
 #   infra/upload.sh          everything (the same as `all`)
 #   infra/upload.sh media    only what the pipeline wrote in out/
 #   infra/upload.sh code     only what is in the repository: the player, its
-#                            test playlists and ids.json
+#                            test playlists, the demo pages and ids.json
 #
 # `code` is what the deploy workflow runs (.github/workflows/deploy.yml). A
 # runner has no out/, so it must never reach the media part: see below.
@@ -98,7 +98,7 @@ upload_media() {
   fi
 }
 
-# What is in the repository: player/ and ids.json in the bucket. Touches
+# What is in the repository: player/, demos/ and ids.json in the bucket. Touches
 # nothing else, so it is safe where there is no out/.
 upload_code() {
   echo "player          player -> s3://$bucket/player"
@@ -125,6 +125,10 @@ upload_code() {
   sync "$root/player/test" player/test "*.m3u8" "application/vnd.apple.mpegurl"
   sync "$root/player/test" player/test "*.json" "application/json"
 
+  # The page shown at each demo, one folder per date, and their list.
+  echo "demo pages      demos -> s3://$bucket/demos"
+  sync "$root/demos" demos "*.html" "text/html; charset=utf-8"
+
   aws s3 cp "$root/ids.json" "s3://$bucket/ids.json" --only-show-errors --content-type "application/json"
 }
 
@@ -138,4 +142,5 @@ aws cloudfront create-invalidation --distribution-id "$distribution" --paths "/*
 echo
 echo "content  $(terraform -chdir="$infra" output -raw content_url)"
 echo "vast     $(terraform -chdir="$infra" output -raw vast_url)"
+echo "demos    $(terraform -chdir="$infra" output -raw demos_url)"
 echo "player   terraform -chdir=infra output player_links"

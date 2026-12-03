@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ads Identity · Demos</title>
+<style>
+  :root { --page: #f8f9fa; --card: #ffffff; --heading: #1a1f2e; --body: #3a4152; --muted: #6b7180; --line: #e3e6ea; --teal: #1f7a71; }
+  @media (prefers-color-scheme: dark) {
+    :root { --page: #10141c; --card: #1a1f2e; --heading: #f3f5f7; --body: #c9ced7; --muted: #949baa; --line: #2c3344; --teal: #5fcabf; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--body); font: 16px/1.55 system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 48px 16px 64px; display: flex; flex-direction: column; gap: 24px; }
+  .eyebrow { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--teal); font-weight: 600; }
+  h1 { margin: 0; color: var(--heading); font-size: clamp(28px, 5vw, 40px); letter-spacing: -0.03em; line-height: 1.12; }
+  ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+  a { display: flex; flex-direction: column; gap: 2px; padding: 16px 20px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; text-decoration: none; color: inherit; }
+  a:hover, a:focus-visible { border-color: var(--teal); outline: none; }
+  a b { color: var(--heading); font-size: 18px; font-weight: 600; }
+  a span { color: var(--muted); font-size: 15px; }
+</style>
+</head>
+<body>
+<main>
+  <span class="eyebrow">Ads Identity · proof of concept</span>
+  <h1>Demos</h1>
+  <!-- Newest first. One line per folder of demos/ (see README.md). -->
+  <ul>
+    <li><a href="2026-12-03/index.html"><b>Demo 3 Dec 2026</b><span>Talent IDs, from the signed ad to the player</span></a></li>
+  </ul>
+</main>
+</body>
+</html>

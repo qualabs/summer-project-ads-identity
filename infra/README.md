@@ -13,7 +13,7 @@ media: `upload.sh` does.
 
 | File | What | Why |
 |---|---|---|
-| `storage.tf` | One private S3 bucket and one CloudFront distribution in front of it | Publishes `content/`, `ad/`, `player/`, `sgai/` and `ids.json` over HTTPS with `Access-Control-Allow-Origin: *`. `bridge/` is in the same bucket but CloudFront may not read it |
+| `storage.tf` | One private S3 bucket and one CloudFront distribution in front of it | Publishes `content/`, `ad/`, `player/`, `sgai/`, `demos/` and `ids.json` over HTTPS with `Access-Control-Allow-Origin: *`. `bridge/` is in the same bucket but CloudFront may not read it |
 | `adserver.tf` | The ad server as a Lambda (`adserver/lambda_handler.py`) with a public Function URL | The `GET /vast` both paths call. It reads `s3://<bucket>/bridge` and points the `MediaFile`s at `<CloudFront>/ad` |
 | `mediatailor.tf` | A MediaTailor playback configuration: origin = the content stream, ADS = the ad server | The SSAI path. Off with `enable_mediatailor = false` |
 
@@ -27,6 +27,7 @@ player/    player/         index.html, the player's *.js, test/ (playlists),
                            streams.json (written by upload.sh: the ssai_urls output)
 out/test-media/  out/test-media  content/seg_*.ts, ad/seg_*.ts (synthetic)
 sgai/      out/sgai        legit.m3u8, tampered.m3u8 (segments: ../content/)
+demos/     demos/          index.html (the list), <date>/index.html (the page of each demo)
 ids.json   ids.json
 ```
 
@@ -40,7 +41,7 @@ The player's test playlists point to `../../out/test-media/`, so their
 synthetic segments keep that path in the bucket. Write them with
 `python3 player/test/make_test_media.py` before `upload.sh`.
 
-**Everything under `content/`, `ad/`, `player/`, `sgai/` and `out/test-media/` is public** to anyone with
+**Everything under `content/`, `ad/`, `player/`, `sgai/`, `demos/` and `out/test-media/` is public** to anyone with
 the URL. Check that the ad may be published before running `upload.sh`.
 
 ## Run it
@@ -72,7 +73,8 @@ is removed from the bucket: if the bridge refuses the mezzanine, its
 server answers an empty VAST.
 
 `upload.sh media` uploads only what is in `out/`, and `upload.sh code` only
-what is in the repository (the player, its test playlists and `ids.json`).
+what is in the repository (the player, its test playlists, the demo pages
+and `ids.json`).
 
 ## Deploy on a version tag
 
@@ -82,7 +84,7 @@ deploys what the repository holds at that tag:
 
 | Workflow | When | What |
 |---|---|---|
-| `.github/workflows/plan.yml` | A pull request that touches `infra/`, `adserver/`, `player/`, `ids.json` or the workflows | The ad server's tests, `terraform fmt -check`, `validate` and `plan` of `infra/`. The plan is a comment in the pull request. Changes nothing |
+| `.github/workflows/plan.yml` | A pull request that touches `infra/`, `adserver/`, `player/`, `demos/`, `ids.json` or the workflows | The ad server's tests, `terraform fmt -check`, `validate` and `plan` of `infra/`. The plan is a comment in the pull request. Changes nothing |
 | `.github/workflows/deploy.yml` | A pushed tag that starts with `v` (every one, whatever changed); or by hand (Actions → Deploy → Run workflow) with a tag as the ref | The ad server's tests, `terraform apply` of `infra/` (the infrastructure and the ad server Lambda), `upload.sh code`, CloudFront invalidation |
 
 They reach the account through the roles of [`ci/`](ci/README.md), with no
@@ -147,6 +149,7 @@ The URLs are Terraform outputs (`terraform output`):
 | `vast_url` | The ad server; `?ad=legit`, `?ad=tampered` for a named ad |
 | `ssai_urls` | The content stream with the ad stitched by MediaTailor, one URL per ad (`legit`, `tampered`). Each has `aws.adSignalingEnabled=true`, which makes MediaTailor write the SVTA2053 `EXT-X-DATERANGE`, and `ads.ad=<name>`, which picks the ad |
 | `player_links` | The player on each of the streams above |
+| `demos_url` | The list of the pages shown at each demo ([demos/](../demos/README.md)) |
 
 To check the ad server once `upload.sh` ran:
 

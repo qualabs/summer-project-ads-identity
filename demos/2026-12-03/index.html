@@ -1,0 +1,537 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Ads Identity · Demo 3 Dec 2026</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700&family=Poppins:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: a five-station line across the top (the ad chain), one stage below it
+   split into "in plain words" and "what it looks like", then a standing summary. */
+:root {
+  --page: #f8f9fa; --card: #ffffff; --sunken: #f1f3f5;
+  --heading: #1a1f2e; --body: #3a4152; --muted: #6b7180; --line: #e3e6ea;
+  --teal: #37b4a7; --teal-strong: #1f7a71; --teal-bg: #e8f5f3; --teal-soft: #c2e0de;
+  --orange: #ff8d4e;
+  --ok: #1f7a71; --ok-bg: #e8f5f3;
+  --warn: #9a5a00; --warn-bg: #fff1dc;
+  --stop: #b3312a; --stop-bg: #fde9e7;
+  --off: #6b7180; --off-bg: #eef0f2;
+  --on-teal: #10241f;
+  --code-bg: #1a1f2e; --code-fg: #e6e9ee; --code-dim: #8e96a6; --code-mark: #ffd9a8; --code-bad: #ff9a92;
+  --shadow: 0 20px 40px -20px rgba(26,31,46,.12);
+  --font: 'Poppins', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --label: 'Manrope', 'Poppins', system-ui, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --page: #10141c; --card: #1a1f2e; --sunken: #141925;
+  --heading: #f3f5f7; --body: #c9ced7; --muted: #949baa; --line: #2c3344;
+  --teal: #37b4a7; --teal-strong: #5fcabf; --teal-bg: #16302f; --teal-soft: #245853;
+  --orange: #ff8d4e;
+  --ok: #5fcabf; --ok-bg: #16302f;
+  --warn: #f0b360; --warn-bg: #33270f;
+  --stop: #ff9a92; --stop-bg: #3a1a18;
+  --off: #949baa; --off-bg: #232a39;
+  --on-teal: #10241f;
+  --code-bg: #0b0e14; --code-fg: #e6e9ee; --code-dim: #8e96a6; --code-mark: #ffd9a8; --code-bad: #ff9a92;
+  --shadow: 0 20px 40px -20px rgba(0,0,0,.5);
+  color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --page: #10141c; --card: #1a1f2e; --sunken: #141925;
+  --heading: #f3f5f7; --body: #c9ced7; --muted: #949baa; --line: #2c3344;
+  --teal: #37b4a7; --teal-strong: #5fcabf; --teal-bg: #16302f; --teal-soft: #245853;
+  --orange: #ff8d4e;
+  --ok: #5fcabf; --ok-bg: #16302f;
+  --warn: #f0b360; --warn-bg: #33270f;
+  --stop: #ff9a92; --stop-bg: #3a1a18;
+  --off: #949baa; --off-bg: #232a39;
+  --on-teal: #10241f;
+  --code-bg: #0b0e14; --code-fg: #e6e9ee; --code-dim: #8e96a6; --code-mark: #ffd9a8; --code-bad: #ff9a92;
+  --shadow: 0 20px 40px -20px rgba(0,0,0,.5);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--page); color: var(--body); font: 400 16px/1.55 var(--font); }
+.wrap { max-width: 1180px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 28px; }
+h1, h2, h3 { color: var(--heading); font-weight: 700; letter-spacing: -0.03em; line-height: 1.12; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(30px, 4.2vw, 46px); }
+h2 { font-size: clamp(24px, 2.6vw, 32px); }
+h3 { font-size: 18px; letter-spacing: -0.01em; }
+p { margin: 0; }
+.eyebrow { font: 500 12px/1.5 var(--label); letter-spacing: .14em; text-transform: uppercase; color: var(--teal-strong); }
+code { font-family: var(--mono); font-size: .9em; background: var(--sunken); padding: 1px 5px; border-radius: 5px; color: var(--heading); }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
+
+/* header */
+.top { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.logo { color: var(--heading); display: block; }
+.logo svg { height: 30px; width: auto; display: block; }
+.top .eyebrow { color: var(--muted); }
+.intro { display: flex; flex-direction: column; gap: 14px; max-width: 860px; }
+.intro p { font-size: 20px; color: var(--muted); }
+
+/* controls */
+.controls { display: flex; gap: 24px 40px; flex-wrap: wrap; align-items: flex-end; }
+.ctl { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ctl-label { font: 500 12px/1.4 var(--label); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: var(--sunken); border: 1px solid var(--line); border-radius: 999px; }
+.seg button { border: 0; background: transparent; padding: 8px 16px; border-radius: 999px; font-weight: 500; font-size: 15px; color: var(--body); }
+.seg button[aria-pressed="true"] { background: var(--teal); color: var(--on-teal); font-weight: 600; }
+.seg button:hover:not([aria-pressed="true"]) { background: var(--teal-bg); }
+
+/* the chain */
+.chain-scroll { overflow-x: auto; margin: -14px -16px; padding: 14px 16px; }
+.chain { display: grid; grid-template-columns: repeat(5, minmax(150px, 1fr)); gap: 0; min-width: 760px; position: relative; }
+.station { position: relative; background: none; border: 0; text-align: left; padding: 0 12px 0 0; display: flex; flex-direction: column; gap: 10px; --d: 0s; --ld: 0s; }
+.station .rail { display: flex; align-items: center; height: 36px; }
+.station .dot { width: 36px; height: 36px; border-radius: 50%; flex: none; display: grid; place-items: center;
+  font: 700 14px/1 var(--label); background: var(--card); border: 2px solid var(--line); color: var(--muted);
+  transition: transform .3s cubic-bezier(.2,.8,.2,1), box-shadow .3s ease var(--d), background-color .35s ease var(--d), border-color .35s ease var(--d), color .35s ease var(--d); }
+.station:hover .dot { border-color: var(--teal); }
+.station .seg-line { position: relative; overflow: hidden; flex: 1; height: 3px; background: var(--line); margin-left: 8px; border-radius: 2px; }
+.station .seg-line::after { content: ""; position: absolute; inset: 0; transform: scaleX(0); transform-origin: left; transition: transform .4s cubic-bezier(.4,0,.2,1) var(--ld); }
+.station[data-filled="true"] .seg-line::after { transform: scaleX(1); }
+.station:last-child .seg-line { visibility: hidden; }
+.station[data-reached="true"][data-state="ok"] .dot { border-color: var(--ok); color: var(--ok); background: var(--ok-bg); }
+.station[data-reached="true"][data-state="warn"] .dot { border-color: var(--warn); color: var(--warn); background: var(--warn-bg); }
+.station[data-reached="true"][data-state="stop"] .dot { border-color: var(--stop); color: var(--stop); background: var(--stop-bg); }
+.station[data-reached="true"][data-state="off"] .dot { border-style: dashed; }
+.station[data-flow="ok"] .seg-line::after { background: var(--teal); }
+.station[data-flow="warn"] .seg-line::after { background: repeating-linear-gradient(90deg, var(--warn) 0 8px, transparent 8px 14px); }
+.station[aria-current="step"] .dot { transform: scale(1.18); box-shadow: 0 0 0 5px var(--teal-soft); }
+.station .dot.pop { animation: dot-pop .55s cubic-bezier(.2,.8,.2,1) var(--d) both; }
+@keyframes dot-pop { 0% { transform: scale(1); } 45% { transform: scale(1.32); } 100% { transform: scale(1.18); } }
+.station .name { font-weight: 600; font-size: 17px; color: var(--heading); letter-spacing: -0.01em; transition: color .35s ease var(--d); }
+.station[data-reached="false"] .name, .station[data-state="off"] .name { color: var(--muted); }
+.station .pill { transition: opacity .35s ease var(--d), filter .35s ease var(--d); }
+.station[data-reached="false"] .pill { opacity: .45; filter: grayscale(1); }
+.stage > * { animation: stage-in .35s cubic-bezier(.2,.8,.2,1) both; }
+.stage > .proof { animation-delay: .06s; }
+@keyframes stage-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.pill { align-self: flex-start; font: 700 11px/1.3 var(--label); letter-spacing: .08em; text-transform: uppercase; padding: 4px 9px; border-radius: 999px; }
+.pill.ok { color: var(--ok); background: var(--ok-bg); }
+.pill.warn { color: var(--warn); background: var(--warn-bg); }
+.pill.stop { color: var(--stop); background: var(--stop-bg); }
+.pill.off { color: var(--off); background: var(--off-bg); }
+
+/* stage */
+.stage { background: var(--card); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow);
+  display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); min-height: 400px; overflow: hidden; }
+.stage { --hl: var(--teal); --hl-soft: var(--teal-soft); border: 2px solid var(--hl); box-shadow: 0 0 0 5px color-mix(in srgb, var(--hl-soft) 70%, transparent), var(--shadow);
+  transition: border-color .35s ease, box-shadow .35s ease; }
+.stage[data-state="warn"] { --hl: var(--warn); --hl-soft: var(--warn-bg); }
+.stage[data-state="stop"] { --hl: var(--stop); --hl-soft: var(--stop-bg); }
+.stage[data-state="off"] { --hl: var(--muted); --hl-soft: var(--off-bg); border-style: dashed; }
+.stage.flash { animation: stage-flash .6s ease; }
+@keyframes stage-flash { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--hl) 45%, transparent), var(--shadow); } 100% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--hl-soft) 70%, transparent), var(--shadow); } }
+.plain { padding: 32px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.plain h2 { font-size: clamp(28px, 3.4vw, 42px); }
+.plain p { font-size: 22px; max-width: 30ch; color: var(--muted); }
+.plain .small { font-size: 15px; color: var(--muted); }
+.callout { border-radius: 12px; padding: 14px 16px; font-size: 16px; display: flex; flex-direction: column; gap: 4px; }
+.callout b { font-weight: 600; }
+.callout.ok { background: var(--ok-bg); color: var(--ok); }
+.callout.warn { background: var(--warn-bg); color: var(--warn); }
+.callout.stop { background: var(--stop-bg); color: var(--stop); }
+.nav { margin-top: auto; padding-top: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.nav button { border: 1px solid var(--line); background: var(--card); padding: 9px 18px; border-radius: 999px; font-weight: 500; }
+.nav button:hover:not(:disabled) { border-color: var(--teal); }
+.nav button:disabled { opacity: .4; cursor: default; }
+.nav .hint { font-size: 13px; color: var(--muted); margin-left: 4px; }
+.proof { background: var(--sunken); border-left: 1px solid var(--line); padding: 32px; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.proof-block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cap { font: 500 12px/1.4 var(--label); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+pre { font-size: 15px; margin: 0; background: var(--code-bg); color: var(--code-fg); border-radius: 12px; padding: 16px; overflow-x: auto;
+  font-family: var(--mono); line-height: 1.7; }
+pre .d { color: var(--code-dim); }
+pre .m { color: var(--code-mark); font-weight: 600; }
+pre .x { color: var(--code-bad); font-weight: 600; }
+
+/* timeline */
+.tl { display: flex; flex-direction: column; gap: 6px; }
+.tl-bar { display: flex; height: 26px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); }
+.tl-bar span { display: block; background: var(--card); }
+.tl-bar .ad { background: var(--orange); }
+.tl-bar .ad.empty { background: repeating-linear-gradient(135deg, var(--off-bg) 0 6px, var(--card) 6px 12px); }
+.tl-ticks { display: flex; font: 12px/1.3 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.tl-note { font-size: 14px; color: var(--muted); }
+
+/* player panel mock */
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.panel-head { padding: 10px 16px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; }
+.panel-head b { color: var(--heading); font-weight: 600; }
+.panel table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.panel td { padding: 9px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.panel tr:last-child td { border-bottom: 0; }
+.panel td:first-child { color: var(--muted); white-space: nowrap; width: 1%; }
+.panel td.v { font-family: var(--mono); font-size: 13px; color: var(--heading); overflow-wrap: anywhere; }
+.panel td.bad { color: var(--stop); font-weight: 600; }
+.panel td.plainv { color: var(--heading); }
+.panel .empty { padding: 28px 16px; text-align: center; color: var(--muted); }
+.live { border: 1px dashed var(--teal); border-radius: 12px; padding: 14px 16px; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.live b { color: var(--heading); font-weight: 600; }
+.live a { background: var(--teal); color: var(--on-teal); font-weight: 600; text-decoration: none; padding: 9px 18px; border-radius: 999px; }
+
+/* summary */
+.summary { display: flex; flex-direction: column; gap: 20px; }
+.cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
+.col { display: flex; flex-direction: column; gap: 12px; min-width: 0; border-top: 3px solid var(--line); padding-top: 16px; }
+.col.works { border-color: var(--ok); } .col.found { border-color: var(--orange); } .col.next { border-color: var(--muted); }
+.col ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
+.col li { font-size: 17px; color: var(--heading); }
+.col li b { color: var(--heading); font-weight: 600; }
+.foot { font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; }
+
+@media (max-width: 860px) {
+  .stage { grid-template-columns: minmax(0, 1fr); }
+  .proof { border-left: 0; border-top: 1px solid var(--line); }
+  .plain, .proof { padding: 22px 18px; }
+  .cols { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+}
+@media (prefers-reduced-motion: reduce) { .station *, .station *::after, .stage > * { transition: none !important; animation: none !important; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <span class="logo" role="img" aria-label="Qualabs"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 1920 436">
+<g>
+<path fill="#64ba93" d="M423.57,360.5c.98-.81,1.94-1.63,2.9-2.45,1.05-.9,2.09-1.81,3.12-2.73,37.54-40,87.58-146.39,41.44-230.05-31.74,138.38-181.41,233.05-322.57,185.84l45.91,57.98c55.83,55.93,155.52,49.38,224.83-5.05,1.08-.86,2.17-1.72,3.23-2.59.38-.31.77-.63,1.15-.95Z"></path>
+<path fill="#dbdfe2" d="M279.34,84.26c67.37-28.07,155.69-20.65,190.03,38.03.58.99,1.11,1.98,1.66,2.98,46.15,83.66-3.9,190.05-41.44,230.05,22.26-20,40.62-45.37,52.25-75.53,1.94-5.21,3.7-10.38,5.26-15.5,44.34-144.89-59.1-253.73-207.77-180.02Z"></path>
+</g>
+<g>
+<path fill="#36b4a7" d="M401.7,64C268.04,4.1,137.3,73.79,102.33,185.44c-.08.24-.14.48-.22.72-2.18,11.79-4.55,20.27-4.12,33.5,1.2,55.68,40.74,81.8,89.94,90.5C103.67,208.71,254.79,38.21,401.7,64Z"></path>
+<path fill="#fff" d="M187.93,310.16c-49.2-8.69-88.74-34.82-89.94-90.5-.43-13.23,1.95-21.71,4.12-33.5.3-1.63.6-3.33.89-5.11l-4.73,13.96c-37.38,122.23,124,157.93,230.87,103.28-39.54,12.72-94.69,20.09-141.21,11.87Z"></path>
+</g>
+<g>
+<path fill="currentColor" d="M722.9,395.3h-23.44v-103.34c-19.88,25.32-44.42,37.98-73.62,37.98-26.51,0-48.85-10.01-67.05-30.03-17.97-19.66-26.95-43.51-26.95-71.54s9.18-51.34,27.54-71.01c18.36-19.67,40.74-29.5,67.13-29.5,30.21,0,54.53,13.43,72.94,40.28v-35.33h23.44v262.49h.01ZM700.28,230.3c0-21.94-6.84-40.43-20.5-55.45-13.66-15.02-30.87-22.53-51.62-22.53-27.89,0-48.69,12.85-62.41,38.55-6.58,12.21-9.87,25.12-9.87,38.73s3.29,26.55,9.87,38.82c6.58,12.26,15.42,21.83,26.52,28.69,11.1,6.87,23.01,10.3,35.73,10.3s24.99-3.4,36.48-10.2c11.49-6.81,20.33-16.02,26.52-27.64,6.19-11.62,9.28-24.71,9.28-39.27Z"></path>
+<path fill="currentColor" d="M927.59,227.01c0,21.65-1.95,38.81-5.85,51.52-5.36,17.29-15.13,30.53-29.3,39.7-11.83,7.65-26.62,11.47-44.36,11.47-34.94,0-58.6-14.41-70.99-43.22-5.92-13.53-8.87-33.94-8.87-61.23v-92.45h25v89.54c0,22.09,1.11,37.13,3.32,45.12,3.43,12.22,10.08,21.74,19.93,28.55,9.3,6.35,20.15,9.52,32.56,9.52s22.64-3,31.72-8.99c9.62-6.46,16.28-15.51,19.93-27.14,2.32-7.39,3.48-23.08,3.48-47.06v-89.54h23.44v94.21h-.01Z"></path>
+<path fill="currentColor" d="M1158.85,324.98h-23.44v-33.03c-19.88,25.32-44.41,37.98-73.61,37.98-26.5,0-48.85-10.01-67.04-30.03-17.97-19.66-26.95-43.51-26.95-71.54s9.18-51.34,27.54-71.01c18.36-19.67,40.73-29.5,67.13-29.5,30.2,0,54.52,13.43,72.94,40.27v-35.33h23.44v192.19h0ZM1136.71,230.3c0-21.94-6.84-40.43-20.49-55.45-13.67-15.02-30.88-22.53-51.63-22.53-27.89,0-48.69,12.85-62.41,38.55-6.58,12.21-9.87,25.12-9.87,38.73s3.29,26.55,9.87,38.82c6.58,12.26,15.42,21.83,26.52,28.69,11.1,6.87,23.01,10.3,35.73,10.3s24.99-3.4,36.48-10.2c11.49-6.81,20.33-16.02,26.52-27.64,6.18-11.62,9.28-24.71,9.28-39.27Z"></path>
+<path fill="#64ba93" d="M1227.6,324.98h-23.44V59.35h23.44v265.63Z"></path>
+<path fill="#64ba93" d="M1455.74,324.98h-23.44v-33.03c-19.88,25.32-44.41,37.98-73.61,37.98-26.5,0-48.85-10.01-67.04-30.03-17.97-19.66-26.95-43.51-26.95-71.54s9.18-51.34,27.54-71.01c18.36-19.67,40.73-29.5,67.13-29.5,30.2,0,54.52,13.43,72.94,40.27v-35.33h23.44v192.19h-.01ZM1433.24,230.3c0-21.94-6.84-40.43-20.49-55.45-13.67-15.02-30.88-22.53-51.63-22.53-27.89,0-48.69,12.85-62.41,38.55-6.58,12.21-9.87,25.12-9.87,38.73s3.29,26.55,9.87,38.82c6.58,12.26,15.42,21.83,26.52,28.69,11.1,6.87,23.01,10.3,35.73,10.3s24.99-3.4,36.48-10.2c11.49-6.81,20.33-16.02,26.52-27.64,6.18-11.62,9.28-24.71,9.28-39.27Z"></path>
+<path fill="#64ba93" d="M1695.42,229.51c0,27.71-9.12,51.38-27.35,70.99-18.23,19.61-40.45,29.41-66.65,29.41-29.66,0-53.74-13.38-72.25-40.16v35.23h-23.44V59.35h23.44v106.92c19.51-25.25,43.82-37.87,72.92-37.87,26.32,0,48.45,9.9,66.39,29.68,17.97,19.79,26.94,43.6,26.94,71.43ZM1672.17,228.89c0-13.61-3.29-26.58-9.88-38.9-6.58-12.32-15.42-21.92-26.52-28.78s-22.95-10.3-35.55-10.3-25.02,3.44-36.56,10.3c-11.55,6.86-20.42,16.11-26.61,27.73s-9.29,24.7-9.29,39.25c0,21.95,6.84,40.43,20.5,55.45s30.88,22.53,51.62,22.53c27.89,0,48.75-12.85,62.59-38.55,6.46-12.21,9.7-25.11,9.7-38.73Z"></path>
+<path fill="#64ba93" d="M1827.23,273.62c0,16.26-5.31,29.74-15.93,40.46s-23.71,16.08-39.25,16.08c-22.47,0-40.42-9.05-53.84-27.17l14.76-17.65c11.93,14.12,24.59,21.18,37.98,21.18,8.81,0,16.65-3.02,23.51-9.07,6.86-6.04,10.29-13.64,10.29-22.79s-4.08-17.42-12.22-24.46c-4.01-3.52-11.94-8.45-23.76-14.79-13.5-7.29-23.38-14.52-29.62-21.7-8.48-9.64-12.72-21.17-12.72-34.58,0-14.94,4.78-27.14,14.34-36.61,9.56-9.47,21.44-14.2,35.65-14.2,16.77,0,33.65,8.65,50.65,25.94l-15.07,16.41c-12.5-12.7-24.71-19.05-36.65-19.05-7.26,0-13.68,2.51-19.25,7.55-5.58,5.03-8.37,11.29-8.37,18.78,0,12.63,11.61,25.27,34.81,37.9,14.29,7.78,24.66,15.2,31.13,22.26,9.04,9.88,13.56,21.73,13.56,35.51Z"></path>
+</g>
+</svg></span>
+    <span class="eyebrow">Ads Identity · proof of concept · Demo 3 Dec 2026</span>
+  </header>
+
+  <section class="intro">
+    <h1>Can the player prove who is in the ad?</h1>
+    <p>Talent IDs, from the signed ad to the player.</p>
+  </section>
+
+  <section class="controls" aria-label="Demo controls">
+    <div class="ctl">
+      <span class="ctl-label">Ad insertion path</span>
+      <div class="seg" id="path">
+        <button type="button" data-v="sgai">SGAI · HLS Interstitials</button>
+        <button type="button" data-v="ssai">SSAI · AWS MediaTailor</button>
+      </div>
+    </div>
+    <div class="ctl">
+      <span class="ctl-label">Scenario</span>
+      <div class="seg" id="scenario">
+        <button type="button" data-v="legit">Legitimate ad</button>
+        <button type="button" data-v="hand">Non-existent HAND ID</button>
+        <button type="button" data-v="swap">Swapped HAND ID</button>      </div>
+    </div>
+  </section>
+
+  <div class="chain-scroll"><nav class="chain" id="chain" aria-label="The ad chain"></nav></div>
+
+  <section class="stage" id="stage" aria-live="polite"></section>
+
+  <section class="summary">
+    <span class="eyebrow">What's coming next week</span>
+    <h2>The player starts checking the IDs, and the February demo takes shape.</h2>
+    <div class="cols">
+      <div class="col works">
+        <h3>Registry check</h3>
+        <ul>
+          <li>The player asks the HAND registry about the IDs it receives</li>
+          <li>It checks that the Type 02 belongs to the Type 04 that came with the ad, and that consent is active</li>
+        </ul>
+      </div>
+      <div class="col found">
+        <h3>Remote C2PA manifest</h3>
+        <ul>
+          <li>The signed manifest is published next to the ad</li>
+          <li>So the player can check that the IDs are the ones the producer signed</li>
+        </ul>
+      </div>
+      <div class="col next">
+        <h3>Final demo UI</h3>
+        <ul>
+          <li>We start the UI for the final demo in February</li>
+        </ul>
+      </div>
+    </div>
+    <p class="foot">HAND IDs shown here are placeholders.</p>
+  </section>
+</div>
+
+<script>
+(function () {
+  // public addresses of the deployed demo player, one per ad path
+  var PLAYER_URLS = {
+    sgai: 'https://dau6jchifdr7u.cloudfront.net/player/index.html?src=..%2Fsgai%2Flegit.m3u8',
+    ssai: 'https://dau6jchifdr7u.cloudfront.net/player/index.html?src=https%3A%2F%2F7f55348a41c246a1939f024ba46c6e40.mediatailor.us-east-1.amazonaws.com%2Fv1%2Fmaster%2Fe0cbc17bf311c4b21f8c3548ffce97e7e543163e%2Fads-identity-demo%2Findex.m3u8%3Faws.adSignalingEnabled%3Dtrue%26ads.ad%3Dlegit'
+  };
+
+  var esc = function (s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+  // code lines: plain string, or [text, class] with d = dim, m = highlight, x = wrong
+  var code = function (lines) {
+    var out = '', glue = false;
+    lines.forEach(function (l, i) {
+      var h = typeof l === 'string' ? esc(l) : '<span class="' + l[1] + '">' + esc(l[0]) + '</span>';
+      out += (i && !glue ? '\n' : '') + h;
+      glue = typeof l !== 'string' && l[1] === 'd' && /\s$/.test(l[0]);
+    });
+    return '<pre>' + out + '</pre>';
+  };
+  var block = function (cap, html) { return '<div class="proof-block"><span class="cap">' + cap + '</span>' + html + '</div>'; };
+  var callout = function (kind, title, text) { return '<div class="callout ' + kind + '"><b>' + title + '</b><span>' + text + '</span></div>'; };
+
+  var ID1 = '10.23/AAAA-AAAA-AAAA-AAAA-0001', ID2 = '10.23/AAAA-AAAA-AAAA-AAAA-0002',
+      ID4 = '10.23/AAAA-AAAA-AAAA-AAAA-0004', BAD4 = '10.23/AAAA-AAAA-AAAA-AAAA-0000',
+      SWAP4 = '10.23/BBBB-BBBB-BBBB-BBBB-0004';
+  // two ways to change an ID on the way: 'hand' invents one, 'swap' puts in another real one
+  var altered = function (s) { return s.scenario === 'hand' || s.scenario === 'swap'; };
+  var badId = function (s) { return s.scenario === 'swap' ? SWAP4 : BAD4; };
+  var badNote = function (s) { return s.scenario === 'swap' ? '   another real ID' : '   changed'; };
+  var SWAP_PLAIN = '<p>The registry check passes: this ID is real. Only the signature check catches it.</p>' +
+    '<p class="small">The player compares the IDs it received with the remote C2PA manifest: this one is not the ID that was signed. Not in the demo yet: neither check is built, and no packaged ad has a swapped ID.</p>';
+
+  var NAMES = ['Signed ad', 'Bridge', 'Ad server', 'Ad insertion', 'Player'];
+  var state = { path: 'sgai', scenario: 'legit', step: 0 };
+
+  function statuses(s) {
+    var ssai = s.path === 'ssai';
+    if (s.scenario === 'c2pa') return [
+      ['stop', 'No manifest'], ['stop', 'Refused'], ['off', 'Empty VAST'], ['off', 'Nothing to insert'], ['off', 'Ad not shown']];
+    var hand = altered(s);
+    var ins = hand ? ['warn', ssai ? 'VAST edited' : 'Playlist edited'] : ['ok', ssai ? 'Stitched with IDs' : 'Interstitial'];
+    var pl = hand ? ['warn', 'Wrong ID shown'] : ['ok', 'IDs shown'];
+    return [['ok', 'Signed'], ['ok', 'Verified'], ['ok', 'VAST built'], ins, pl];
+  }
+
+  function timeline(s) {
+    var empty = s.scenario === 'c2pa';
+    return block('Programme with one ad break',
+      '<div class="tl"><div class="tl-bar"><span style="width:7.4%"></span><span class="ad' + (empty ? ' empty' : '') + '" style="width:9.6%"></span><span style="width:83%"></span></div>' +
+      '<div class="tl-ticks"><span style="width:7.4%">0</span><span style="width:9.6%">60.0</span><span>138.1 s</span></div>' +
+      '</div>');
+  }
+
+  function panel(rows, head) {
+    return '<div class="panel"><div class="panel-head"><b>' + head + '</b></div>' +
+      (rows ? '<table>' + rows.map(function (r) {
+        return '<tr><td>' + r[0] + '</td><td class="' + (r[2] || 'v') + '">' + r[1] + '</td></tr>';
+      }).join('') + '</table>' : '<div class="empty">No identity signal in this playlist.</div>') + '</div>';
+  }
+
+  var STEPS = [
+    // 0 — signed ad
+    function (s) {
+      var bad = s.scenario === 'c2pa';
+      return {
+        title: bad ? 'The ad arrives without a signature' : 'The producer signs the ad',
+        plain: bad ? '<p>No manifest: no signature and no talent IDs.</p>' +
+            callout('stop', 'The ad has no C2PA manifest', 'Nothing says who is in the ad, and there is nothing to verify.') +
+            '<p class="small">Not in the demo yet: every packaged ad is signed.</p>'
+          : '<p>The talent IDs live inside the signed file.</p>',
+        proof: bad ? block('C2PA manifest of the ad', code([
+          ['no C2PA manifest found', 'x'], '', ['no signature', 'd'], ['no HAND IDs', 'd']
+        ])) : block('C2PA manifest of the ad', code([
+          ['signed by   ', 'd'], 'C2PA Test Signing Cert', '',
+          ['HAND type01  ' + ID1, 'm'], ['HAND type02  ' + ID2, 'm'], ['HAND type04  ' + ID4, 'm'], '',
+          ['file matches the signature', 'd']
+        ]))
+      };
+    },
+    // 1 — bridge
+    function (s) {
+      if (s.scenario === 'c2pa') return {
+        title: 'The bridge refuses the file',
+        plain: '<p>No output. The ad is not served.</p>',
+        proof: block('Bridge result', code([
+          ['no C2PA manifest found', 'x'], ['exit code 2', 'x'], '', ['nothing written', 'd']
+        ]))
+      };
+      return {
+        title: 'The bridge verifies it and reads the IDs',
+        plain: '<p>Valid signature, or nothing goes out.</p>',
+        proof: block('hand_ids.json', code([
+          '{', '  "ad_id": "QLAB0000001H",', '  "hand": {',
+          ['    "type01": "' + ID1 + '",', 'm'], ['    "type02": "' + ID2 + '",', 'm'], ['    "type04": "' + ID4 + '"', 'm'],
+          '  },', '  "source": { "c2pa": { "validation_state": "Valid" } }', '}'
+        ]))
+      };
+    },
+    // 2 — ad server
+    function (s) {
+      if (s.scenario === 'c2pa') return {
+        title: 'The ad server has nothing to offer',
+        plain: '<p>No bridge output, no ad.</p>',
+        proof: block('VAST response', code([['empty: no ad', 'd']]))
+      };
+      return {
+        title: 'The ad server puts the IDs in the VAST',
+        plain: '<p>One VAST for both paths.</p>',
+        proof: block('VAST (excerpt)', code([
+          '<Ad id="QLAB0000001H">', ['  …', 'd'],
+          '  <Extension type="hand-id">',
+          '    <HandId type="01">…/' + ID1 + '</HandId>',
+          '    <HandId type="02">…/' + ID2 + '</HandId>',
+          '    <HandId type="04">…/' + ID4 + '</HandId>',
+          '  </Extension>',
+          [s.path === 'ssai' ? '  <Extension type="creative_signaling">   for MediaTailor' : '  <Extension type="creative_signaling">', s.path === 'ssai' ? 'm' : 'd'],
+          ['    the same IDs, as an SVTA2053 payload', s.path === 'ssai' ? 'm' : 'd'],
+          ['  </Extension>', s.path === 'ssai' ? 'm' : 'd'], '</Ad>'
+        ]))
+      };
+    },
+    // 3 — insertion
+    function (s) {
+      if (s.scenario === 'c2pa') return {
+        title: 'No ad to insert', plain: '<p>The break stays without this ad.</p>', proof: timeline(s)
+      };
+      var bad = altered(s);
+      if (s.path === 'ssai') return {
+        title: bad ? 'Someone edits the VAST on its way to MediaTailor' : 'MediaTailor stitches the ad and carries the IDs',
+        plain: bad
+          ? '<p>MediaTailor copies whatever the VAST says into the stream.</p>'
+          : '<p>It copies them from the VAST into the stream.</p>',
+        proof: timeline(s) + block('Identity signal in the stitched playlist, decoded', code([
+          ['Ad-ID        ', 'd'], 'QLAB0000001H',
+          ['custom_vast_data', 'd'],
+          ['  HAND type01  ' + ID1, 'm'], ['  HAND type02  ' + ID2, 'm'],
+          bad ? ['  HAND type04  ' + badId(s) + badNote(s), 'x'] : ['  HAND type04  ' + ID4, 'm']
+        ]))
+      };
+      return {
+        title: bad ? 'Someone edits the playlist on the way' : 'The player fetches the ad itself',
+        plain: bad ? '<p>Playlists are plain text. Nobody signs them.</p>' : '<p>The ad playlist carries the IDs.</p>',
+        proof: timeline(s) + block('Identity signal in the ad playlist, decoded', code([
+          ['Ad-ID        ', 'd'], 'QLAB0000001H',
+          ['HAND type01  ', 'd'], ID1,
+          ['HAND type02  ', 'd'], ID2,
+          ['HAND type04  ', 'd'], bad ? [badId(s) + badNote(s), 'x'] : ID4
+        ]))
+      };
+    },
+    // 4 — player
+    function (s) {
+      var PLAYER_URL = PLAYER_URLS[s.path];
+      var live = PLAYER_URL ? '<div class="live"><span><b>Live demo</b></span><a href="' + PLAYER_URL + '" target="_blank" rel="noopener">Open the player</a></div>' : '';
+      if (s.scenario === 'c2pa') return {
+        title: 'An ad without a signature never plays',
+        plain: '<p>One check, at the start of the chain.</p>',
+        proof: block('Player panel', panel(null, 'No ad'))
+      };
+      var bad = altered(s);
+      var guard = callout('ok', 'The ad cannot be skipped', s.path === 'ssai'
+        ? 'A seek over the break plays the ad from its start first. The player enforces it, not the stream.'
+        : 'The interstitial is marked X-RESTRICT="JUMP": a seek past the break plays the ad first.');
+      return {
+        title: s.scenario === 'swap' ? 'The player shows someone else\'s ID' : bad ? 'The player shows the edited ID' : 'The player shows who is in the ad',
+        plain: bad ? (s.scenario === 'swap' ? SWAP_PLAIN : '<p>Today it cannot tell. The registry check will: this ID does not exist.</p>' +
+            '<p class="small">Nothing is checked yet. In the demo player this ad has no button: it loads by <code>?src=</code>.</p>')
+          : (s.path === 'ssai' ? '<p>Same player, same panel as SGAI.</p>' : '<p>Read ahead of the break, shown when the ad starts.</p>') +
+            '<p class="small">Nothing is checked yet: no registry check, no signature check.</p>',
+        proof: block('Player panel', panel([
+          ['Read from', s.path === 'ssai' ? 'main playlist' : 'interstitial asset (SGAI)', 'plainv'],
+          ['Ad-ID', 'QLAB0000001H'], ['HAND type 01', ID1], ['HAND type 02', ID2],
+          bad ? ['HAND type 04', badId(s), 'v bad'] : ['HAND type 04', ID4]
+        ], 'Ad · 78.047 s')) + guard + live
+      };
+    }
+  ];
+
+  var chain = document.getElementById('chain'), stage = document.getElementById('stage');
+  chain.innerHTML = NAMES.map(function (n, i) {
+    return '<button type="button" class="station" data-i="' + i + '" data-reached="false" data-filled="false">' +
+      '<span class="rail"><span class="dot">' + (i + 1) + '</span><span class="seg-line"></span></span>' +
+      '<span class="name">' + n + '</span><span class="pill"></span></button>';
+  }).join('');
+  var stations = [].slice.call(chain.querySelectorAll('.station'));
+  var shown = -1; // last step drawn on the chain, so moves can be staggered from there
+
+  // Lights the chain up to the current step. Going forward, each segment fills and then the next dot lights;
+  // going back, it unlights from the far end.
+  function drawChain() {
+    var st = statuses(state), to = state.step, from = shown, GAP = 0.32, BACK = 0.14;
+    stations.forEach(function (b, i) {
+      var next = st[i + 1], flow = !next ? '' : (st[i][0] === 'ok' && next[0] !== 'off') ? 'ok' : (st[i][0] === 'warn' ? 'warn' : '');
+      var d = 0, ld = 0;
+      if (to > from) {
+        if (i > from && i <= to) d = (i - from - 1) * GAP + (from >= 0 ? GAP : 0);
+        if (i >= from && i < to) ld = i > from ? d : 0;
+      } else if (to < from) {
+        if (i > to && i <= from) d = (from - i) * BACK;
+        if (i >= to && i < from) ld = (from - 1 - i) * BACK;
+      }
+      b.style.setProperty('--d', d + 's');
+      b.style.setProperty('--ld', ld + 's');
+      b.dataset.state = st[i][0];
+      b.dataset.flow = flow;
+      b.dataset.reached = String(i <= to);
+      b.dataset.filled = String(i < to);
+      var pill = b.querySelector('.pill');
+      pill.className = 'pill ' + st[i][0];
+      pill.textContent = st[i][1];
+      if (i === to) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+      var dot = b.querySelector('.dot');
+      if (i === to && to !== from) { dot.classList.remove('pop'); void dot.offsetWidth; dot.classList.add('pop'); }
+      else if (i !== to) dot.classList.remove('pop');
+    });
+    shown = to;
+  }
+
+  function render() {
+    drawChain();
+    stage.dataset.state = statuses(state)[state.step][0];
+    stage.classList.remove('flash'); void stage.offsetWidth; stage.classList.add('flash');
+    var v = STEPS[state.step](state);
+    stage.innerHTML = '<div class="plain"><span class="eyebrow">Step ' + (state.step + 1) + ' of 5 · ' + NAMES[state.step] + '</span>' +
+      '<h2>' + v.title + '</h2>' + v.plain +
+      '<div class="nav"><button type="button" id="prev"' + (state.step === 0 ? ' disabled' : '') + '>Back</button>' +
+      '<button type="button" id="next"' + (state.step === 4 ? ' disabled' : '') + '>Next</button></div></div>' +
+      '<div class="proof">' + v.proof + '</div>';
+    ['path', 'scenario'].forEach(function (k) {
+      document.querySelectorAll('#' + k + ' button').forEach(function (b) {
+        b.setAttribute('aria-pressed', String(b.dataset.v === state[k]));
+      });
+    });
+    document.getElementById('prev').onclick = function () { go(state.step - 1); };
+    document.getElementById('next').onclick = function () { go(state.step + 1); };
+    var cur = chain.querySelector('[aria-current]');
+    if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  function go(i) { state.step = Math.max(0, Math.min(4, i)); render(); }
+
+  chain.addEventListener('click', function (e) {
+    var b = e.target.closest('.station'); if (b) go(+b.dataset.i);
+  });
+  ['path', 'scenario'].forEach(function (k) {
+    document.getElementById(k).addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.v === state[k]) return;
+      state[k] = b.dataset.v;
+      state.step = 0; // a new path or scenario starts from the first station
+      render();
+    });
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'ArrowRight') go(state.step + 1);
+    else if (e.key === 'ArrowLeft') go(state.step - 1);
+    else if (e.key >= '1' && e.key <= '5') go(+e.key - 1);
+  });
+  render();
+})();
+</script>
+
+</body></html>

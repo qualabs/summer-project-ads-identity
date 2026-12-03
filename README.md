@@ -62,6 +62,7 @@ run it and what we found.
 | [`content/`](content/README.md) | The content stream: the programme as HLS VOD, with the ad break marked by SCTE-35 `0x34`/`0x35` in `EXT-X-DATERANGE` |
 | [`sgai/`](sgai/README.md) | The SGAI path's content playlists: the content playlist plus an HLS Interstitial at the break, pointing at vast-2-sgai |
 | [`player/`](player/README.md) | The demo player (hls.js): reads and shows the Ad-ID and the HAND IDs of the ad in both paths, and keeps the ad from being skipped by a seek |
+| [`demos/`](demos/README.md) | The page shown at each demo, one folder per date, published next to the player |
 | [`infra/`](infra/README.md) | The AWS side, in Terraform: the bucket and CloudFront that publish `out/`, the ad server as a Lambda and the MediaTailor configuration. `upload.sh` copies `out/` to the bucket |
 | [`infra/vast2sgai/`](infra/vast2sgai/README.md) | vast-2-sgai as a Lambda, with its own Terraform state |
 | [`infra/ci/`](infra/ci/README.md) | The roles GitHub Actions assumes to plan and deploy, with no stored keys |
