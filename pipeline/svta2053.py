@@ -11,8 +11,9 @@ EXT-X-DATERANGE per creative, with
 EXT-X-PROGRAM-DATE-TIME is required, also in VOD.
 
 identifiers is a list of {scheme, value}, with no size limit: Ad-ID, the
-HAND IDs and the EIDR of the programme the ad plays in go side by side. The HAND schemes are provisional (see
-ids.json): the spec only gives the Ad-ID one.
+HAND IDs and the EIDR of the programme the ad plays in go side by side. The
+HAND and EIDR schemes are provisional (see ids.json): the spec only gives the
+Ad-ID one.
 
 The payload itself is built by bridge.py from the HAND IDs it extracts
 from the C2PA manifest; this module has no copy of the IDs.
