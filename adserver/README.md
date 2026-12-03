@@ -15,7 +15,8 @@ shape of contract 2 in [CONTRACTS.md](../CONTRACTS.md):
 - an empty `<Impression>`: nothing is tracked, but MediaTailor needs the element
 - two `MediaFile`s: the MP4 (for MediaTailor) and the HLS playlist (for vast-2-sgai)
 - the HAND IDs in `<Extension type="hand-id">`, as resolvable URLs
-- the Ad-ID again as the `Creative`'s `id`, and the HAND IDs again in
+- the Ad-ID again as the `Creative`'s `id`, and the HAND IDs again, followed
+  by the programme's EIDR (`content.eidr` in `ids.json`), in
   `<Extension type="creative_signaling">` (an SVTA2053 payload, base64, with
   the schemes of `ids.json`): the only two things MediaTailor copies from a
   VAST into the stitched playlist

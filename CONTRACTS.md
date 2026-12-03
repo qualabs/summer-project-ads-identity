@@ -116,7 +116,7 @@ from `hand_ids.json`; it never opens the video file.
           <HandId type="02">https://doi.org/10.23/AAAA-AAAA-AAAA-AAAA-0002</HandId>
           <HandId type="04">https://doi.org/10.23/AAAA-AAAA-AAAA-AAAA-0004</HandId>
         </Extension>
-        <Extension type="creative_signaling"><![CDATA[<HAND IDs as an SVTA2053 payload, base64>]]></Extension>
+        <Extension type="creative_signaling"><![CDATA[<HAND IDs and the programme's EIDR as an SVTA2053 payload, base64>]]></Extension>
       </Extensions>
     </InLine>
   </Ad>
@@ -140,8 +140,10 @@ Agreed:
 - **A second extension, `creative_signaling`, for the SSAI path.** MediaTailor
   ignores `hand-id` and copies only the extension with this name into the
   playlist (contract 3). Its content is base64 of
-  `{"version": 1, "identifiers": [...]}` with the HAND IDs alone: bare
-  (`10.23/…`), by the schemes of `ids.json`, no Ad-ID. vast-2-sgai ignores it.
+  `{"version": 1, "identifiers": [...]}` with the HAND IDs, bare (`10.23/…`),
+  then the programme's EIDR (`content.eidr` in `ids.json`), by the schemes of
+  `ids.json`, no Ad-ID. vast-2-sgai ignores it. The `hand-id` extension
+  carries only the HAND IDs: the EIDR identifies the content, not the ad.
 
 Checked on the deployed demo: MediaTailor picks the MP4 and vast-2-sgai the
 HLS playlist ([adserver/README.md](adserver/README.md)).
@@ -177,7 +179,7 @@ The player reads the HAND IDs from one place in both paths: the SVTA2053
 `EXT-X-DATERANGE` of the ad.
 
 ```
-#EXT-X-DATERANGE:ID="ad-1",CLASS="urn:svta:advertising-wg:ad-creative-signaling",START-DATE="2026-01-01T00:00:00.000Z",DURATION=30.000,X-AD-CREATIVE-SIGNALING="eyJ2ZXJzaW9uIjoxLCJpZGVudGlmaWVycyI6W3sic2NoZW1lIjoidXJuOnNtcHRlOnVsOjA2MEUyQjM0LjAxMDQwMTAxLjAxMjAwOTAwLjAwMDAwMDAwIiwidmFsdWUiOiJRTEFCMDAwMDAwMUgifSx7InNjaGVtZSI6InVybjpoYW5kLWlkOnR5cGUwMSIsInZhbHVlIjoiMTAuMjMvQUFBQS1BQUFBLUFBQUEtQUFBQS0wMDAxIn0seyJzY2hlbWUiOiJ1cm46aGFuZC1pZDp0eXBlMDIiLCJ2YWx1ZSI6IjEwLjIzL0FBQUEtQUFBQS1BQUFBLUFBQUEtMDAwMiJ9LHsic2NoZW1lIjoidXJuOmhhbmQtaWQ6dHlwZTA0IiwidmFsdWUiOiIxMC4yMy9BQUFBLUFBQUEtQUFBQS1BQUFBLTAwMDQifV19"
+#EXT-X-DATERANGE:ID="ad-1",CLASS="urn:svta:advertising-wg:ad-creative-signaling",START-DATE="2026-01-01T00:00:00.000Z",DURATION=30.000,X-AD-CREATIVE-SIGNALING="eyJ2ZXJzaW9uIjoxLCJpZGVudGlmaWVycyI6W3sic2NoZW1lIjoidXJuOnNtcHRlOnVsOjA2MEUyQjM0LjAxMDQwMTAxLjAxMjAwOTAwLjAwMDAwMDAwIiwidmFsdWUiOiJRTEFCMDAwMDAwMUgifSx7InNjaGVtZSI6InVybjpoYW5kLWlkOnR5cGUwMSIsInZhbHVlIjoiMTAuMjMvQUFBQS1BQUFBLUFBQUEtQUFBQS0wMDAxIn0seyJzY2hlbWUiOiJ1cm46aGFuZC1pZDp0eXBlMDIiLCJ2YWx1ZSI6IjEwLjIzL0FBQUEtQUFBQS1BQUFBLUFBQUEtMDAwMiJ9LHsic2NoZW1lIjoidXJuOmhhbmQtaWQ6dHlwZTA0IiwidmFsdWUiOiIxMC4yMy9BQUFBLUFBQUEtQUFBQS1BQUFBLTAwMDQifSx7InNjaGVtZSI6InVybjplaWRyIiwidmFsdWUiOiIxMC41MjQwLzA3QjUtODM3Mi1DNEEwLTAyNUItQkRFMC0zIn1dfQ=="
 ```
 
 `X-AD-CREATIVE-SIGNALING` decodes (`python pipeline/svta2053.py <base64>`) to:
@@ -189,7 +191,8 @@ The player reads the HAND IDs from one place in both paths: the SVTA2053
     { "scheme": "urn:smpte:ul:060E2B34.01040101.01200900.00000000", "value": "QLAB0000001H" },
     { "scheme": "urn:hand-id:type01", "value": "10.23/AAAA-AAAA-AAAA-AAAA-0001" },
     { "scheme": "urn:hand-id:type02", "value": "10.23/AAAA-AAAA-AAAA-AAAA-0002" },
-    { "scheme": "urn:hand-id:type04", "value": "10.23/AAAA-AAAA-AAAA-AAAA-0004" }
+    { "scheme": "urn:hand-id:type04", "value": "10.23/AAAA-AAAA-AAAA-AAAA-0004" },
+    { "scheme": "urn:eidr", "value": "10.5240/07B5-8372-C4A0-025B-BDE0-3" }
   ]
 }
 ```
@@ -209,7 +212,7 @@ Rules:
       "scheme": "urn:smpte:ul:060E2B34.01040101.01200900.00000000",
       "value": "QLAB0000001H",
       "ad_position": "10", "ad_type": "avail", "tracking_uri": "…",
-      "custom_vast_data": "<HAND IDs as an SVTA2053 payload, base64>"
+      "custom_vast_data": "<HAND IDs and the programme's EIDR as an SVTA2053 payload, base64>"
   } ] }
   ```
 
@@ -225,8 +228,12 @@ Rules:
   `urn:svta:advertising-wg:ad-creative-signaling` (normative, what we write),
   `urn:svta:advertising-wg:ad-id-signaling` (used in the spec's examples) and
   `urn:sva:advertising-wg:ad-id-signaling` (what MediaTailor emits).
-- The `urn:hand-id:*` schemes are provisional, to be agreed with HAND. They
-  live in `ids.json`; nothing else hardcodes them.
+- The last identifier, `urn:eidr`, is the EIDR of the programme the ad plays
+  in (Tears of Steel, `content.eidr` in `ids.json`): public, from the EIDR
+  registry. It identifies the content, not the ad, so the permission check
+  never treats it as a HAND ID. A payload without it is still valid.
+- The `urn:hand-id:*` and `urn:eidr` schemes are provisional, to be agreed
+  with HAND. They live in `ids.json`; nothing else hardcodes them.
 - The content's SCTE-35 placement opportunity (0x34 / 0x35) only marks the
   break. It carries no HAND IDs.
 - In SGAI the HAND IDs are only in the ad's own playlist, not in the content

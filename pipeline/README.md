@@ -8,7 +8,8 @@ manifest, and handed to the ad chain only when the signature holds?
 - [`bridge.py`](bridge.py): verifies the C2PA of the mezzanine, extracts the
   HAND IDs and writes `out/bridge/hand_ids.json` (for the ad server) and
   `out/bridge/svta2053.json` (the SVTA2053 payload, for whoever writes the
-  playlist). Their formats are contract 1 in
+  playlist: the Ad-ID, the HAND IDs, then the programme's EIDR from
+  `ids.json`). Their formats are contract 1 in
   [`CONTRACTS.md`](../CONTRACTS.md).
 - [`extract_hand.py`](extract_hand.py): the C2PA read. `c2patool` reads the
   manifest store; any validation failure other than
@@ -46,7 +47,7 @@ call with the JSON it would print, and ffprobe with its output, built in
 the tests with placeholder IDs (`10.23/AAAA-…`). They cover:
 
 - `test_svta2053.py`: the payload (version 1, Ad-ID first, types in order,
-  a type with no scheme in `ids.json` refused), its decoding (other
+  the EIDR last, a type or an EIDR with no scheme in `ids.json` refused), its decoding (other
   versions and identifiers without scheme or value refused), the round trip
   and the `EXT-X-DATERANGE` line.
 - `test_extract_hand.py`: no manifest, the validation failures (serious

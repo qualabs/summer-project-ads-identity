@@ -51,7 +51,7 @@ parallel and share everything else:
   tickets that went out to "done" (see `infra/README.md`, "Releasing a
   version"). `board.py` is the script both use to read and move the columns
   of the repository's GitHub Project
-- `ids.json` — only what is not in the C2PA manifest (test Ad-ID, SVTA2053 schemes)
+- `ids.json` — only what is not in the C2PA manifest (test Ad-ID, the programme's EIDR, SVTA2053 schemes)
 - `media_src/`, `out/` — local only, never committed
 
 ## Running the bridge
