@@ -29,6 +29,7 @@ import vast  # noqa: E402
 T01 = "10.23/AAAA-AAAA-AAAA-AAAA-0001"
 T02 = "10.23/AAAA-AAAA-AAAA-AAAA-0002"
 T04 = "10.23/AAAA-AAAA-AAAA-AAAA-0004"
+EIDR = "10.5240/AAAA-AAAA-AAAA-AAAA-AAAA-C"  # placeholder, not the programme's
 SCHEMES = {"ad_id": "urn:test:ad-id", "type01": "urn:test:type01", "type02": "urn:test:type02",
            "type04": "urn:test:type04"}
 MEDIA = {"mp4": "https://cdn.test/ad.mp4", "hls": "https://cdn.test/index.m3u8", "width": 1280, "height": 720}
@@ -90,6 +91,20 @@ class Vast(unittest.TestCase):
             {"scheme": "urn:test:type04", "value": T04},
         ]})
 
+    def test_creative_signaling_ends_with_the_programme_eidr(self):
+        schemes = {**SCHEMES, "eidr": "urn:test:eidr"}
+        root = ET.fromstring(vast.build(hand_ids(), MEDIA, schemes, EIDR))
+        b64 = root.findall("Ad/InLine/Extensions/Extension")[1].text
+        identifiers = json.loads(base64.b64decode(b64))["identifiers"]
+        self.assertEqual(identifiers[-1], {"scheme": "urn:test:eidr", "value": EIDR})
+        self.assertEqual(len(identifiers), 4)
+        # The EIDR is not a HAND ID: the hand-id extension doesn't carry it
+        self.assertNotIn(EIDR, [h.text for h in root.iter("HandId")])
+
+    def test_refuses_an_eidr_without_a_scheme(self):
+        with self.assertRaisesRegex(ValueError, "eidr"):
+            vast.build(hand_ids(), MEDIA, SCHEMES, EIDR)
+
     def test_refuses_a_hand_id_without_a_scheme(self):
         with self.assertRaises(ValueError):
             vast.build(hand_ids(), MEDIA, {"type01": "urn:test:type01", "type02": "urn:test:type02"})
@@ -114,6 +129,16 @@ class Vast(unittest.TestCase):
     def test_empty_has_no_ad(self):
         root = ET.fromstring(vast.empty())
         self.assertEqual((root.tag, root.get("version"), len(root)), ("VAST", "4.2", 0))
+
+
+class IdsJson(unittest.TestCase):
+    def test_the_programme_eidr_and_its_scheme(self):
+        self.assertEqual(server.content_eidr(), "10.5240/07B5-8372-C4A0-025B-BDE0-3")
+        self.assertEqual(server.schemes()["eidr"], "urn:eidr")
+
+    def test_no_content_means_no_eidr(self):
+        with mock.patch.object(server, "_ids", {"svta2053": {"schemes": SCHEMES}}):
+            self.assertIsNone(server.content_eidr())
 
 
 class Server(unittest.TestCase):
@@ -171,7 +196,10 @@ class Server(unittest.TestCase):
                              [f"https://doi.org/{v}" for v in (T01, T02, type04)], ad)
             signaling = next(e for e in root.iter("Extension") if e.get("type") == "creative_signaling")
             payload = json.loads(base64.b64decode(signaling.text))
-            self.assertEqual([i["value"] for i in payload["identifiers"]], [T01, T02, type04], ad)
+            # The HAND IDs, then the programme's EIDR from ids.json
+            self.assertEqual([i["value"] for i in payload["identifiers"]],
+                             [T01, T02, type04, server.content_eidr()], ad)
+            self.assertEqual(payload["identifiers"][-1]["scheme"], server.schemes()["eidr"])
 
     def test_no_bridge_output_means_no_ad(self):
         self.write(self.bridge / "legit", json.dumps(hand_ids()))

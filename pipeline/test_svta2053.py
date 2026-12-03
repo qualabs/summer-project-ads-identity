@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 IDS = json.loads((ROOT / "ids.json").read_text(encoding="utf-8"))
 SCHEMES = IDS["svta2053"]["schemes"]
 AD_ID = IDS["ad_id"]["id"]
+EIDR = IDS["content"]["eidr"]  # public, from the EIDR registry: not a HAND ID
 # Placeholders only: real HAND IDs come from the C2PA manifest, never from here
 HAND = {
     "type04": "10.23/AAAA-0000-0000-0000-0004",
@@ -45,9 +46,34 @@ class PayloadFor(unittest.TestCase):
         p = svta2053.payload_for(None, {"type02": HAND["type02"]}, SCHEMES)
         self.assertEqual(p["identifiers"], [{"scheme": SCHEMES["type02"], "value": HAND["type02"]}])
 
+    def test_the_programme_s_eidr_goes_last(self):
+        p = svta2053.payload_for(AD_ID, HAND, SCHEMES, EIDR)
+        self.assertEqual(p["identifiers"][-1], {"scheme": SCHEMES["eidr"], "value": EIDR})
+        self.assertEqual(len(p["identifiers"]), 5)
+
+    def test_no_eidr_leaves_it_out(self):
+        for eidr in (None, ""):
+            p = svta2053.payload_for(AD_ID, HAND, SCHEMES, eidr)
+            self.assertNotIn(SCHEMES["eidr"], [i["scheme"] for i in p["identifiers"]])
+
+    def test_an_eidr_with_no_scheme_in_ids_json_is_refused(self):
+        schemes = {k: v for k, v in SCHEMES.items() if k != "eidr"}
+        with self.assertRaisesRegex(ValueError, "eidr"):
+            svta2053.payload_for(AD_ID, HAND, schemes, EIDR)
+
     def test_a_type_with_no_scheme_in_ids_json_is_refused(self):
         with self.assertRaisesRegex(ValueError, "type03"):
             svta2053.payload_for(AD_ID, {"type03": "10.23/AAAA-0000-0000-0000-0003"}, SCHEMES)
+
+
+class ContentEidr(unittest.TestCase):
+    def test_from_ids_json(self):
+        self.assertEqual(svta2053.content_eidr(IDS), "10.5240/07B5-8372-C4A0-025B-BDE0-3")
+
+    def test_none_when_ids_json_has_none(self):
+        for ids in ({}, {"content": {}}, {"content": None}):
+            with self.subTest(ids=ids):
+                self.assertIsNone(svta2053.content_eidr(ids))
 
 
 class Decode(unittest.TestCase):

@@ -55,8 +55,9 @@ def duration(path):
         return None
 
 
-def run(video, ad_id, cfg):
-    """Returns (hand_ids, svta). Raises extract_hand.NotTrusted."""
+def run(video, ad_id, cfg, eidr=None):
+    """Returns (hand_ids, svta). Raises extract_hand.NotTrusted. eidr: the
+    programme's, for the payload (ids.json's content.eidr)."""
     c2pa = extract_hand.extract(video)
     video = Path(video)
     source = {
@@ -77,7 +78,7 @@ def run(video, ad_id, cfg):
         "resolver": "https://doi.org/",
         "source": source,
     }
-    p = svta2053.payload_for(ad_id, c2pa["hand"], cfg["schemes"])
+    p = svta2053.payload_for(ad_id, c2pa["hand"], cfg["schemes"], eidr)
     b64 = svta2053.encode_checked(p)
     svta = {
         "class": cfg["class"],
@@ -119,7 +120,7 @@ def main():
     out_dir = Path(args.out)
 
     try:
-        hand_ids, svta = run(args.video, args.ad_id, ids["svta2053"])
+        hand_ids, svta = run(args.video, args.ad_id, ids["svta2053"], svta2053.content_eidr(ids))
     except extract_hand.NotTrusted as e:
         clear(out_dir)
         print(f"⛔ {e}. Nothing is written.")

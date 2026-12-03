@@ -13,7 +13,8 @@ through, SSAI (MediaTailor stitches it) or SGAI (an HLS Interstitial)?
 | SSAI | The playlist it loads: the ad is stitched into it | `LEVEL_LOADED` of the main player |
 | SGAI | The ad's own playlist, inside an interstitial | hls.js plays each interstitial asset in a separate player; we hook it (`INTERSTITIAL_ASSET_PLAYER_CREATED`, then that player's `LEVEL_LOADED`) |
 
-For each ad it shows the Ad-ID and the HAND IDs in a panel, matched by
+For each ad it shows the Ad-ID, the HAND IDs and, when the payload has it,
+the EIDR of the programme (a "Content EIDR" row) in a panel, matched by
 `scheme` (from `ids.json`, not hardcoded). It accepts both `CLASS` values
 (`ad-creative-signaling`, `ad-id-signaling`, and MediaTailor's
 `urn:sva:…:ad-id-signaling`) and only version 1 payloads

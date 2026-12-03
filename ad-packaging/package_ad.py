@@ -160,7 +160,7 @@ def package(args, ids, out, hand_ids, attrs):
     original = hand[args.tamper]
     hand[args.tamper] = tampered_id(original)
     bad_b64 = svta2053.encode_checked(
-        svta2053.payload_for(args.ad_id, hand, ids["svta2053"]["schemes"]))
+        svta2053.payload_for(args.ad_id, hand, ids["svta2053"]["schemes"], svta2053.content_eidr(ids)))
     bad_line = svta2053.daterange_line(EVENT_ID, PDT, attrs["DURATION"], bad_b64, attrs["CLASS"])
     tampered = out / "tampered"
     tampered.mkdir()
