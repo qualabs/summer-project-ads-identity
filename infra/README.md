@@ -103,9 +103,10 @@ way the push of the tag starts the deploy; creating the tag only on a machine
 does not.
 
 With Claude Code, `/release` does all of it the same way every time: checks
-main is green, lists the pull requests and Asana tickets that go out, proposes
-the number, pushes the tag after an OK, waits for the deploy and moves the
-tickets to "done" (`.claude/skills/release/SKILL.md`). For a tag pushed by
+main is green, lists the pull requests and the tickets (GitHub issues) that go
+out, proposes the number, pushes the tag after an OK, waits for the deploy,
+closes the tickets and moves them to "Done"
+(`.claude/skills/release/SKILL.md`). For a tag pushed by
 hand, `/release vX.Y.Z` moves its tickets afterwards.
 
 Who may create or delete tags `v*` is a tag ruleset's call (Settings → Rules

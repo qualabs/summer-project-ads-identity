@@ -42,8 +42,15 @@ Each proof of concept lives in its own folder with a README that explains:
 
 Follow the setup steps in the README of the folder you're working on.
 
+The tickets are the issues of this repository, and the board is its GitHub
+Project (Backlog, In progress, In review, Ready to deploy, Done, Blocked).
+Issues are public: what the rules above keep out of a commit stays out of an
+issue too. A pull request names its ticket with a line `Ticket: #N`, not
+`Closes #N`: the ticket is closed when a version with it is deployed
+(`/release`), not on the merge.
+
 If you work with Claude Code, `/start-ticket` does steps 3 and 4 for a ticket
-of the team's board: it reads the contracts and the README of the piece,
+of the board: it reads the contracts and the README of the piece,
 proposes a plan and, once you approve it, creates a worktree on a new branch
 cut from `main` (`.claude/skills/start-ticket/`).
 

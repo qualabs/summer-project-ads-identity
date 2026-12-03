@@ -40,8 +40,8 @@ parallel and share everything else:
   version"). The media is never uploaded from there (see `infra/README.md`).
   `tests.yml` runs every piece's unit tests on each pull request and on pushes
   to main. Pull requests go to main; there is no dev branch
-- `.claude/skills/` — the skills shared by the team: `start-ticket` takes an
-  Asana ticket to an approved plan, a worktree and a pull request;
+- `.claude/skills/` — the skills shared by the team: `start-ticket` takes a
+  ticket (a GitHub issue) to an approved plan, a worktree and a pull request;
   `project-review` checks a diff or a pull request against the rules of this
   repository; `ub-mode` is Uncle Bob's ub-mode (`/ub-mode`), with its push
   rule changed to this repo's flow. Its quality tools (crapper, dryer,
@@ -49,7 +49,8 @@ parallel and share everything else:
   to `.metrics/`, never committed;
   `release` tags a version on main, waits for its deploy and moves the
   tickets that went out to "done" (see `infra/README.md`, "Releasing a
-  version")
+  version"). `board.py` is the script both use to read and move the columns
+  of the repository's GitHub Project
 - `ids.json` — only what is not in the C2PA manifest (test Ad-ID, SVTA2053 schemes)
 - `media_src/`, `out/` — local only, never committed
 

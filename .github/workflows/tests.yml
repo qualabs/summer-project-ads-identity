@@ -47,6 +47,11 @@ jobs:
       - name: Bridge
         run: python -m unittest discover pipeline
 
+      # The script the skills move tickets with. Only its pure parts: the
+      # rest talks to GitHub.
+      - name: Board script
+        run: python -m unittest discover .claude/skills
+
       - name: Ad server
         run: python -m unittest discover adserver
 
