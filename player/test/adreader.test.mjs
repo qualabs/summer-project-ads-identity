@@ -70,6 +70,7 @@ test("the ad given to the page has the IDs sorted by scheme", () => {
       start: AT(8), duration: 12, adId: "TEST0000000H",
       hand: { type01: "10.23/AAAA-AAAA-AAAA-AAAA-0001", type02: "10.23/AAAA-AAAA-AAAA-AAAA-0002" } });
   assert.equal(ad.payload.identifiers.length, 3);
+  assert.equal(ad.eidr, null);  // this payload has no EIDR
   assert.equal(ad.error, undefined);
 });
 

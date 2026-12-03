@@ -97,6 +97,7 @@ function onAd(ad) {
       ["Read from", ad.path],
       ["Ad-ID", ad.adId ?? "—"],
       ...Object.entries(ad.hand).sort().map(([k, v]) => [LABEL[k] ?? k, v]),
+      ...(ad.eidr ? [["Content EIDR", ad.eidr]] : []),
     ];
     div.className = "ad";
     div.innerHTML = `<b>Ad</b> · ${ad.duration ?? "?"} s

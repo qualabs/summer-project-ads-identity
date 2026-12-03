@@ -52,17 +52,19 @@ function parse(b64) {
 }
 
 // schemes: ids.json's svta2053.schemes, e.g. {ad_id: "urn:smpte:…", type01: "urn:hand-id:type01"}
-// Returns {adId, hand: {type01, type02, type04}}. Throws on a repeated scheme:
+// Returns {adId, hand: {type01, type02, type04}, eidr}: eidr is the EIDR of
+// the programme the ad plays in, not an ID of the ad. Throws on a repeated scheme:
 // the permission check must not run on an ID chosen arbitrarily.
 export function byScheme(identifiers, schemes) {
   const kindOf = Object.fromEntries(Object.entries(schemes).map(([k, v]) => [v, k]));
-  const out = { adId: null, hand: {} };
+  const out = { adId: null, hand: {}, eidr: null };
   const seen = new Set();
   for (const { scheme, value } of identifiers) {
     if (seen.has(scheme)) throw new Error(`scheme ${scheme} appears more than once`);
     seen.add(scheme);
     const kind = kindOf[scheme];
     if (kind === "ad_id") out.adId = value;
+    else if (kind === "eidr") out.eidr = value;
     else if (kind?.startsWith("type")) out.hand[kind] = value;
   }
   return out;

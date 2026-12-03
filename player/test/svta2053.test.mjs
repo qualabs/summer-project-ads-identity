@@ -98,19 +98,20 @@ test("a custom_vast_data that is not our payload is another ad server's data, an
 });
 
 test("identifiers are sorted by scheme, whatever their order", () => {
-  const sorted = { adId: adId.value, hand: { type01: hand[0].value, type02: hand[1].value, type04: hand[2].value } };
+  const sorted = { adId: adId.value, hand: { type01: hand[0].value, type02: hand[1].value, type04: hand[2].value },
+                   eidr: null };
   assert.deepEqual(byScheme([adId, ...hand], schemes), sorted);
   assert.deepEqual(byScheme([hand[2], hand[0], adId, hand[1]], schemes), sorted);
 });
 
 test("a payload without some identifiers leaves them empty", () => {
-  assert.deepEqual(byScheme([], schemes), { adId: null, hand: {} });
-  assert.deepEqual(byScheme([hand[1]], schemes), { adId: null, hand: { type02: hand[1].value } });
+  assert.deepEqual(byScheme([], schemes), { adId: null, hand: {}, eidr: null });
+  assert.deepEqual(byScheme([hand[1]], schemes), { adId: null, hand: { type02: hand[1].value }, eidr: null });
 });
 
 test("unknown schemes are ignored", () => {
   const unknown = { scheme: "urn:example:other", value: "x" };
-  assert.deepEqual(byScheme([unknown, adId], schemes), { adId: adId.value, hand: {} });
+  assert.deepEqual(byScheme([unknown, adId], schemes), { adId: adId.value, hand: {}, eidr: null });
 });
 
 test("a scheme that appears twice makes the payload unreadable, rather than picking one value", () => {
@@ -122,5 +123,14 @@ test("a scheme that appears twice makes the payload unreadable, rather than pick
 test("a known scheme of a kind that is not a HAND type is not taken for a HAND ID", () => {
   const withIsci = { ...schemes, isci: "urn:example:isci" };
   const isci = { scheme: withIsci.isci, value: "x" };
-  assert.deepEqual(byScheme([isci, hand[0]], withIsci), { adId: null, hand: { type01: hand[0].value } });
+  assert.deepEqual(byScheme([isci, hand[0]], withIsci), { adId: null, hand: { type01: hand[0].value }, eidr: null });
+});
+
+test("the programme's EIDR is read by its scheme, apart from the HAND IDs", () => {
+  const eidr = { scheme: schemes.eidr, value: ids.content.eidr };
+  assert.deepEqual(byScheme([adId, hand[0], eidr], schemes),
+                   { adId: adId.value, hand: { type01: hand[0].value }, eidr: ids.content.eidr });
+  // A player whose ids.json has no EIDR scheme ignores it, like any unknown scheme
+  const { eidr: _, ...without } = schemes;
+  assert.deepEqual(byScheme([adId, eidr], without), { adId: adId.value, hand: {}, eidr: null });
 });
