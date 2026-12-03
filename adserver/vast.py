@@ -48,17 +48,21 @@ def _serialize(root):
     return XML_DECLARATION + ET.tostring(root, encoding="unicode") + "\n"
 
 
-def signaling(hand, schemes):
-    """The HAND IDs as an SVTA2053 payload, base64: the same shape as contract
-    3's X-AD-CREATIVE-SIGNALING, without the Ad-ID (MediaTailor writes that
-    identifier itself, from the Creative's id). schemes is ids.json's
-    svta2053.schemes."""
+def signaling(hand, schemes, eidr=None):
+    """The HAND IDs, and the programme's EIDR when there is one, as an SVTA2053
+    payload, base64: the same shape as contract 3's X-AD-CREATIVE-SIGNALING,
+    without the Ad-ID (MediaTailor writes that identifier itself, from the
+    Creative's id). schemes is ids.json's svta2053.schemes."""
     identifiers = []
     for key in sorted(hand):
         hand_type(key)
         if not schemes.get(key):
             raise ValueError(f"no SVTA2053 scheme for {key} in ids.json")
         identifiers.append({"scheme": schemes[key], "value": hand[key]})
+    if eidr:
+        if not schemes.get("eidr"):
+            raise ValueError("no SVTA2053 scheme for eidr in ids.json")
+        identifiers.append({"scheme": schemes["eidr"], "value": eidr})
     payload = {"version": 1, "identifiers": identifiers}
     return base64.b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode()
 
@@ -67,11 +71,12 @@ def empty():
     return _serialize(ET.Element("VAST", version=VERSION))
 
 
-def build(hand_ids, media, schemes):
+def build(hand_ids, media, schemes, eidr=None):
     """
     hand_ids  the parsed hand_ids.json
     media     {"mp4": url, "hls": url, "width": int, "height": int}
     schemes   ids.json's svta2053.schemes
+    eidr      the programme's EIDR (ids.json's content.eidr), or None
     """
     ad_id = hand_ids["ad_id"]
     hand = hand_ids["hand"]
@@ -108,6 +113,6 @@ def build(hand_ids, media, schemes):
 
     # In a CDATA node, as MediaTailor's documentation shows it. ElementTree
     # writes none, so it is put in after serializing; base64 needs no escaping.
-    b64 = signaling(hand, schemes)
+    b64 = signaling(hand, schemes, eidr)
     ET.SubElement(extensions, "Extension", type=SIGNALING_TYPE).text = b64
     return _serialize(root).replace(f">{b64}</Extension>", f"><![CDATA[{b64}]]></Extension>")

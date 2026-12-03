@@ -48,20 +48,30 @@ TEXT = "text/plain; charset=utf-8"
 XML = "application/xml; charset=utf-8"
 HEADERS = {"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"}  # on every answer
 
-# ids.json has the SVTA2053 schemes of the HAND IDs. It is at the repo root;
-# the Lambda zip carries a copy next to this file (infra/adserver.tf).
+# ids.json has the SVTA2053 schemes of the HAND IDs and the programme's EIDR.
+# It is at the repo root; the Lambda zip carries a copy next to this file
+# (infra/adserver.tf).
 IDS_JSON = [Path(__file__).resolve().parent / "ids.json", ROOT / "ids.json"]
-_schemes = None
+_ids = None
 
 
-def schemes():
-    global _schemes
-    if _schemes is None:
+def ids():
+    global _ids
+    if _ids is None:
         path = next((p for p in IDS_JSON if p.is_file()), None)
         if path is None:
             raise FileNotFoundError("ids.json")
-        _schemes = json.loads(path.read_text())["svta2053"]["schemes"]
-    return _schemes
+        _ids = json.loads(path.read_text(encoding="utf-8"))
+    return _ids
+
+
+def schemes():
+    return ids()["svta2053"]["schemes"]
+
+
+def content_eidr():
+    """The EIDR of the programme the ads play in; None when ids.json has none."""
+    return (ids().get("content") or {}).get("eidr")
 
 
 def vast_for(read_hand_ids, media_base, ad):
@@ -71,7 +81,7 @@ def vast_for(read_hand_ids, media_base, ad):
         return vast.empty(), False
     base = f"{media_base.rstrip('/')}/{ad or DEFAULT_AD}"
     media = {"mp4": f"{base}/ad.mp4", "hls": f"{base}/index.m3u8", "width": WIDTH, "height": HEIGHT}
-    return vast.build(hand_ids, media, schemes()), True
+    return vast.build(hand_ids, media, schemes(), content_eidr()), True
 
 
 def answer(read_hand_ids, media_base, path, query, log=print):
