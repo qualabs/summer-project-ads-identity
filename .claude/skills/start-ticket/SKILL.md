@@ -1,38 +1,70 @@
 ---
 name: start-ticket
-description: Start work on a ticket of the Ads-Identity Asana project. Reads the ticket, drafts its description or splits it into child tickets when it is too thin or too big to start, reads the contracts and the README of the piece, proposes a plan and, once it is approved, creates a git worktree on a new branch cut from main and carries the ticket to a pull request. Use when the user runs /start-ticket, or says they are picking up, starting or taking a ticket ("arranco con el ticket X", "agarro el ticket de…", "start the ticket about…").
-argument-hint: "[Asana task link | words from the ticket name]"
+description: Start work on a ticket (a GitHub issue of this repository). Reads the issue, drafts its description or splits it into child tickets when it is too thin or too big to start, reads the contracts and the README of the piece, proposes a plan and, once it is approved, creates a git worktree on a new branch cut from main and carries the ticket to a pull request. Use when the user runs /start-ticket, or says they are picking up, starting or taking a ticket ("arranco con el ticket X", "agarro el ticket de…", "start the ticket about…").
+argument-hint: "[issue number or link | words from the ticket title]"
 ---
 
 # Start a ticket
 
-Takes one ticket from the **Ads-Identity** Asana project from "backlog" to a
-plan the user has approved. Then, in its own worktree, carries it to a pull
-request against `main`. A ticket that is not ready to start is first written
-up or split in Asana, with the user's OK.
+Takes one ticket from "Backlog" to a plan the user has approved. Then, in its
+own worktree, carries it to a pull request against `main`. A ticket that is not
+ready to start is first written up or split, with the user's OK.
 
 The ticket to start: `$ARGUMENTS`
 
+## The tickets and the board
+
+A ticket is a **GitHub issue** of this repository. An epic is an issue with
+sub-issues (label `epic`). The board is the repository's **GitHub Project**:
+its Status field has the columns "Backlog", "In progress", "In review",
+"Ready to deploy", "Done" and "Blocked".
+
+Issues are read and written with `gh`. The columns are read and moved with
+`.claude/skills/board.py`, which finds the Project by itself, so no ID of it is
+written anywhere:
+
+```bash
+python .claude/skills/board.py list "Backlog"          # the issues of a column
+python .claude/skills/board.py status <n>              # the column of an issue
+python .claude/skills/board.py move <n> "In progress"  # move it (adds it to the board if needed)
+python .claude/skills/board.py sub <epic> <n>          # make <n> a sub-issue of <epic>
+```
+
+The board needs `gh` logged in with the `project` scope. If `board.py` says it
+has no access, ask the user to run `gh auth refresh -s project`. If `gh` is not
+there at all, say so and ask the user to paste the ticket; skip the updates
+below and tell them which ones to make by hand.
+
+**The repository is public, and so are its issues.** What goes in an issue or
+a comment follows the rules of the code: no real HAND IDs (placeholders,
+`10.23/AAAA-…`), no people's names or data from the client's side (write "the
+client", "the talent"), no credentials.
+
 ## 1. Find the ticket
 
-Asana tickets in this project have no short number, so the argument is one of:
+The argument is one of:
 
-- **A task link** (`https://app.asana.com/…/task/<gid>`): read that task.
-- **Words from its name** (`tampered option`): search the tasks of the
-  Ads-Identity project. One match: use it. Several: list them and ask which.
-- **Nothing**: list the incomplete tasks of the "backlog" section, the user's
-  own first, and ask which one.
+- **A number or a link** (`57`, `#57`, `https://github.com/…/issues/57`): read
+  that issue.
+- **Words from its title** (`tampered option`): search the open issues
+  (`gh issue list --search "<words> in:title"`). One match: use it. Several:
+  list them and ask which.
+- **Nothing**: list the "Backlog" column, the user's own issues first, without
+  the epics, and ask which one.
 
-Find the project and its sections by name ("Ads-Identity", "backlog",
-"in progress", "in review"). Don't write their IDs in the repository.
+Read the whole ticket:
 
-Read the whole ticket: description, subtasks, comments, and the parent epic if
-it has one. If the Asana connector is not available, say so and ask the user to
-paste the ticket; skip the Asana updates below and tell them which ones to make
-by hand.
+```bash
+gh issue view <n> --json number,title,body,labels,assignees,state,comments
+gh api repos/{owner}/{repo}/issues/<n>/sub_issues --jq '.[] | "#\(.number) \(.state) \(.title)"'
+gh api repos/{owner}/{repo}/issues/<n>/parent --jq '"#\(.number) \(.title)"'   # 404: it has no epic
+```
 
-Stop and ask before going on if the ticket is already "in progress" or assigned
-to someone else.
+and the epic's own description if it has one. An issue a ticket says it
+depends on or is blocked by: read it too, and say so if it is still open.
+
+Stop and ask before going on if the ticket is already "In progress", is
+"Blocked", is closed, or is assigned to someone else.
 
 ## 2. Check the ticket is ready to start
 
@@ -58,26 +90,29 @@ It has only a title, or no "done when".
    those belong to the plan of step 4.
 3. Put what you cannot know as questions to the user. Never fill a gap with an
    invented requirement.
-4. Show the draft and wait for the user's OK. Then write it to the ticket in
-   Asana. Keep what the ticket already said: add to its description, don't
-   replace it.
+4. Show the draft and wait for the user's OK. Then write it to the issue
+   (`gh issue edit <n> --body-file <file>`). Keep what the ticket already
+   said: add to its description, don't replace it.
 
 ### The ticket is too big
 
 It is an epic, or it holds several changes that could each be merged alone.
 
-1. Read the epic, the subtasks it already has, and the code, so the split
+1. Read the epic, the sub-issues it already has, and the code, so the split
    leaves out what is done.
 2. Propose the child tickets: each one a change that fits one pull request,
    with its own goal and "done when", in the order they should be done, and
    which ones depend on another.
-3. Show the list and wait for the user's OK. Then create them in Asana as
-   subtasks of the epic, also in the "backlog" section of the project, with
-   no assignee. Leave the epic itself where it is.
+3. Show the list and wait for the user's OK. Then create each one
+   (`gh issue create`, with the label of the piece it touches and no
+   assignee), make it a sub-issue of the epic (`board.py sub <epic> <n>`) and
+   put it in "Backlog" (`board.py move <n> "Backlog"`). An issue that was not
+   an epic becomes one: add the label `epic`. Leave the epic itself where it
+   is.
 4. Ask which child to start, and go on with that one from step 3.
 
-In both cases the ticket in Asana is the record: what the user explains in the
-conversation goes into the ticket, so the next person finds it there.
+In both cases the issue is the record: what the user explains in the
+conversation goes into the issue, so the next person finds it there.
 
 ## 3. Read before planning
 
@@ -112,8 +147,9 @@ so there is nothing to clean up.
 
 ## 5. Create the worktree
 
-Only once the user approved the plan. First move the ticket to "in progress"
-and assign it to the user if it has no assignee.
+Only once the user approved the plan. First move the ticket to "In progress"
+(`board.py move <n> "In progress"`) and assign it to the user if it has no
+assignee (`gh issue edit <n> --add-assignee @me`).
 
 Each ticket gets its own folder and branch, so two tickets can be in progress
 without touching each other.
@@ -182,14 +218,19 @@ ticket's own, so a commit there needs no question. Nothing is pushed yet.
    and opening the pull request are what leave this machine: never without
    the user's OK.
 3. Open the pull request against `main`, with what `CONTRIBUTING.md` asks for
-   (what, why, how to test, standards references, limitations) and the link to
-   the Asana ticket. If `ub-mode` was followed, put the summary of its log
+   (what, why, how to test, standards references, limitations) and a line
+   `Ticket: #<n>`. Not `Closes #<n>`: a merge must not close the ticket,
+   because it is done only when a version with it is deployed, and `/release`
+   closes it then. If `ub-mode` was followed, put the summary of its log
    there, and name the quality tools it asks for (`crapper`, `dryer`,
    `mutator`) that are not installed: those parts were not done, don't count
    them as passed.
-4. Move the ticket to "in review" and add the pull request link as a comment.
+4. Move the ticket to "In review" (`board.py move <n> "In review"`). The
+   `Ticket: #<n>` line already links the pull request from the issue.
 
-A merge to `main` is the user's decision, never part of this skill.
+A merge to `main` is the user's decision, never part of this skill. After it
+the ticket stays "In review", or is moved by hand to "Ready to deploy", until
+`/release` closes it and moves it to "Done".
 
 ## When the ticket is done
 
