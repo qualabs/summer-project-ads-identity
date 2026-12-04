@@ -31,15 +31,17 @@ const playlist = (...ranges) => ({
 
 function reader() {
   const ads = [];
+  const read = [];
   const events = [];
   const mainAds = [];
   const r = createAdReader({
     schemes: SCHEMES,
+    onRead: (ad) => read.push(ad),
     onAd: (ad) => ads.push(ad),
     onEvent: (text, kind) => events.push([text, kind]),
     onMainAd: (range) => mainAds.push(range.id),
   });
-  return { r, ads, events, mainAds };
+  return { r, ads, read, events, mainAds };
 }
 
 test("an ad of the main playlist is held until playback reaches its START-DATE", () => {
@@ -151,7 +153,36 @@ test("an asset already playing when its playlist arrives is shown at once", () =
   r.assetStarted("asset|break-1|a");
   r.read(playlist(dateRange()), "interstitial asset (SGAI)", "asset|break-1|a");
   assert.equal(ads.length, 1);
-  assert.deepEqual(events, [["Ad playing: HAND IDs from interstitial asset (SGAI)", "ad"]]);
+  assert.deepEqual(events, [
+    ["SVTA2053 read from interstitial asset (SGAI): the ad is already playing", undefined],
+    ["Ad playing: HAND IDs from interstitial asset (SGAI)", "ad"],
+  ]);
+});
+
+test("onRead gets the ad as soon as it is read, and onAd the same object when it starts", () => {
+  const { r, ads, read } = reader();
+  r.read(playlist(dateRange()), "interstitial asset (SGAI)", "asset|break-1|a");
+  assert.equal(read.length, 1);
+  assert.equal(read[0].hand.type02, "10.23/AAAA-AAAA-AAAA-AAAA-0002");
+  assert.deepEqual(ads, []);
+  r.assetStarted("asset|break-1|a");
+  assert.equal(ads[0], read[0]);
+});
+
+test("onRead is called once per ad, unreadable ones included", () => {
+  const { r, read } = reader();
+  const bad = dateRange({ id: "ad-2", attr: { [ATTRIBUTE]: "not base64 json" } });
+  r.read(playlist(dateRange(), bad), "main playlist", MAIN);
+  r.read(playlist(dateRange(), bad), "main playlist", MAIN);  // another rendition
+  assert.deepEqual(read.map((ad) => [ad.id, Boolean(ad.error)]), [["ad-1", false], ["ad-2", true]]);
+});
+
+test("onRead is optional", () => {
+  const ads = [];
+  const r = createAdReader({ schemes: SCHEMES, onAd: (ad) => ads.push(ad) });
+  r.read(playlist(dateRange()), "main playlist", MAIN);
+  r.playbackAt(AT(8));
+  assert.equal(ads.length, 1);
 });
 
 test("two breaks with the same ad are two ads; the same break again is not", () => {
