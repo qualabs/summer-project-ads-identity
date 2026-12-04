@@ -60,6 +60,11 @@ and passes the ad only if:
 - its `licensedHuman` is the Type 01 that came with the ad (when one did)
 - its `consent.consentStatus` is `consented`
 
+When the Type 04 doesn't match, the player looks it up too, so the panel says
+which it is: "the Type 04 is not in HAND" (an ID HAND doesn't have, like the
+tampered ad's) or "the Type 04 is in HAND, but it is not the Type 02's
+productionEntity" (a real ID that belongs to something else).
+
 The check starts when the IDs are read (`onRead`), not when the ad starts
 (`onAd`), so in SGAI it has as long as hls.js buffers ahead (about 30 s on the
 deployed stream) and in SSAI the whole programme before the break. The Events
