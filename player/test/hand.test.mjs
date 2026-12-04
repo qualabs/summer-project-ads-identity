@@ -35,6 +35,20 @@ const fakeFetch = (status, body) => {
   return f;
 };
 
+// A registry that answers per ID: answers[id] is [status, body]; any other ID
+// is unknown (401).
+const registry = (answers) => {
+  const calls = [];
+  const f = async (url) => {
+    const id = decodeURIComponent(new URL(url).searchParams.get("targetId"));
+    calls.push(id);
+    const [status, body] = answers[id] ?? [401, { message: "Unauthenticated" }];
+    return { status, ok: status >= 200 && status < 300, json: async () => body };
+  };
+  f.calls = calls;
+  return f;
+};
+
 test("retrieve asks the registry for the ID with a DOIP Retrieve", async () => {
   const f = fakeFetch(200, record());
   await retrieve(T02, f);
@@ -98,6 +112,36 @@ test("checkPermission: not in HAND", async () => {
   const r = await checkPermission(HAND, fakeFetch(401, { message: "Unauthenticated" }));
   assert.equal(r.ok, false);
   assert.match(r.problems.join(), /not in HAND/);
+});
+
+test("checkPermission: matching Type 04, only the Type 02 is looked up", async () => {
+  const f = registry({ [T02]: [200, record()] });
+  assert.equal((await checkPermission(HAND, f)).ok, true);
+  assert.deepEqual(f.calls, [T02]);
+});
+
+test("checkPermission: a Type 04 HAND doesn't have (the tampered ad) says so", async () => {
+  const altered = "10.23/AAAA-0000-0000-0000-0000";
+  const f = registry({ [T02]: [200, record()] });
+  const r = await checkPermission({ ...HAND, type04: altered }, f);
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.problems, ["the Type 04 is not in HAND"]);
+  assert.deepEqual(f.calls, [T02, altered]);
+});
+
+test("checkPermission: a real Type 04 that isn't the Type 02's says so", async () => {
+  const other = "10.23/AAAA-0000-0000-0000-0044";
+  const f = registry({ [T02]: [200, record()], [other]: [200, { id: other, type: "ProductionEntity" }] });
+  const r = await checkPermission({ ...HAND, type04: other }, f);
+  assert.deepEqual(r.problems, ["the Type 04 is in HAND, but it is not the Type 02's productionEntity"]);
+});
+
+test("checkPermission: if the Type 04 lookup fails, the mismatch is still a failure", async () => {
+  const other = "10.23/AAAA-0000-0000-0000-0044";
+  const f = registry({ [T02]: [200, record()], [other]: [500, {}] });
+  const r = await checkPermission({ ...HAND, type04: other }, f);
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.problems, ["the Type 04 is not the Type 02's productionEntity in HAND"]);
 });
 
 test("checkPermission: no Type 02 in the stream, the registry isn't asked", async () => {

@@ -7,6 +7,8 @@
 //   - its productionEntity is the Type 04 that came with the ad
 //   - its licensedHuman is the Type 01 that came with the ad (if one did)
 //   - its consentStatus is "consented"
+// When the Type 04 doesn't match, the player looks it up too, to say which it
+// is: an ID HAND doesn't have, or a real one that isn't this Type 02's.
 // The registry is public: a Retrieve needs no credentials, and CORS allows
 // any origin. An ID the registry doesn't know comes back as 401
 // Unauthenticated, not 404.
@@ -39,15 +41,24 @@ export function readType02(record) {
   };
 }
 
+// Why the ad's Type 04 isn't the Type 02's productionEntity. type04Record is
+// the Type 04's own lookup: null if HAND doesn't have it, undefined if it
+// wasn't looked up (or the lookup failed).
+function type04Problem(type04Record) {
+  if (type04Record === null) return "the Type 04 is not in HAND";
+  if (type04Record) return "the Type 04 is in HAND, but it is not the Type 02's productionEntity";
+  return "the Type 04 is not the Type 02's productionEntity in HAND";
+}
+
 // hand: the IDs the stream carried ({type01, type02, type04}).
 // Returns {ok, problems: [..], registry: readType02(record) | null}.
-export function compare(hand, record) {
+export function compare(hand, record, type04Record) {
   if (!record) return { ok: false, problems: ["the Type 02 is not in HAND"], registry: null };
   const r = readType02(record);
   const problems = [];
   if (r.type !== TYPE02) problems.push(`HAND has the ID as ${r.type ?? "?"}, not as a Type 02`);
   if (!hand.type04) problems.push("the ad carries no Type 04");
-  else if (r.type04 !== hand.type04) problems.push("the Type 04 is not the Type 02's productionEntity in HAND");
+  else if (r.type04 !== hand.type04) problems.push(type04Problem(type04Record));
   if (hand.type01 && r.type01 !== hand.type01) problems.push("the Type 01 is not the Type 02's licensedHuman in HAND");
   if (r.consentStatus !== CONSENTED) problems.push(`consent is ${r.consentStatus ?? "missing"}, not ${CONSENTED}`);
   return { ok: problems.length === 0, problems, registry: r };
@@ -57,9 +68,23 @@ export function compare(hand, record) {
 // back as {ok: null, error}.
 export async function checkPermission(hand, fetchImpl = fetch) {
   if (!hand?.type02) return { ok: false, problems: ["the ad carries no Type 02"], registry: null };
+  let record;
   try {
-    return compare(hand, await retrieve(hand.type02, fetchImpl));
+    record = await retrieve(hand.type02, fetchImpl);
   } catch (e) {
     return { ok: null, error: e.message, problems: [], registry: null };
+  }
+  return compare(hand, record, await lookUpType04(hand, record, fetchImpl));
+}
+
+// The ad's Type 04, looked up only when it isn't the Type 02's
+// productionEntity. If the registry fails here, the mismatch is still
+// reported, just without saying whether HAND has the Type 04.
+async function lookUpType04(hand, record, fetchImpl) {
+  if (!record || !hand.type04 || readType02(record).type04 === hand.type04) return undefined;
+  try {
+    return await retrieve(hand.type04, fetchImpl);
+  } catch {
+    return undefined;
   }
 }
