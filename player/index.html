@@ -50,6 +50,7 @@ import { adEnded, adStarted, checkFinished, mockCheck, next, START } from "./pag
 import { checkPermission } from "./hand.js";
 import { createPlayer } from "./player.js";
 import { pickScenario, scenarioSources, selectors } from "./scenarios.js";
+import { checkSignature } from "./signature.js";
 
 // What the pipeline wrote is in out/ when the repo is served locally, and at
 // the root once infra/upload.sh published it (the bucket has no out/ level).
@@ -126,10 +127,20 @@ function check(ad) {
   setTimeout(() => dispatch(checkFinished(ad, mockCheck(ad, scenario.ad))), MOCK_CHECK_MS);
 }
 
-// The permission check (hand.js) starts when the ad is read, before it plays,
-// and its result is kept on the ad (ad.permission). With ?debug=1 it is a
-// line of the events. It does not feed the page state yet: the verdict is
-// still the mock above.
+// The signature check of one ad (signature.js), as a line of the events:
+// each step ✓, ✗ with its reasons, or why it couldn't be checked.
+function signatureSummary(r) {
+  if (r.ok === null) return `couldn't check: ${r.error}`;
+  const step = (s, name) => s.ok === null ? `${name} not compared`
+    : s.ok ? `${name} ✓` : `${name} ✗ (${s.problems.join("; ")})`;
+  return `${step(r.signature, "signature")}, ${step(r.match, "IDs vs signed manifest")}`;
+}
+
+// The checks start when the ad is read, before it plays: the permission check
+// (hand.js) and the signature check (signature.js). Their results are kept on
+// the ad (ad.permission, ad.signature), and with ?debug=1 each is a line of
+// the events. They do not feed the page state yet: the verdict is still the
+// mock above.
 const permission = new WeakMap(); // ad -> Promise of the result
 function onRead(ad) {
   if (ad.error) return;
@@ -138,6 +149,11 @@ function onRead(ad) {
   check.then((r) => {
     ad.permission = r;
     onEvent(`Permission check (HAND registry): ${summary(r)}`, r.ok === null ? undefined : r.ok ? "ad" : "bad");
+  });
+  checkSignature(ad, { base: OUT }).then((r) => {
+    ad.signature = r;
+    // "couldn't check" (ok null) is not a failure: plain style, not red
+    onEvent(`Signature check: ${signatureSummary(r)}`, r.ok === null ? undefined : r.ok ? "ad" : "bad");
   });
 }
 const summary = (r) => r.ok === null ? `couldn't check (${r.error})`
@@ -151,7 +167,7 @@ const summary = (r) => r.ok === null ? `couldn't check (${r.error})`
 window.__ads = [];
 function onAd(ad) {
   window.__ads.push(ad);
-  // Usually started already, when the ad was read
+  // The checks usually started already, when the ad was read
   if (!ad.error && !permission.has(ad)) onRead(ad);
   dispatch(adStarted(ad));
   if (!ad.error) check(ad);
