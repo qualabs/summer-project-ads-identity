@@ -41,7 +41,10 @@ system), one part at a time. What it has today:
   demo scenarios (see "The three scenarios").
 - **Player**: the video at full width, with the page's own controls over its
   bottom edge: play or pause, the clock, the seek bar and the duration (see
-  "The controls").
+  "The controls"). Its height is limited to what is left of the window
+  under the header (never over 640 px, never under 280 px), so the whole
+  player shows without scrolling; in a short window the picture has dark
+  bars at its sides.
 
 Each option of a selector is a link (`?path=sgai&scenario=swapped`): picking
 one reloads the page on that scenario, so the stream starts again. With no
@@ -697,6 +700,13 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   with the milestones stacked; nothing overflows. **Not seen in the
   browser:** the other two scenarios in this section (the unit tests have
   them), SSAI and the real streams.
+- The player's height follows the window, tried in the browser: 526 px in
+  a 1440 × 780 window and 296 px in a 1000 × 550 one, both with the controls
+  inside the window; still 640 px in a 1440 × 1000 one, and 16:9 at 375 px.
+  In the 550 px window the Content Credentials panel is 160 px high, so it
+  scrolls. The header's height is a number in the rule (230 px, its height
+  on one line): where the selectors wrap, the player ends a little below
+  the window.
 - The page's own controls, tried in the browser at 800 px and at 375 px
   (nothing overflows, the button and the bar are 44 px high). On
   `test/ssai.m3u8` the programme's bar is 0:16 long (the video is 28 s), with

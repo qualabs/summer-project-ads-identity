@@ -128,7 +128,10 @@ h1 em { font-style: italic; font-weight: 600; color: var(--teal-600); }
 .screen {
   position: relative;
   aspect-ratio: 16 / 9;
-  max-height: 640px;
+  /* The whole player fits in the window under the header (230 px on one
+     line, plus a margin below), down to a height that still holds the panel */
+  max-height: min(640px, max(280px, calc(100vh - 254px)));
+  max-height: min(640px, max(280px, calc(100dvh - 254px)));
   background: var(--screen);
   border-radius: var(--radius-lg);
   overflow: hidden;
