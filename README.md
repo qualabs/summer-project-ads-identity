@@ -162,13 +162,18 @@ as a second Lambda. Its URLs are Terraform outputs
   in the VAST, because MediaTailor never reads the ad's playlist.
 - The ad can't be skipped by a seek: in SGAI the interstitial restricts it;
   in SSAI the player does, so another player still could.
+- The player checks each ad's HAND IDs against the HAND registry (the
+  permission check): the Type 02 is in HAND, its productionEntity and
+  licensedHuman are the Type 04 and Type 01 that came with the ad, and the
+  consent is active. The tampered ad is flagged: its Type 04 is not in HAND.
+  The page doesn't draw the result yet (it is in the `?debug=1` events);
+  the ad plays either way.
 
 What it does not do yet:
 
-- **The player verifies nothing.** It shows the IDs it receives, so the
-  tampered ad is not flagged. The signature check against a remote C2PA
-  manifest (contract 4) and the permission check against the HAND registry
-  are not built.
+- **No signature check.** The player doesn't yet verify the remote C2PA
+  manifest (contract 4) or compare its IDs with the stream's, so other real,
+  consistent HAND IDs swapped in on the way would pass.
 - The `urn:hand-id:*` schemes are provisional, to be agreed with HAND.
 
 What was checked on the deployed demo and what was not is under "What we
