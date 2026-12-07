@@ -13,8 +13,8 @@ through, SSAI (MediaTailor stitches it) or SGAI (an HLS Interstitial)?
 | SSAI | The playlist it loads: the ad is stitched into it | `LEVEL_LOADED` of the main player |
 | SGAI | The ad's own playlist, inside an interstitial | hls.js plays each interstitial asset in a separate player; we hook it (`INTERSTITIAL_ASSET_PLAYER_CREATED`, then that player's `LEVEL_LOADED`) |
 
-For each ad it shows the Ad-ID, the HAND IDs and, when the payload has it,
-the EIDR of the programme (a "Content EIDR" row) in a panel, matched by
+For each ad it reads the Ad-ID, the HAND IDs and, when the payload has it,
+the EIDR of the programme, matched by
 `scheme` (from `ids.json`, not hardcoded). It accepts both `CLASS` values
 (`ad-creative-signaling`, `ad-id-signaling`, and MediaTailor's
 `urn:sva:…:ad-id-signaling`) and only version 1 payloads
@@ -30,14 +30,42 @@ Each ad is reported once: per DATERANGE `ID` and `START-DATE`, in the main
 playlist or in one interstitial asset. Not per playlist URL, since a
 multi-variant stream (MediaTailor's output) loads one playlist per rendition.
 
-The page is the demo's first version: it shows the legit ad through both
-paths, the events as they happen and the IDs once the ad starts. Nothing is
-checked yet. The permission check (HAND registry) and the signature check
-(remote C2PA manifest) plug into `onAd(ad)` in `index.html`. `onAd` runs when the ad starts, but the IDs
-are read earlier (in SGAI, as far ahead as hls.js buffers): the checks should
-start when the IDs are read, through a second callback, so their result is
-ready when the ad starts.
+## The page
 
+`index.html` is being rebuilt to the demo's design (the Qualabs design
+system), one part at a time. What it has today:
+
+- **Header**: the Qualabs logo and "Ads identity demo", the title, and two
+  selectors: **Ad path** (SSAI / SGAI) and **Ad delivered** (Signed ad /
+  Tampered ad). The four combinations are the four demo scenarios.
+- **Player**: the video at full width, still with the browser's controls.
+- **Footer**: "A proof of concept built by" and the logo.
+
+Each option of a selector is a link (`?path=sgai&ad=tampered`): picking one
+reloads the page on that scenario, so the stream starts again. With no
+parameters the page opens on SSAI with the signed ad, or on SGAI when there
+is no `streams.json`. An option whose scenario has no stream can't be picked.
+`?src=<url>` still loads any other stream; then no option is marked.
+
+The page does not show the IDs of the ad yet: the chips over the video, the
+Content Credentials panel and the "How the IDs travel" section are the next
+parts. Until then the ads the player reported are in `window.__ads`, and
+**`?debug=1`** adds an Events list under the video: every event as it
+happens, and each ad with its IDs when it starts. It stays on from one
+scenario to the next.
+
+Nothing is checked yet. The permission check (HAND registry) and the
+signature check (remote C2PA manifest) plug into `onAd(ad)` in `index.html`.
+`onAd` runs when the ad starts, but the IDs are read earlier (in SGAI, as far
+ahead as hls.js buffers): the checks should start when the IDs are read,
+through a second callback, so their result is ready when the ad starts.
+
+- `scenarios.js`: the four scenarios. Which stream each one loads, which one
+  the page's URL asks for, and what the two selectors show. No DOM
+- `page.css`: the page's styles. The design system's colours, spacing, radii
+  and fonts are its CSS variables (Poppins for the title and the text,
+  Manrope for the small labels, a monospace face for the IDs)
+- `qualabs-logo.svg`: the logo
 - `player.js`: the hls.js wiring of the two paths. It hands each playlist
   hls.js loads to `adreader.js` and tells `seekguard.js` where the ads are
 - `adreader.js`: reads the ads of a playlist, each one once, and calls
@@ -47,7 +75,8 @@ ready when the ad starts.
   be skipped"): the decision, and `guardSeeks`, which applies it to the video
 - `svta2053.js`: decodes the payload and sorts the identifiers by scheme
 - `test/`: hand-written playlists with placeholder IDs (`10.23/AAAA-…`), and
-  the unit tests of `seekguard.js` and `svta2053.js`
+  the unit tests of `scenarios.js`, `adreader.js`, `seekguard.js` and
+  `svta2053.js`
 
 ## The ad can't be skipped
 
@@ -73,8 +102,8 @@ viewer can move inside the ad and not out of it. As there, a seek to just
 before the ad's end leaves the rest of it unseen: what neither path allows is
 reaching the content past the break without entering the ad.
 
-An ad has played once playback runs through its end. The Events list shows
-each decision ("Seek out of the ad blocked", "Seek over the ad", "Ad
+An ad has played once playback runs through its end. The Events list
+(`?debug=1`) shows each decision ("Seek out of the ad blocked", "Seek over the ad", "Ad
 played").
 
 Limits:
@@ -98,20 +127,18 @@ python player/test/make_test_media.py        # synthetic segments in out/test-me
 python -m http.server 8090 --bind ::1
 ```
 
-Open `http://localhost:8090/player/`. The page has two buttons, both with the
-legit ad:
+Open `http://localhost:8090/player/`. The two selectors pick the scenario:
 
-| Button | Source | What it shows |
+| Ad path | Source (Signed ad, Tampered ad) | What it shows |
 |---|---|---|
-| SGAI · HLS Interstitials | `../out/sgai/legit.m3u8` | The SGAI path ([sgai/](../sgai/README.md)): the content stream with an interstitial → vast-2-sgai → the packaged ad's playlist with the DATERANGE. The first button, so the page opens on it. Needs vast-2-sgai and the ad server reachable |
-| SSAI · MediaTailor | `ssai.legit` in `streams.json` | The content stream with the ad stitched by MediaTailor. [infra/upload.sh](../infra/upload.sh) writes `streams.json` next to the page (`{"ssai": {"legit": "<url>", "tampered": "<url>"}}`, git-ignored); without it there is no SSAI button. The URL has `aws.adSignalingEnabled=true`, without which MediaTailor writes no DATERANGE (see "What we found"), and `ads.ad=legit`, which picks the ad |
+| SSAI | `ssai.legit`, `ssai.tampered` in `streams.json` | The content stream with the ad stitched by MediaTailor. [infra/upload.sh](../infra/upload.sh) writes `streams.json` next to the page (`{"ssai": {"legit": "<url>", "tampered": "<url>"}}`, git-ignored); without it the SSAI options can't be picked. The URL has `aws.adSignalingEnabled=true`, without which MediaTailor writes no DATERANGE (see "What we found"), and `ads.ad=legit` or `ads.ad=tampered`, which picks the ad: the tampered one has a changed HAND ID in the VAST, so in the DATERANGE |
+| SGAI | `../out/sgai/legit.m3u8`, `../out/sgai/tampered.m3u8` | The SGAI path ([sgai/](../sgai/README.md)): the content stream with an interstitial → vast-2-sgai → the packaged ad's playlist with the DATERANGE. Needs vast-2-sgai and the ad server reachable |
 
-Everything else loads by `?src=<url>`, with no button:
+Everything else loads by `?src=<url>`, with no option marked. Add `&debug=1`
+to see the events and the IDs:
 
 | `?src=` | What it tests |
 |---|---|
-| `../out/sgai/tampered.m3u8` | The SGAI path with the tampered ad |
-| `ssai.tampered` in `streams.json` | The SSAI path with the tampered ad (`ads.ad=tampered`): a changed HAND ID in the VAST, so in the DATERANGE |
 | `../out/ad/legit/index.m3u8` | The packaged ad (`ad-packaging/`), loaded on its own |
 | `../out/ad/tampered/index.m3u8` | Same ad with a changed HAND ID |
 
@@ -129,7 +156,8 @@ By `?src=test/sgai.m3u8`: content with an interstitial
 neither AWS nor vast-2-sgai (local asset list, synthetic segments), so it
 tells a player problem from an infra one.
 
-Unit tests (Node 22, no dependencies): the seek guard's decisions, the guard
+Unit tests (Node 22, no dependencies): the scenarios and the selectors'
+options, the seek guard's decisions, the guard
 on a stand-in video, the reading of a playlist's ads, and the SVTA2053
 decoder (`svta2053.test.mjs`: which DATERANGEs are the signal, the payloads
 it accepts and refuses, MediaTailor's `custom_vast_data`, the sorting by
@@ -140,7 +168,8 @@ node --test player/test/*.test.mjs
 ```
 
 `player.js` itself has none: it needs hls.js and a video. It is checked in
-the browser with the three test playlists above.
+the browser with the three test playlists above. Neither has the page's own
+script in `index.html`, which only draws what `scenarios.js` decided.
 
 The player has no `package.json`, so for crapper and mutator the coverage
 comes from Node's own test runner, written as LCOV where they read it. Node
@@ -223,6 +252,19 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   kills its 13 mutants (0 before). dryer reads TypeScript but not `.js` or
   `.mjs`, so it does not see the player; run on `.ts` copies of
   `svta2053.js`, its tests and `seekguard.js`, it finds no duplicates.
+- The page with the design's layout (7 December 2026), served locally: at
+  1440 px and at 375 px nothing overflows, the selectors sit under the title
+  and each option is 44 px high. Each of the four selector combinations
+  loads its stream's URL. `test/ssai-mediatailor.m3u8` and `test/sgai.m3u8`
+  with `?debug=1` give the same events and the same IDs as the old page, and
+  the seek over the ad is still sent back to it. **Not seen yet:** the four
+  scenarios playing, which needs the deployed page (the MediaTailor stream
+  does not play from `localhost`, and there was no `out/sgai/` locally).
+- `scenarios.js` under ub-mode's tools: crapper puts its functions at CRAP
+  1–5. mutator found a fallback no input could reach (a default path for
+  when no path has a stream; SGAI always has one), now removed. Its five
+  other survivors are all `??` → `||`, which give the same answer here: the
+  values are a URL, a name from the list, or nothing, never an empty string.
 - mutator (ub-mode's tools) kills every mutant of `decideSeek` and
   `markPlayed` (in `seekguard.js`) but one, which no test can kill:
   `from < b.start` → `<=` in `decideSeek`. With `from === b.start` the ad
