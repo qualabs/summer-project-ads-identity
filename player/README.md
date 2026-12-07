@@ -41,7 +41,10 @@ system), one part at a time. What it has today:
   demo scenarios (see "The three scenarios").
 - **Player**: the video at full width, with the page's own controls over its
   bottom edge: play or pause, the clock, the seek bar and the duration (see
-  "The controls").
+  "The controls"). Its height is limited to what is left of the window
+  under the header (never over 640 px, never under 280 px), so the whole
+  player shows without scrolling; in a short window the picture has dark
+  bars at its sides.
 
 Each option of a selector is a link (`?path=sgai&scenario=swapped`): picking
 one reloads the page on that scenario, so the stream starts again. With no
@@ -56,8 +59,11 @@ differs as the tampered ad did.
   the ad's clock, its path and its Ad-ID, the CR icon, and the Content
   Credentials panel.
 
-The "How the IDs travel" section is the next part. The ads the player
-reported are in `window.__ads`, and **`?debug=1`** adds an Events list under
+- **How the IDs travel**, under the player (see its section): three
+  milestones in plain language, and a "How it works" button that opens the
+  six technical steps.
+
+The ads the player reported are in `window.__ads`, and **`?debug=1`** adds an Events list under
 the video: every event as it happens, each ad with its IDs when it starts,
 and the checks' reasons. It stays on from one scenario to the next.
 
@@ -100,6 +106,8 @@ signature check"); the page state does not use their results yet.
   c2pa-js is loaded only when a manifest is read
 - `overlay.js`: what is drawn over the video while an ad plays, worded from
   the page state (see "Over the video"). No DOM
+- `journey.js`: the milestones and the steps of "How the IDs travel", worded
+  from the page state. No DOM
 - `test/`: hand-written playlists with placeholder IDs (`10.23/AAAA-…`, not in
   HAND, so their permission check fails), and the unit tests of the modules
   above, all but `player.js`
@@ -288,6 +296,60 @@ Where this is not the design:
 
 Until #120 the mock reads no manifest, so the three values say "Not in the
 manifest" and the swapped ID has no second line.
+
+## How the IDs travel
+
+The card under the player says what happened to the IDs on the way.
+`journey.js` takes the page state and the ad path and says what it shows;
+`index.html` only draws that.
+
+- **Three milestones**: Signed by the producer, Delivered through SSAI (or
+  SGAI, as the selector says) and Checked in the player. Each is teal with a
+  check, red with a cross, or grey with a clock.
+- **"How it works"** opens the six steps behind them (closed when the page
+  loads): signed ad, bridge, ad server, MediaTailor or vast-2-sgai, playlist
+  signal, player. Each has what carries the IDs there (`hand_ids.json`,
+  `EXT-X-DATERANGE`, …) and a chip with its state.
+
+What follows the state:
+
+| | Before a check finishes | Once it does, and after the ad |
+|---|---|---|
+| Milestone 1, steps 1 to 3 (the signing side) | teal, "Signed" | `last.signature`: teal with the number of IDs ("3 IDs") if valid, red ("Not valid") if not, grey if it could not be checked |
+| Milestone 2, steps 4 and 5 (the delivery) | grey, "Pending" | `last.delivery`: teal if kept, red if changed |
+| Milestone 3, step 6 (the check) | grey, "Waiting" | `last.verdict`: teal if verified, red if not |
+
+The signing side does not depend on the delivery, but it does on the
+signature: with "Manifest signature: Not valid" in the panel, this section
+can't say the IDs were signed and sealed. `last.signature` keeps it after
+the ad, when the state's own `signature` is cleared.
+
+So nothing is red before the check finishes, in any scenario, with the
+steps open or closed; the milestones, the steps and the CR icon change
+together, since all read `last`; and in "Non-existent HAND ID" the delivery
+is teal while the check is red. After the ad everything stays, and the third
+milestone says "Last ad: …". When the next ad starts it all waits again. An
+ad that ended before its check finished leaves it grey, saying so ("Last
+ad: it ended before its check finished.", "Not checked").
+
+Where this is not the design or the ticket:
+
+- **"Signed", not "3 IDs", until a check finishes.** The ticket has the
+  signing side saying "3 IDs" from the start. The page does not know how
+  many IDs an ad has until it reads one, and no ID or count is written in
+  the code, so the chip says "Signed" first. The number is `last.count`.
+- **While the ad is being checked** the two grey milestones say so ("The ad
+  reached the player. Its IDs are being checked.", "Checking the IDs of this
+  ad."). The design keeps "The ad has not reached the player yet." there,
+  which is no longer true once the ad plays.
+- **The steps never scroll sideways.** The design has the six in one row,
+  1180 px wide, scrolling. Here they are six in a row from 1280 px, three
+  below that and one below 900 px, where the milestones stack too. The
+  arrows show only when the cards are in one row.
+- **Grey for "could not be checked"**, for the delivery or for the check:
+  not in the design.
+- **On a `?src=` stream**, which is no scenario, the path is the way its
+  last ad came: SGAI if as an interstitial, SSAI if not (SSAI before any).
 
 `onAdEnd()` is called when the interstitial ends (SGAI) or when playback
 runs through the end of the ad's DATERANGE (SSAI: the seek guard knows where
@@ -506,7 +568,9 @@ row result, the three scenarios with their sentences, and that nothing
 reports a failure before the check finishes, the panel opening and closing),
 the mocked check (`mockcheck.test.mjs`), what is drawn over the video
 (`overlay.test.mjs`: each phase, the three scenarios, a manifest's missing
-values, an invalid signature, nothing on programme content), the control bar
+values, an invalid signature, nothing on programme content), the "How the
+IDs travel" section (`journey.test.mjs`: nothing red before the check, the
+three scenarios, both paths, the result kept after the ad), the control bar
 (`timeline.test.mjs`: the programme's and the ad's bar on both paths, the
 marks, where a seek goes), and the SVTA2053
 decoder (`svta2053.test.mjs`: which DATERANGEs are the signal, the payloads
@@ -543,8 +607,8 @@ node --test player/test/*.test.mjs
 
 `player.js` itself has none: it needs hls.js and a video. It is checked in
 the browser with the three test playlists above. Neither has the page's own
-script in `index.html`, which only draws what `scenarios.js`, `overlay.js`
-and `timeline.js` decided.
+script in `index.html`, which only draws what `scenarios.js`, `overlay.js`,
+`journey.js` and `timeline.js` decided.
 
 The player has no `package.json`, so for crapper and mutator the coverage
 comes from Node's own test runner, written as LCOV where they read it. Node
@@ -690,6 +754,29 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   **Not seen:** SSAI and the real streams, a screen reader, and the grey
   "couldn't check" look, which the mock never gives (the unit tests have
   it).
+- "How the IDs travel" (#119), tried in the browser on the same local SGAI
+  stream with the non-existent ID: before the ad the signing side is teal
+  ("Signed") and the rest grey ("Pending", "Waiting"); while the check runs
+  it is still grey, with the checking sentences; when it finishes the
+  delivery turns teal ("3 IDs") and the check red ("Not verified", "ID not
+  found in HAND"), together with the CR icon; after the ad the steps are
+  the same and the third milestone says "Last ad: 1 ID did not exist in
+  HAND. Validation failed.". The button opens and closes the steps. Six
+  steps in a row with arrows at 1360 px, three at 1024 px, one at 375 px
+  with the milestones stacked; nothing overflows. **Not seen in the
+  browser:** the other two scenarios in this section (the unit tests have
+  them), SSAI and the real streams.
+- A review found the signing side green next to "Manifest signature: Not
+  valid" in the panel: it was always "ok". It now follows the signature
+  once there is a result. Only the unit tests have it: the mock always
+  gives a valid signature, so it can't be seen in the browser before #120.
+- The player's height follows the window, tried in the browser: 526 px in
+  a 1440 × 780 window and 296 px in a 1000 × 550 one, both with the controls
+  inside the window; still 640 px in a 1440 × 1000 one, and 16:9 at 375 px.
+  In the 550 px window the Content Credentials panel is 160 px high, so it
+  scrolls. The header's height is a number in the rule (230 px, its height
+  on one line): where the selectors wrap, the player ends a little below
+  the window.
 - The page's own controls, tried in the browser at 800 px and at 375 px
   (nothing overflows, the button and the bar are 44 px high). On
   `test/ssai.m3u8` the programme's bar is 0:16 long (the video is 28 s), with

@@ -102,6 +102,19 @@
     </div>
   </main>
 
+  <!-- What happened to the IDs on the way (journey.js decides what) -->
+  <section class="journey" aria-labelledby="journey-title">
+    <div class="head">
+      <h2 id="journey-title">How the IDs travel</h2>
+      <button type="button" id="steps-toggle" aria-expanded="false" aria-controls="steps">How it works</button>
+    </div>
+    <ol class="milestones" id="milestones"></ol>
+    <ol class="steps" id="steps" hidden></ol>
+    <template id="icon-ok"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg></template>
+    <template id="icon-bad"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></template>
+    <template id="icon-wait"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></template>
+  </section>
+
   <section class="debug" id="debug" hidden>
     <h2>Events</h2>
     <div id="events"></div>
@@ -113,6 +126,7 @@
         integrity="sha384-iZBI1/lW9u8FcBjxuQ8nPTsU7TXhZNtzkV8H3gQHSTgz+VYQoKWqGlBHqhO84alJ"
         crossorigin="anonymous"></script>
 <script type="module">
+import { journey } from "./journey.js";
 import { mockCheck } from "./mockcheck.js";
 import { overlay } from "./overlay.js";
 import { adEnded, adStarted, checkFinished, next, panelToggled, START } from "./pagestate.js";
@@ -176,14 +190,15 @@ function dispatch(event) {
   state = next(state, event);
   render(state);
 }
-// The overlay on the video is drawn here (see drawOverlay); the "How the IDs
-// travel" section is the next piece. The phase is on the page's root for the
-// styles, and with ?debug=1 it is a line of the events.
+// The overlay on the video and the "How the IDs travel" section are drawn
+// here (see drawOverlay and drawJourney). The phase is on the page's root for
+// the styles, and with ?debug=1 it is a line of the events.
 let shown = { phase: null, last: null };
 function render(s) {
   window.__page = s;
   document.querySelector(".page").dataset.phase = s.phase;
   drawOverlay(s);
+  drawJourney(s);
   // Opening or closing the panel is not news for the events
   if (s.phase === shown.phase && s.last === shown.last) return;
   shown = s;
@@ -273,6 +288,48 @@ function drawOverlay(s) {
   if (view.panel) drawPanel(view.panel);
 }
 
+// The "How the IDs travel" section: three milestones, and the six steps
+// behind them when "How it works" is open. journey.js says what; this only
+// draws it. The path is the selector's; a ?src= stream is no scenario, so
+// there it is the way its last ad came.
+let cameAsInterstitial = false;
+const pathNow = () => scenario.path ?? (cameAsInterstitial ? "sgai" : "ssai");
+// What a tone means, for who can't see its colour or its icon
+const TONE = { ok: "Done", bad: "Problem", wait: "Waiting" };
+const icon = (tone) => $(`icon-${tone}`).content.cloneNode(true);
+
+function drawMilestone({ title, text, tone }) {
+  const li = el("li", "milestone");
+  li.dataset.tone = tone;
+  const mark = el("span", "mark");
+  mark.append(icon(tone), el("span", "visually-hidden", `${TONE[tone]}: `));
+  const words = el("div", "words");
+  words.append(el("span", "title", title), el("span", "text", text));
+  li.append(mark, words);
+  return li;
+}
+
+function drawStep({ n, title, text, carry, chip, tone }) {
+  const li = el("li", "step");
+  li.dataset.tone = tone;
+  li.append(el("span", "n label", `Step ${n}`), el("span", "title", title), el("span", "text", text),
+            el("span", "carry", carry), el("span", "state", chip));
+  return li;
+}
+
+function drawJourney(s) {
+  const view = journey(s, pathNow());
+  $("milestones").replaceChildren(...view.milestones.map(drawMilestone));
+  $("steps").replaceChildren(...view.steps.map(drawStep));
+}
+
+$("steps-toggle").addEventListener("click", () => {
+  const open = $("steps").hidden;
+  $("steps").hidden = !open;
+  $("steps-toggle").setAttribute("aria-expanded", String(open));
+  $("steps-toggle").textContent = open ? "Hide the details" : "How it works";
+});
+
 // The CR icon closes and reopens the panel; so does Escape, from the icon or
 // from inside the panel, and the focus goes back to the icon.
 $("cr").addEventListener("click", () => dispatch(panelToggled()));
@@ -331,6 +388,7 @@ function onAd(ad) {
   window.__ads.push(ad);
   // The checks usually started already, when the ad was read
   if (!ad.error && !checks.has(ad)) onRead(ad);
+  cameAsInterstitial = videoNow().interstitial;
   dispatch(adStarted(ad));
   if (!ad.error) check(ad);
   onEvent(ad.error
@@ -396,6 +454,7 @@ if (scenario.src) {
   player.load(scenario.src);
 } else {
   $("notice").textContent = "No stream for this scenario";
+  drawJourney(state); // the section is there with no stream too, all waiting
   $("notice").hidden = false;
 }
 </script>
