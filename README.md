@@ -155,8 +155,8 @@ as a second Lambda. Its URLs are Terraform outputs
 ## What the demo shows today
 
 - The player shows the Ad-ID and the HAND IDs of the ad on both paths, read
-  from the SVTA2053 `EXT-X-DATERANGE`. Its two buttons, SGAI and SSAI, play
-  the legit ad.
+  from the SVTA2053 `EXT-X-DATERANGE`. Its two selectors, ad path (SSAI or SGAI)
+  and ad delivered (signed or tampered), pick the stream.
 - The tampered ad, with one HAND ID changed, is built for both paths and
   loads by `?src=`. In SGAI the change is in the ad's playlist; in SSAI it is
   in the VAST, because MediaTailor never reads the ad's playlist.

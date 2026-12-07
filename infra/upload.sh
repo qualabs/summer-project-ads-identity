@@ -104,10 +104,12 @@ upload_code() {
   echo "player          player -> s3://$bucket/player"
   sync "$root/player" player "*.html" "text/html; charset=utf-8" --exclude "test/*"
   sync "$root/player" player "*.js" "text/javascript; charset=utf-8" --exclude "test/*"
+  sync "$root/player" player "*.css" "text/css; charset=utf-8" --exclude "test/*"
+  sync "$root/player" player "*.svg" "image/svg+xml" --exclude "test/*"
 
   # Where the streams MediaTailor stitched are, one per ad: the player's SSAI
-  # buttons. Written in player/ too (git-ignored), so the player served
-  # locally has the buttons.
+  # options. Written in player/ too (git-ignored), so the player served
+  # locally has them.
   local ssai
   ssai="$(terraform -chdir="$infra" output -json ssai_urls 2>/dev/null || true)"
   if [ -n "$ssai" ] && [ "$ssai" != "{}" ]; then
@@ -115,7 +117,7 @@ upload_code() {
     aws s3 cp "$root/player/streams.json" "s3://$bucket/player/streams.json" --only-show-errors \
       --content-type "application/json"
   else
-    echo "no ssai_urls (MediaTailor is off): the player gets no SSAI buttons" >&2
+    echo "no ssai_urls (MediaTailor is off): the player gets no SSAI options" >&2
     rm -f "$root/player/streams.json"
     aws s3 rm "s3://$bucket/player/streams.json" --only-show-errors
   fi
