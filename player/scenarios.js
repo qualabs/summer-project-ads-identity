@@ -10,7 +10,8 @@ const ADS = [["legit", "Signed ad"], ["tampered", "Tampered ad"]];
 const DEFAULT_AD = ADS[0][0];
 
 const oneOf = (options, value) => (options.some(([key]) => key === value) ? value : null);
-const firstPathWith = (sources, ad) => (PATHS.find(([path]) => sources[path][ad]) ?? PATHS[0])[0];
+// SGAI has a stream for every ad (scenarioSources), so one is always found.
+const firstPathWith = (sources, ad) => PATHS.find(([path]) => sources[path][ad])[0];
 
 // streams: the page's streams.json ({"ssai": {"legit": url, "tampered": url}},
 // written by infra/upload.sh; {} without it). out: where the pipeline's
