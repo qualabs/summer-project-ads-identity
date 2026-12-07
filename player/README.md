@@ -73,9 +73,50 @@ through a second callback, so their result is ready when the ad starts.
 - `seekguard.js`: on SSAI, what a seek does around the ad (see "The ad can't
   be skipped"): the decision, and `guardSeeks`, which applies it to the video
 - `svta2053.js`: decodes the payload and sorts the identifiers by scheme
+- `pagestate.js`: what the page shows, from what the player reports (see
+  "The state of the page"). No DOM and no hls.js. Not used by `index.html`
+  yet: the page of the new design brings it in
 - `test/`: hand-written playlists with placeholder IDs (`10.23/AAAA-…`), and
-  the unit tests of `scenarios.js`, `adreader.js`, `seekguard.js` and
-  `svta2053.js`
+  the unit tests of the modules above, all but `player.js`
+
+## The state of the page
+
+The new page (the overlay on the video, the Content Credentials panel, the
+"How the IDs travel" section) shows one state, so its parts can't disagree
+and none shows a result the player has not reached. `pagestate.js` decides
+it: the page gives each thing that happens to `next(state, event)` and draws
+the state it gets back.
+
+| Event | Where it comes from | Phase after it |
+|---|---|---|
+| `adStarted(ad)` | `onAd(ad)` | `checking`; `notVerified` at once if the ad's IDs can't be read |
+| `checkFinished(ad, result)` | the check of that ad | `verified` or `notVerified` |
+| `adEnded()` | `onAdEnd()` of `createPlayer` | `adEnded` |
+| `reset()` | the page loads another stream | `programme`, as at the start |
+
+The state has the phase, the ad that is playing, its HAND IDs as rows (one
+per ID the ad carries, by type, each with "Match" or "Differs" once the check
+is done, and the signed ID of a row that differs when the check knows it),
+the verdict in one sentence, and the last ad's result, which stays after the
+ad ends.
+
+- **No failure before the check.** While an ad is `checking` there is no
+  verdict, no row has a result, and the last ad's result is empty, so the
+  page has nothing red to show, also on a tampered ad.
+- **A result is matched to its ad** by the object `onAd` gave, not by its
+  IDs: two ads may carry the same ones. A result for an ad that is not
+  playing is kept and shown when that ad starts, since a check may start
+  when the IDs are read, ahead of the ad.
+- **The check is mocked** until the player's real ones exist: `mockCheck(ad,
+  "legit" | "tampered")` says every ID matches, or that one differs (the last
+  type the ad carries, which is the one `ad-packaging/` changes by default).
+  It does not know the signed ID, which is in the manifest: that row has
+  none.
+
+`onAdEnd()` is called when the interstitial ends (SGAI) or when playback
+runs through the end of the ad's DATERANGE (SSAI: the seek guard knows where
+the ad is). On SSAI an ad with no position in the video (a playlist without
+`EXT-X-PROGRAM-DATE-TIME`) is not guarded, so nothing says it ended.
 
 ## The ad can't be skipped
 
@@ -157,7 +198,9 @@ tells a player problem from an infra one.
 
 Unit tests (Node 22, no dependencies): the scenarios and the selectors'
 options, the seek guard's decisions, the guard
-on a stand-in video, the reading of a playlist's ads, and the SVTA2053
+on a stand-in video, the reading of a playlist's ads, the state of the page
+(`pagestate.test.mjs`: each phase, each change from one to the next, and that
+nothing reports a failure before the check finishes), and the SVTA2053
 decoder (`svta2053.test.mjs`: which DATERANGEs are the signal, the payloads
 it accepts and refuses, MediaTailor's `custom_vast_data`, the sorting by
 scheme).
@@ -269,3 +312,11 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   `from < b.start` → `<=` in `decideSeek`. With `from === b.start` the ad
   already counts as playing (the check before it), so the two never give
   different answers. The tests sit on every other edge.
+- `pagestate.js` and `onAdEnd`, tried in the browser on a throwaway page that
+  feeds `createPlayer` into `next` with the mocked check: `test/ssai.m3u8`
+  gives `checking` when the ad starts (8.3 s), the verdict, and `adEnded` at
+  21.0 s, just past the ad's end; `test/sgai.m3u8` gives the same three when
+  the interstitial starts and ends. crapper puts every function of
+  `pagestate.js` at CRAP 3 or less; mutator kills its mutants but one, which
+  no test can kill (`ad.hand ?? {}` → `||`: `hand` is an object or missing,
+  never another falsy value). The demo page does not use the module yet.

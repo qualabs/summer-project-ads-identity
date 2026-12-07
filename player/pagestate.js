@@ -41,7 +41,7 @@ const rows = (ad) =>
   types(ad).map((type) => ({ type, label: label(type), id: ad.hand[type], result: null, signed: null }));
 
 const checkedRow = (differs) => (row) => (row.type in differs
-  ? { ...row, result: "Differs", signed: differs[row.type] ?? null }
+  ? { ...row, result: "Differs", signed: differs[row.type] }
   : { ...row, result: "Match" });
 
 const ids = (n) => (n === 1 ? "1 ID" : `${n} IDs`);

@@ -204,9 +204,10 @@ test("the mocked check: the signed ad matches", () => {
 });
 
 test("the mocked check: the tampered ad has one differing ID, its signed value unknown", () => {
-  const result = mockCheck(ad(), "tampered");
-  assert.deepEqual(Object.values(result.differs), [null]);
-  assert.ok(Object.keys(result.differs)[0] in HAND);
+  // The last type the ad carries: the one ad packaging changes by default
+  assert.deepEqual(mockCheck(ad(), "tampered"), { differs: { type04: null } });
+  const { type04, ...two } = HAND;
+  assert.deepEqual(mockCheck(ad({ hand: two }), "tampered"), { differs: { type02: null } });
 });
 
 test("the mocked check: a tampered ad with no IDs has nothing to differ", () => {
