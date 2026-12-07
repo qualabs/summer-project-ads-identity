@@ -47,7 +47,7 @@ flowchart LR
 
 The format each piece hands to the next is in [CONTRACTS.md](CONTRACTS.md):
 the bridge output, the VAST, the playlist signal and the signature proof
-(agreed, not built yet).
+(the remote C2PA manifest: published, the player doesn't read it yet).
 
 ## The pieces
 

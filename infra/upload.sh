@@ -53,8 +53,8 @@ hls() {
   sync "$1" "$2" "*.mp4" "video/mp4"
 }
 
-# What the pipeline wrote in out/: content/, ad/, bridge/, out/test-media/ and
-# sgai/ in the bucket. Only from a machine that has out/.
+# What the pipeline wrote in out/: content/, ad/, c2pa/, bridge/,
+# out/test-media/ and sgai/ in the bucket. Only from a machine that has out/.
 upload_media() {
   if [ -d "$root/out/content" ]; then
     echo "content stream  out/content -> s3://$bucket/content"
@@ -68,6 +68,15 @@ upload_media() {
     hls "$root/out/ad" ad
   else
     echo "no out/ad: run ad-packaging/package_ad.py (nothing uploaded for it)" >&2
+  fi
+
+  # The signed manifest of each ad, <Ad-ID>.c2pa: what the player checks the
+  # signature on (CONTRACTS.md contract 4)
+  if [ -d "$root/out/c2pa" ]; then
+    echo "C2PA manifests  out/c2pa -> s3://$bucket/c2pa"
+    sync "$root/out/c2pa" c2pa "*.c2pa" "application/c2pa"
+  else
+    echo "no out/c2pa: run ad-packaging/package_ad.py (the player can't check the signature)" >&2
   fi
 
   # Only the hand_ids.json files: all the ad server reads.

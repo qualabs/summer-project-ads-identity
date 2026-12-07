@@ -14,6 +14,12 @@ place (out/ad/ by default):
   tampered/ad.mp4      the same MP4
   default/             the legit ad again, for GET /vast without ?ad=
 
+And the mezzanine's C2PA manifest, as it is, in a file of its own
+(out/c2pa/<Ad-ID>.c2pa, CONTRACTS.md contract 4): the player downloads it to
+check the signature and compare its HAND IDs with the stream's. One per
+Ad-ID, not per version: the tampered ad has the legit ad's Ad-ID, so the
+player checks it against the manifest the producer signed.
+
 That is the layout the ad server (adserver/) builds its MediaFile URLs from:
 <media-base>/<name>/ad.mp4 and <media-base>/<name>/index.m3u8, reading
 out/bridge/hand_ids.json for the default ad and out/bridge/<name>/hand_ids.json
@@ -26,7 +32,7 @@ The bridge output is written last, once the packaging is complete. If
 anything fails (an invalid signature, the encode), the bridge output and the
 packaged folders are removed: the ad server then answers an empty VAST.
 
-  python ad-packaging/package_ad.py <signed mezzanine> [--tamper type04] [--out out/ad]
+  python ad-packaging/package_ad.py <signed mezzanine> [--tamper type04] [--out out/ad] [--c2pa-out out/c2pa]
 
 Needs c2patool, ffmpeg and ffprobe on the PATH.
 """
@@ -37,6 +43,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -75,10 +82,33 @@ def encode(src, out_dir):
     ], check=True)
 
 
-def clear_outputs(bridge_dir, out):
+def manifest_path(c2pa_dir, ad_id):
+    """Where the manifest of an ad is (contract 4): one file per Ad-ID."""
+    return Path(c2pa_dir) / f"{ad_id}.c2pa"
+
+
+def write_manifest(mezzanine, dst, run=subprocess.run):
     """
-    Nothing servable may be left behind: no bridge output, no packaging.
-    Only what this script writes is removed, never the whole --out folder.
+    The mezzanine's manifest store, byte for byte, as a detached .c2pa:
+    c2patool's ingredient report writes it as manifest_data.c2pa. Nothing is
+    re-signed, so it is the producer's signature the player checks.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        report = Path(tmp) / "ingredient"  # c2patool wants a folder that doesn't exist yet
+        run(["c2patool", str(mezzanine), "--ingredient", "--output", str(report)],
+            check=True, capture_output=True)
+        data = report / "manifest_data.c2pa"
+        if not data.is_file():
+            raise RuntimeError(f"c2patool wrote no manifest for {mezzanine}")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(data, dst)
+
+
+def clear_outputs(bridge_dir, out, manifest=None):
+    """
+    Nothing servable may be left behind: no bridge output, no packaging, no
+    manifest. Only what this script writes is removed, never the whole --out
+    folder.
     """
     bridge.clear(bridge_dir)
     for v in VERSIONS:
@@ -86,6 +116,8 @@ def clear_outputs(bridge_dir, out):
     for v in (*VERSIONS, DEFAULT):
         shutil.rmtree(out / v, ignore_errors=True)
     (out / "ad.json").unlink(missing_ok=True)
+    if manifest:
+        manifest.unlink(missing_ok=True)
 
 
 def link_or_copy(src, dst):
@@ -142,9 +174,11 @@ def tampered_id(value):
     return f"{prefix}-{flipped}"
 
 
-def package(args, ids, out, hand_ids, attrs):
-    """Encode and write every playlist. Returns the tampered HAND IDs and the original value."""
-    # 2. Encode once
+def package(args, ids, out, hand_ids, attrs, manifest):
+    """Encode and write every playlist and the manifest. Returns the tampered HAND IDs and the original value."""
+    # 2. The manifest the bridge just verified, for the player (contract 4),
+    #    then encode once
+    write_manifest(args.mezzanine, manifest)
     legit = out / "legit"
     encode(args.mezzanine, legit)
     raw = (legit / "index.m3u8").read_text()
@@ -184,6 +218,7 @@ def package(args, ids, out, hand_ids, attrs):
                      "in": ["tampered/index.m3u8 (SGAI)",
                             "the bridge output's tampered/hand_ids.json, so the VAST (SSAI)"]},
         "default": {"same_as": "legit"},
+        "manifest": manifest.name,
     }, indent=2) + "\n", encoding="utf-8")
     return hand, original
 
@@ -197,31 +232,34 @@ def main():
     ap.add_argument("--tamper", default="type04", choices=["type01", "type02", "type04"],
                     help="which HAND ID the tampered version changes")
     ap.add_argument("--out", default=str(ROOT / "out" / "ad"))
+    ap.add_argument("--c2pa-out", default=str(ROOT / "out" / "c2pa"),
+                    help="where the manifest goes, as <Ad-ID>.c2pa")
     args = ap.parse_args()
     out = Path(args.out)
     bridge_dir = ROOT / "out" / "bridge"
+    manifest = manifest_path(args.c2pa_out, args.ad_id)
 
     # 1. Bridge: verify and extract before encoding (the re-encode breaks the signature)
     try:
         hand_ids, svta = bridge.run(args.mezzanine, args.ad_id, ids["svta2053"])
     except extract_hand.NotTrusted as e:
-        clear_outputs(bridge_dir, out)
+        clear_outputs(bridge_dir, out, manifest)
         print(f"⛔ {e}. Nothing packaged: this ad must not be served.")
         sys.exit(2)
     attrs = svta["daterange_attributes"]
     if args.tamper not in hand_ids["hand"]:
-        clear_outputs(bridge_dir, out)
+        clear_outputs(bridge_dir, out, manifest)
         sys.exit(f"the manifest has no {args.tamper} to tamper with. Nothing packaged.")
     if not attrs.get("DURATION"):
-        clear_outputs(bridge_dir, out)
+        clear_outputs(bridge_dir, out, manifest)
         sys.exit("the bridge could not read the duration. Nothing packaged.")
 
     # Remove the previous run first: until the end, nothing is servable
-    clear_outputs(bridge_dir, out)
+    clear_outputs(bridge_dir, out, manifest)
     try:
-        hand, original = package(args, ids, out, hand_ids, attrs)
+        hand, original = package(args, ids, out, hand_ids, attrs, manifest)
     except BaseException:
-        clear_outputs(bridge_dir, out)
+        clear_outputs(bridge_dir, out, manifest)
         print("⛔ Packaging failed. Nothing packaged: this ad must not be served.")
         raise
 
@@ -237,6 +275,7 @@ def main():
     print(f"→ {out / 'tampered' / 'index.m3u8'}  ({args.tamper}: {original} → {hand[args.tamper]})")
     print(f"→ {bridge_dir / 'tampered' / 'hand_ids.json'}  (the same change, for the VAST of ?ad=tampered)")
     print(f"→ {out / DEFAULT / 'index.m3u8'}  (the legit ad, for GET /vast without ?ad=)")
+    print(f"→ {manifest}  (the signed manifest, for the player's signature check)")
 
 
 if __name__ == "__main__":

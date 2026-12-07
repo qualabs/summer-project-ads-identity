@@ -84,11 +84,53 @@ class ClearOutputs(unittest.TestCase):
                 d.mkdir(parents=True, exist_ok=True)
                 (d / "hand_ids.json").write_text("{}")
             (bridge_dir / "svta2053.json").write_text("{}")
+            c2pa = tmp / "c2pa"
+            c2pa.mkdir()
+            manifest = package_ad.manifest_path(c2pa, "QLAB0000001H")
+            manifest.write_bytes(b"x")
+            (c2pa / "QLAB0000002H.c2pa").write_bytes(b"another ad's")
 
-            package_ad.clear_outputs(bridge_dir, out)
+            package_ad.clear_outputs(bridge_dir, out, manifest)
 
             self.assertEqual(sorted(p.name for p in out.iterdir()), ["mezzanine.mp4", "other"])
             self.assertEqual(list(bridge_dir.rglob("*.json")), [])
+            self.assertEqual([p.name for p in c2pa.iterdir()], ["QLAB0000002H.c2pa"])
+
+
+class WriteManifest(unittest.TestCase):
+    """c2patool stands in: it writes the ingredient report where it is told."""
+
+    def fake_c2patool(self, writes_manifest=True):
+        calls = []
+
+        def run(cmd, **kwargs):
+            calls.append(cmd)
+            report = Path(cmd[cmd.index("--output") + 1])
+            report.mkdir()
+            (report / "ingredient.json").write_text("{}")
+            if writes_manifest:
+                (report / "manifest_data.c2pa").write_bytes(b"\x00\x00jumb signed store")
+        run.calls = calls
+        return run
+
+    def test_one_file_per_ad_id(self):
+        self.assertEqual(package_ad.manifest_path(Path("out/c2pa"), "QLAB0000001H"),
+                         Path("out/c2pa/QLAB0000001H.c2pa"))
+
+    def test_the_store_as_c2patool_extracted_it(self):
+        run = self.fake_c2patool()
+        with tempfile.TemporaryDirectory() as tmp:
+            dst = Path(tmp) / "c2pa" / "QLAB0000001H.c2pa"
+            package_ad.write_manifest("signed_ad.mp4", dst, run=run)
+            self.assertEqual(dst.read_bytes(), b"\x00\x00jumb signed store")
+        self.assertEqual(run.calls[0][:3], ["c2patool", "signed_ad.mp4", "--ingredient"])
+
+    def test_no_manifest_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dst = Path(tmp) / "QLAB0000001H.c2pa"
+            with self.assertRaises(RuntimeError):
+                package_ad.write_manifest("unsigned.mp4", dst, run=self.fake_c2patool(writes_manifest=False))
+            self.assertFalse(dst.exists())
 
 
 class WriteBridgeOutput(unittest.TestCase):
