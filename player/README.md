@@ -313,9 +313,14 @@ What follows the state:
 
 | | Before a check finishes | Once it does, and after the ad |
 |---|---|---|
-| Milestone 1, steps 1 to 3 (the signing side) | teal, "Signed" | teal, the number of IDs ("3 IDs") |
+| Milestone 1, steps 1 to 3 (the signing side) | teal, "Signed" | `last.signature`: teal with the number of IDs ("3 IDs") if valid, red ("Not valid") if not, grey if it could not be checked |
 | Milestone 2, steps 4 and 5 (the delivery) | grey, "Pending" | `last.delivery`: teal if kept, red if changed |
 | Milestone 3, step 6 (the check) | grey, "Waiting" | `last.verdict`: teal if verified, red if not |
+
+The signing side does not depend on the delivery, but it does on the
+signature: with "Manifest signature: Not valid" in the panel, this section
+can't say the IDs were signed and sealed. `last.signature` keeps it after
+the ad, when the state's own `signature` is cleared.
 
 So nothing is red before the check finishes, in any scenario, with the
 steps open or closed; the milestones, the steps and the CR icon change
@@ -700,6 +705,10 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   with the milestones stacked; nothing overflows. **Not seen in the
   browser:** the other two scenarios in this section (the unit tests have
   them), SSAI and the real streams.
+- A review found the signing side green next to "Manifest signature: Not
+  valid" in the panel: it was always "ok". It now follows the signature
+  once there is a result. Only the unit tests have it: the mock always
+  gives a valid signature, so it can't be seen in the browser before #120.
 - The player's height follows the window, tried in the browser: 526 px in
   a 1440 × 780 window and 296 px in a 1000 × 550 one, both with the controls
   inside the window; still 640 px in a 1440 × 1000 one, and 16:9 at 375 px.

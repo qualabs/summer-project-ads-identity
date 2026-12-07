@@ -156,10 +156,46 @@ test("the registry did not answer but the comparison ran: the delivery is green,
   assert.deepEqual(tones(journey(checked(r), "ssai").milestones), ["ok", "ok", "wait"]);
 });
 
-test("an ad whose IDs can't be read: red, and the signing side does not count IDs", () => {
+test("an ad whose IDs can't be read: red, and the signing side is grey, since no signature was checked", () => {
   const view = journey(next(START, adStarted({ path: "main playlist", error: "payload is not base64 JSON" })), "ssai");
-  assert.deepEqual(tones(view.milestones), ["ok", "bad", "bad"]);
-  assert.deepEqual(chipsOf(view), ["Signed", "Signed", "Signed", "Unreadable", "Unreadable", "Not verified"]);
+  assert.deepEqual(tones(view.milestones), ["wait", "bad", "bad"]);
+  assert.deepEqual(chipsOf(view),
+                   ["Couldn't check", "Couldn't check", "Couldn't check", "Unreadable", "Unreadable", "Not verified"]);
+});
+
+// --- The signing side follows the manifest's signature, as the panel does
+
+const notCompared = (type) => fact(type, { signed: null, match: null });
+const UNSIGNED = { type01: notCompared("type01"), type02: notCompared("type02"), type04: notCompared("type04") };
+const INVALID = result(UNSIGNED, { signature: "invalid" });
+const NO_MANIFEST = result(UNSIGNED, { signature: "unknown" });
+
+test("a signature that is not valid: the signing side is red and says so, during the ad and after it", () => {
+  for (const state of [checked(INVALID), ended(INVALID)]) {
+    const view = journey(state, "ssai");
+    assert.deepEqual(view.milestones[0],
+                     { title: "Signed by the producer", text: "The manifest's signature is not valid.", tone: "bad" });
+    assert.deepEqual(tones(view.steps).slice(0, 3), ["bad", "bad", "bad"]);
+    assert.deepEqual(chipsOf(view).slice(0, 3), ["Not valid", "Not valid", "Not valid"]);
+    assert.equal(view.milestones[2].tone, "bad");
+  }
+});
+
+test("a manifest that could not be read: the signing side is grey, not green", () => {
+  for (const state of [checked(NO_MANIFEST), ended(NO_MANIFEST)]) {
+    const view = journey(state, "ssai");
+    assert.deepEqual(view.milestones[0],
+                     { title: "Signed by the producer", text: "The manifest's signature could not be checked.", tone: "wait" });
+    assert.deepEqual(tones(view.steps).slice(0, 3), ["wait", "wait", "wait"]);
+    assert.deepEqual(chipsOf(view).slice(0, 3), ["Couldn't check", "Couldn't check", "Couldn't check"]);
+  }
+});
+
+test("with no result yet the signing side is green, also for the ad after one with a bad signature", () => {
+  const b = ad({ adId: "TEST0000001H" });
+  const view = journey(next(ended(INVALID), adStarted(b)), "ssai");
+  assert.equal(view.milestones[0].tone, "ok");
+  assert.deepEqual(chipsOf(view).slice(0, 3), ["Signed", "Signed", "Signed"]);
 });
 
 test("the signing side counts the ad's IDs: two when it has no Type 04", () => {

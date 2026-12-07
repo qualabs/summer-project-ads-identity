@@ -17,7 +17,9 @@
 // reached yet, or it could not be checked.
 //
 // The first milestone and the first three steps are the signing side. They
-// do not depend on the delivery, so they are "ok" from the start.
+// do not depend on the delivery, so they are "ok" from the start. Once a
+// check has read the manifest they follow its signature, as the Content
+// Credentials panel does: the two can't disagree about the same ad.
 
 const PATHS = {
   ssai: {
@@ -75,18 +77,29 @@ function results(state) {
   };
 }
 
-// The signing side's chip: how many IDs, once an ad that could be read says so
-const signed = (last) => (last?.count ? ids(last.count) : "Signed");
+const SEALED = "The talent IDs are sealed inside the ad.";
+
+// The signing side: green until a check says otherwise, then what the
+// manifest's signature is. Its chip is how many IDs, once a valid one says so.
+function signing(last) {
+  if (!last) return { text: SEALED, chip: "Signed", tone: "ok" };
+  if (last.signature === "invalid") return { text: "The manifest's signature is not valid.", chip: "Not valid", tone: "bad" };
+  if (last.signature !== "valid") {
+    return { text: "The manifest's signature could not be checked.", chip: "Couldn't check", tone: "wait" };
+  }
+  return { text: SEALED, chip: last.count ? ids(last.count) : "Signed", tone: "ok" };
+}
 
 export function journey(state, path) {
   const { name, step4, step5 } = PATHS[path];
   const { delivery, check } = results(state);
-  const sealed = { chip: signed(state.last), tone: "ok" };
+  const signed = signing(state.last);
+  const sealed = { chip: signed.chip, tone: signed.tone };
   const travelling = { chip: delivery.chip, tone: delivery.tone };
   const step = (n, title, text, carry, look) => ({ n, title, text, carry, ...look });
   return {
     milestones: [
-      { title: "Signed by the producer", text: "The talent IDs are sealed inside the ad.", tone: "ok" },
+      { title: "Signed by the producer", text: signed.text, tone: signed.tone },
       { title: `Delivered through ${name}`, text: delivery.text, tone: delivery.tone },
       { title: "Checked in the player", text: check.text, tone: check.tone },
     ],

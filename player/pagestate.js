@@ -29,6 +29,9 @@
 //              so no failure shows before a check:
 //                verdict   "verified", "notVerified" or "couldntCheck"
 //                count     how many HAND IDs the ad had; 0 if unreadable
+//                signature the manifest's signature, as above ("unknown"
+//                          for an unreadable ad: nothing was checked). Here
+//                          too because the state's own is cleared with the ad
 //                banner    the panel's sentence
 //                delivery  {state, sentence, chip}: did the IDs travel intact
 //                          (milestone 2, steps 4 and 5). state is "kept",
@@ -222,14 +225,15 @@ function reason(verdict, result, checked) {
   return count(checked, NOT_IN_HAND) ? "notInHand" : "permission";
 }
 
-function outcome(verdict, count, delivery, { banner, ...check }) {
-  return { verdict, count, banner, delivery, check };
+function outcome(verdict, count, signature, delivery, { banner, ...check }) {
+  return { verdict, count, signature, banner, delivery, check };
 }
 
 // Nothing to check: there are no IDs to compare with the signed ones
 const UNREADABLE = outcome(
   "notVerified",
   0,
+  "unknown",
   { state: "changed", sentence: "The ad's talent IDs did not reach the player in a form it can read.", chip: "Unreadable" },
   {
     banner: "The talent IDs of this ad could not be read.",
@@ -249,7 +253,8 @@ function checked(state, result) {
   return {
     ...state, phase: verdict, ids: done,
     signature: result.signature, manifest: result.manifest ?? null, problems: result.problems ?? [],
-    last: outcome(verdict, known.length, deliveryOf(known), CHECKS[reason(verdict, result, done)](done, known)),
+    last: outcome(verdict, known.length, result.signature, deliveryOf(known),
+                  CHECKS[reason(verdict, result, done)](done, known)),
   };
 }
 

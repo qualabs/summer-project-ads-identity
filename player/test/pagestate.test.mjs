@@ -148,6 +148,7 @@ test("legitimate ad: verified, the delivery kept the IDs, every row says Match",
   assert.deepEqual(s.last, {
     verdict: "verified",
     count: 3,
+    signature: "valid",
     banner: "The talent IDs in this stream are the ones the producer signed.",
     delivery: { state: "kept", sentence: "The IDs travelled with the ad to the player.", chip: "3 IDs" },
     check: {
@@ -166,6 +167,7 @@ test("non-existent HAND ID: the delivery kept the IDs, and the check fails", () 
   assert.deepEqual(s.last, {
     verdict: "notVerified",
     count: 3,
+    signature: "valid",
     banner: "A talent ID in this ad does not exist in HAND, so it cannot be validated.",
     delivery: { state: "kept", sentence: "The IDs travelled with the ad to the player.", chip: "3 IDs" },
     check: {
@@ -184,6 +186,7 @@ test("swapped HAND ID: the delivery changed an ID, and the check fails", () => {
   assert.deepEqual(s.last, {
     verdict: "notVerified",
     count: 3,
+    signature: "valid",
     banner: "A talent ID in this stream exists in HAND, but it is not the one the producer signed.",
     delivery: { state: "changed", sentence: "One ID was swapped on the way for another one that exists in HAND.",
                 chip: "1 ID swapped" },
@@ -205,6 +208,13 @@ test("an ID changed on the way to one HAND does not have: the delivery says so, 
     state: "changed", sentence: "One ID was changed on the way to one that does not exist in HAND.", chip: "1 ID changed",
   });
   assert.equal(s.last.check.sentence, "1 ID does not exist in HAND: validation failed.");
+});
+
+test("the result keeps the manifest's signature after the ad, when the state's own is cleared", () => {
+  const a = ad();
+  const s = after(adStarted(a), checkFinished(a, result({}, { signature: "invalid" })), adEnded());
+  assert.equal(s.signature, null);
+  assert.equal(s.last.signature, "invalid");
 });
 
 test("the result says how many IDs the ad had", () => {
@@ -427,6 +437,7 @@ test("an ad whose IDs can't be read is not verified, with no IDs to list", () =>
   assert.deepEqual(s.last, {
     verdict: "notVerified",
     count: 0,
+    signature: "unknown",
     banner: "The talent IDs of this ad could not be read.",
     delivery: { state: "changed", sentence: "The ad's talent IDs did not reach the player in a form it can read.",
                 chip: "Unreadable" },
