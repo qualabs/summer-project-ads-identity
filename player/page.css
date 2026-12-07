@@ -144,17 +144,6 @@ h1 em { font-style: italic; font-weight: 600; color: var(--teal-600); }
   color: #8a92a3;
 }
 
-.footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-2) 0;
-  font-size: 13px;
-}
-.footer img { height: 24px; width: auto; }
-
 /* ?debug=1: the events as they happen, newest first */
 .debug {
   padding: var(--space-5);

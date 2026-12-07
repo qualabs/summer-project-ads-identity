@@ -39,7 +39,6 @@ system), one part at a time. What it has today:
   selectors: **Ad path** (SSAI / SGAI) and **Ad delivered** (Signed ad /
   Tampered ad). The four combinations are the four demo scenarios.
 - **Player**: the video at full width, still with the browser's controls.
-- **Footer**: "A proof of concept built by" and the logo.
 
 Each option of a selector is a link (`?path=sgai&ad=tampered`): picking one
 reloads the page on that scenario, so the stream starts again. With no
