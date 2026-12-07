@@ -318,7 +318,9 @@ So nothing is red before the check finishes, in any scenario, with the
 steps open or closed; the milestones, the steps and the CR icon change
 together, since all read `last`; and in "Non-existent HAND ID" the delivery
 is teal while the check is red. After the ad everything stays, and the third
-milestone says "Last ad: …". When the next ad starts it all waits again.
+milestone says "Last ad: …". When the next ad starts it all waits again. An
+ad that ended before its check finished leaves it grey, saying so ("Last
+ad: it ended before its check finished.", "Not checked").
 
 Where this is not the design or the ticket:
 

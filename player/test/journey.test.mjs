@@ -131,6 +131,15 @@ test("the next ad is checked from scratch: the section waits again", () => {
   assert.deepEqual(chipsOf(view), ["Signed", "Signed", "Signed", "Pending", "Pending", "Waiting"]);
 });
 
+test("an ad that ended before its check finished: grey, and it does not say no ad has come", () => {
+  const view = journey(next(checking(), adEnded()), "ssai");
+  assert.deepEqual(tones(view.milestones), ["ok", "wait", "wait"]);
+  assert.equal(view.milestones[1].text, "The last ad reached the player.");
+  assert.equal(view.milestones[2].text, "Last ad: it ended before its check finished.");
+  assert.deepEqual(chipsOf(view), ["Signed", "Signed", "Signed", "Not checked", "Not checked", "Not checked"]);
+  assert.equal(view.steps[5].carry, "received vs signed");
+});
+
 test("a check that could not run: grey, neither green nor red", () => {
   const view = journey(checked(result({ type04: fact("type04", { match: null, inHand: null }) }, { permission: "unknown" })), "ssai");
   assert.deepEqual(tones(view.milestones), ["ok", "wait", "wait"]);

@@ -37,7 +37,8 @@ const VERDICT_TONE = { verified: "ok", notVerified: "bad", couldntCheck: "wait" 
 
 const ids = (n) => (n === 1 ? "1 ID" : `${n} IDs`);
 
-// Before a check finishes: no ad yet, or the ad is here and being checked
+// With no result to show: no ad yet, the ad is here and being checked, or
+// the ad ended before its check finished
 const PENDING = {
   delivery: { text: "The ad has not reached the player yet.", chip: "Pending", tone: "wait" },
   check: {
@@ -50,11 +51,21 @@ const CHECKING = {
   check: { ...PENDING.check, text: "Checking the IDs of this ad." },
 };
 
+const UNCHECKED = {
+  delivery: { ...PENDING.delivery, text: "The last ad reached the player.", chip: "Not checked" },
+  check: { ...PENDING.check, text: "Last ad: it ended before its check finished.", chip: "Not checked" },
+};
+
+function waiting(state) {
+  if (state.ad) return CHECKING;
+  return state.phase === "adEnded" ? UNCHECKED : PENDING;
+}
+
 // The delivery and the check as the section shows them. After the ad, the
 // check's sentence says it is the last ad's.
 function results(state) {
   const { last } = state;
-  if (!last) return state.ad ? CHECKING : PENDING;
+  if (!last) return waiting(state);
   return {
     delivery: { text: last.delivery.sentence, chip: last.delivery.chip, tone: DELIVERY_TONE[last.delivery.state] },
     check: {
