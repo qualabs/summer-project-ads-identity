@@ -147,6 +147,7 @@ test("legitimate ad: verified, the delivery kept the IDs, every row says Match",
   assert.equal(s.manifest, MANIFEST);
   assert.deepEqual(s.last, {
     verdict: "verified",
+    count: 3,
     banner: "The talent IDs in this stream are the ones the producer signed.",
     delivery: { state: "kept", sentence: "The IDs travelled with the ad to the player.", chip: "3 IDs" },
     check: {
@@ -164,6 +165,7 @@ test("non-existent HAND ID: the delivery kept the IDs, and the check fails", () 
   assert.deepEqual(s.problems, ["the Type 04 is not in HAND"]);
   assert.deepEqual(s.last, {
     verdict: "notVerified",
+    count: 3,
     banner: "A talent ID in this ad does not exist in HAND, so it cannot be validated.",
     delivery: { state: "kept", sentence: "The IDs travelled with the ad to the player.", chip: "3 IDs" },
     check: {
@@ -181,6 +183,7 @@ test("swapped HAND ID: the delivery changed an ID, and the check fails", () => {
   assert.deepEqual(s.ids.map((r) => [r.result, r.signed]), [["Match", null], ["Match", null], ["Differs", SIGNED_04]]);
   assert.deepEqual(s.last, {
     verdict: "notVerified",
+    count: 3,
     banner: "A talent ID in this stream exists in HAND, but it is not the one the producer signed.",
     delivery: { state: "changed", sentence: "One ID was swapped on the way for another one that exists in HAND.",
                 chip: "1 ID swapped" },
@@ -202,6 +205,12 @@ test("an ID changed on the way to one HAND does not have: the delivery says so, 
     state: "changed", sentence: "One ID was changed on the way to one that does not exist in HAND.", chip: "1 ID changed",
   });
   assert.equal(s.last.check.sentence, "1 ID does not exist in HAND: validation failed.");
+});
+
+test("the result says how many IDs the ad had", () => {
+  const { type04, ...two } = HAND;
+  const twoIds = { type01: fact("type01"), type02: fact("type02") };
+  assert.equal(checked(result({}, { ids: twoIds }), ad({ hand: two })).last.count, 2);
 });
 
 test("the sentences count the IDs", () => {
@@ -417,6 +426,7 @@ test("an ad whose IDs can't be read is not verified, with no IDs to list", () =>
   assert.deepEqual(s.ids, []);
   assert.deepEqual(s.last, {
     verdict: "notVerified",
+    count: 0,
     banner: "The talent IDs of this ad could not be read.",
     delivery: { state: "changed", sentence: "The ad's talent IDs did not reach the player in a form it can read.",
                 chip: "Unreadable" },
