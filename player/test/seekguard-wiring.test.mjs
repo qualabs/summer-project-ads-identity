@@ -31,9 +31,11 @@ const AD = { id: "ad-1", startTime: 8, duration: 12 };
 function guarded(...ads) {
   const video = new FakeVideo();
   const events = [];
-  const guard = guardSeeks(video, (text, kind) => events.push([text, kind]));
+  const ended = []; // where the video was each time the guard said an ad ended
+  const guard = guardSeeks(video, (text, kind) => events.push([text, kind]),
+                           () => ended.push(video.currentTime));
   ads.forEach((r) => guard.addBreak(r));
-  return { video, guard, events, texts: () => events.map(([text]) => text) };
+  return { video, guard, events, ended, texts: () => events.map(([text]) => text) };
 }
 
 test("an ad with a position is guarded, and the event says where it is", () => {
@@ -200,4 +202,49 @@ test("reset forgets the ads and where the viewer was going", () => {
   guard.addBreak(AD);
   video.playTo(26);
   assert.equal(video.currentTime, 26);
+});
+
+test("playback running through the ad's end says the ad ended, once", () => {
+  const { video, ended } = guarded(AD);
+  video.playTo(8);
+  video.playTo(19.9);
+  assert.deepEqual(ended, []);
+  video.playTo(20.1);
+  video.playTo(21);
+  assert.deepEqual(ended, [20.1]);
+});
+
+test("the ad ended is said before the seek the viewer was waiting for", () => {
+  const { video, ended } = guarded(AD);
+  video.playTo(2);
+  video.currentTime = 25;
+  video.playTo(19.9);
+  video.playTo(20.1);
+  assert.deepEqual(ended, [20.1]);
+  assert.equal(video.currentTime, 25);
+});
+
+test("a video that ends inside the ad says the ad ended", () => {
+  const { video, ended } = guarded(AD);
+  video.playTo(19);
+  video.end();
+  assert.equal(ended.length, 1);
+});
+
+test("playing the programme, or seeking inside the ad, does not say the ad ended", () => {
+  const { video, ended } = guarded(AD);
+  video.playTo(7);
+  video.playTo(9);
+  video.currentTime = 15;
+  video.currentTime = 10;
+  assert.deepEqual(ended, []);
+});
+
+test("without a listener for the ad's end the guard works as before", () => {
+  const video = new FakeVideo();
+  const guard = guardSeeks(video);
+  guard.addBreak(AD);
+  video.playTo(19.9);
+  video.playTo(20.1);
+  assert.equal(guard.breaks[0].played, true);
 });
