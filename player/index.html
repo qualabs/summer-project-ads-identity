@@ -31,8 +31,22 @@
   </header>
 
   <main class="screen">
-    <video id="video" controls muted playsinline></video>
+    <video id="video" muted playsinline></video>
     <p class="notice label" id="notice" hidden></p>
+    <div class="controls" id="controls" hidden>
+      <button type="button" id="play" aria-label="Play">
+        <svg class="when-paused" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5l11 7-11 7z"></path></svg>
+        <svg class="when-playing" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z"></path></svg>
+      </button>
+      <span class="time" id="position">0:00</span>
+      <div class="seek">
+        <span class="track"></span>
+        <span class="fill" id="fill"></span>
+        <span id="marks"></span>
+        <input type="range" id="seek" min="0" max="0" step="1" value="0" aria-label="Seek">
+      </div>
+      <span class="time" id="duration">0:00</span>
+    </div>
   </main>
 
   <section class="debug" id="debug" hidden>
@@ -48,6 +62,7 @@
 <script type="module">
 import { createPlayer } from "./player.js";
 import { pickScenario, scenarioSources, selectors } from "./scenarios.js";
+import { clock, seekTarget, timeline } from "./timeline.js";
 
 // What the pipeline wrote is in out/ when the repo is served locally, and at
 // the root once infra/upload.sh published it (the bucket has no out/ level).
@@ -108,11 +123,50 @@ function onAd(ad) {
     ad.error ? "bad" : "ad");
 }
 
+// The page's own controls. What the bar shows, and where a seek on it goes,
+// is timeline.js: the programme's bar, or the ad's while an ad plays, the
+// same on both paths. A seek only sets the video's time: the seek guard
+// (SSAI) or hls.js (SGAI) decides whether the ad can be left.
+function showControls(video, player) {
+  const now = () => ({ time: video.currentTime, duration: video.duration, breaks: player.breaks,
+                       interstitial: player.interstitial(), cues: player.cues() });
+  function render() {
+    const bar = timeline(now());
+    const done = bar.duration ? Math.min(1, bar.position / bar.duration) : 0;
+    $("controls").dataset.mode = bar.mode;
+    $("controls").dataset.playing = String(!video.paused);
+    $("play").setAttribute("aria-label", video.paused ? "Play" : "Pause");
+    $("position").textContent = clock(bar.position);
+    $("duration").textContent = clock(bar.duration);
+    $("fill").style.width = `${done * 100}%`;
+    $("seek").max = bar.duration;
+    $("seek").value = bar.position;
+    $("seek").setAttribute("aria-valuetext",
+      `${bar.mode === "ad" ? "Ad, " : ""}${clock(bar.position)} of ${clock(bar.duration)}`);
+    $("marks").replaceChildren(...bar.marks.map((at) => {
+      const mark = document.createElement("span");
+      mark.className = "mark";
+      mark.style.left = `${at * 100}%`;
+      return mark;
+    }));
+  }
+  const toggle = () => (video.paused ? video.play() : video.pause());
+  $("play").addEventListener("click", toggle);
+  video.addEventListener("click", toggle);
+  $("seek").addEventListener("input", () => { video.currentTime = seekTarget(now(), Number($("seek").value)); });
+  for (const type of ["timeupdate", "durationchange", "play", "pause", "seeking", "seeked", "ended", "emptied"]) {
+    video.addEventListener(type, render);
+  }
+  $("controls").hidden = false;
+  render();
+}
+
 $("debug").hidden = !DEBUG;
 if (scenario.src) {
   const ids = await (await fetch("../ids.json")).json();
   const player = createPlayer($("video"), { schemes: ids.svta2053.schemes, onAd, onEvent });
   window.__hls = player.hls;
+  showControls($("video"), player);
   player.load(scenario.src);
 } else {
   $("notice").textContent = "No stream for this scenario";

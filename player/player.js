@@ -81,11 +81,19 @@ export function createPlayer(video, { schemes, onAd, onEvent = () => {} }) {
   readInterstitials(hls, reader, guard, onEvent);
   hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) onEvent(`Fatal error: ${d.details}`, "bad"); });
 
+  // SGAI, for the page's control bar (timeline.js): while an interstitial
+  // plays the video element is the ad's, and the breaks are on the
+  // programme's timeline.
+  let interstitial = false;
+  hls.on(Hls.Events.INTERSTITIAL_STARTED, () => { interstitial = true; });
+  hls.on(Hls.Events.INTERSTITIAL_ENDED, () => { interstitial = false; });
+
   watchCues(video, onEvent);
   video.addEventListener("timeupdate", () => reader.playbackAt(hls.playingDate));
 
   return {
     load(src) {
+      interstitial = false;
       reader.reset();
       guard.reset();
       // Attach first: hls.js only turns DATERANGEs into cues if the media is
@@ -95,5 +103,9 @@ export function createPlayer(video, { schemes, onAd, onEvent = () => {} }) {
     },
     hls,
     breaks: guard.breaks,
+    // An SGAI interstitial has the video
+    interstitial: () => interstitial,
+    // Where the SGAI interstitials are, in seconds of the programme
+    cues: () => (hls.interstitialsManager?.events ?? []).map((e) => e.startTime),
   };
 }

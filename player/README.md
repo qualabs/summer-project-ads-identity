@@ -38,7 +38,9 @@ system), one part at a time. What it has today:
 - **Header**: the Qualabs logo and "Ads identity demo", the title, and two
   selectors: **Ad path** (SSAI / SGAI) and **Ad delivered** (Signed ad /
   Tampered ad). The four combinations are the four demo scenarios.
-- **Player**: the video at full width, still with the browser's controls.
+- **Player**: the video at full width, with the page's own controls over its
+  bottom edge: play or pause, the clock, the seek bar and the duration (see
+  "The controls").
 
 Each option of a selector is a link (`?path=sgai&ad=tampered`): picking one
 reloads the page on that scenario, so the stream starts again. With no
@@ -73,9 +75,36 @@ through a second callback, so their result is ready when the ad starts.
 - `seekguard.js`: on SSAI, what a seek does around the ad (see "The ad can't
   be skipped"): the decision, and `guardSeeks`, which applies it to the video
 - `svta2053.js`: decodes the payload and sorts the identifiers by scheme
+- `timeline.js`: what the control bar shows (the programme's bar, or the
+  ad's) and where in the video a seek on it goes. No DOM and no hls.js
 - `test/`: hand-written playlists with placeholder IDs (`10.23/AAAA-…`), and
-  the unit tests of `scenarios.js`, `adreader.js`, `seekguard.js` and
-  `svta2053.js`
+  the unit tests of `scenarios.js`, `adreader.js`, `seekguard.js`,
+  `timeline.js` and `svta2053.js`
+
+## The controls
+
+The page has its own control bar instead of the browser's, so that the
+viewer can't tell the two paths apart by it: a play or pause button, the
+position, a seek bar and the duration. The video starts muted, as before,
+and the bar has no volume or full-screen button (the design has none).
+
+The bar is the programme's, and while an ad plays it is the ad's: the clock
+counts from 0 to the ad's duration and the played part is orange. On the
+programme's bar an orange dot marks where each ad is. `timeline.js` gives
+the same bar for the same moment on both paths, from two different videos:
+
+| Path | The video | The programme's bar | The ad's bar |
+|---|---|---|---|
+| SSAI | One video, the ad stitched in | The video's time without the ads (`player.breaks`, the seek guard's) | The time since the ad's start |
+| SGAI | The programme; during an interstitial the element is the ad's alone | The video's own | The video's own (`player.interstitial()`), the ads marked from hls.js's list of interstitials (`player.cues()`) |
+
+The seek bar is a range input (mouse, touch and keyboard: the arrow keys
+move it one second), drawn over by the track, the played part and the marks.
+A seek only sets the video's time (`seekTarget`): whether the ad can be left
+is still decided by `seekguard.js` on SSAI and by hls.js on SGAI. On the
+ad's own bar a seek to the very end stops a quarter of a second short of
+it, so it stays in the ad and the ad then ends by playing. A click on the
+video plays or pauses it.
 
 ## The ad can't be skipped
 
@@ -110,8 +139,9 @@ Limits:
 - **The client enforces it, not the stream.** In SSAI VOD every content
   segment is in the playlist from the start, so another player, or this one
   with the guard removed, can still skip the ad.
-- The seek bar still shows the whole video during the ad (the browser's own
-  controls): a seek out of the ad is undone, not prevented. In SGAI the bar is the ad's.
+- A seek over an ad from the programme's bar is not prevented but answered:
+  the ad plays first. During the ad the bar is the ad's on both paths, so
+  there is nowhere on it to leave the ad to.
 - A playlist without `EXT-X-PROGRAM-DATE-TIME` gives the DATERANGE no position
   in the video: the ad is not guarded, and the Events list says so.
 - An ad's own playlist loaded by `?src=` is all ad: no seeking until it has
@@ -157,7 +187,9 @@ tells a player problem from an infra one.
 
 Unit tests (Node 22, no dependencies): the scenarios and the selectors'
 options, the seek guard's decisions, the guard
-on a stand-in video, the reading of a playlist's ads, and the SVTA2053
+on a stand-in video, the reading of a playlist's ads, the control bar
+(`timeline.test.mjs`: the programme's and the ad's bar on both paths, the
+marks, where a seek goes), and the SVTA2053
 decoder (`svta2053.test.mjs`: which DATERANGEs are the signal, the payloads
 it accepts and refuses, MediaTailor's `custom_vast_data`, the sorting by
 scheme).
@@ -269,3 +301,22 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   `from < b.start` → `<=` in `decideSeek`. With `from === b.start` the ad
   already counts as playing (the check before it), so the two never give
   different answers. The tests sit on every other edge.
+- The page's own controls, tried in the browser at 800 px and at 375 px
+  (nothing overflows, the button and the bar are 44 px high). On
+  `test/ssai.m3u8` the programme's bar is 0:16 long (the video is 28 s), with
+  the dot at its half; a seek to 0:13 on it plays the ad first, on the ad's
+  bar (0:00 to 0:12), and then goes on to 0:13. Space on the button plays,
+  and the right arrow on the bar moves one second. On `test/sgai.m3u8` the
+  same bar and dot; a seek to 0:13 starts the interstitial and the bar
+  becomes the ad's, seeks inside the ad land where asked, and a seek to its
+  end ends it. Touch was not tried: the bar is a range input, which the
+  browser handles, but no touch device was used.
+- One difference between the paths is left: after an ad started by a seek
+  over it, SSAI goes on to the position asked for (the seek guard's
+  `resume`), and SGAI resumes at the break (hls.js). The controls don't
+  change either rule.
+- hls.js lists the interstitials before any of them plays
+  (`hls.interstitialsManager.events`, each with its `startTime` on the
+  programme's timeline): that is where the SGAI marks come from.
+- crapper puts every function of `timeline.js` at CRAP 4 or less; mutator
+  kills its mutants.

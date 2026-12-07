@@ -124,3 +124,20 @@ test("the clock is minutes and seconds", () => {
   assert.equal(clock(600), "10:00");
   assert.equal(clock(NaN), "0:00");
 });
+
+test("an ad at the programme's first or last instant is marked at the bar's ends", () => {
+  assert.deepEqual(timeline({ time: 0, duration: 16, cues: [0, 16] }).marks, [0, 1]);
+});
+
+test("marks are placed on a programme shorter than a second too", () => {
+  assert.deepEqual(timeline({ time: 0, duration: 0.5, cues: [0.25] }).marks, [0.5]);
+});
+
+test("a programme with no duration yet has no marks", () => {
+  assert.deepEqual(timeline({ time: 0, duration: NaN, cues: [0] }).marks, []);
+});
+
+test("SSAI seek at the ad's first instant is on the ad's bar, at its end on the programme's", () => {
+  assert.equal(seekTarget(ssai(8), 3), 11);
+  assert.equal(seekTarget(ssai(20), 13), 25);
+});
