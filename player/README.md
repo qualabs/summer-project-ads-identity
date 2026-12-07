@@ -55,6 +55,13 @@ parts. Until then the ads the player reported are in `window.__ads`, and
 happens, and each ad with its IDs when it starts. It stays on from one
 scenario to the next.
 
+What those parts will draw is already decided: the page keeps one state
+(`pagestate.js`, see "The state of the page"), in `window.__page`, with its
+phase on the page's root (`data-phase`) and, with `?debug=1`, a "Page: …"
+line in the Events list at each change. The check behind it is mocked: 1.5 s
+after the ad starts it passes on a signed-ad scenario and on any `?src=`
+stream, and fails with one differing ID on a tampered-ad scenario.
+
 Nothing is checked yet. The permission check (HAND registry) and the
 signature check (remote C2PA manifest) plug into `onAd(ad)` in `index.html`.
 `onAd` runs when the ad starts, but the IDs are read earlier (in SGAI, as far
@@ -77,9 +84,49 @@ through a second callback, so their result is ready when the ad starts.
 - `svta2053.js`: decodes the payload and sorts the identifiers by scheme
 - `timeline.js`: what the control bar shows (the programme's bar, or the
   ad's) and where in the video a seek on it goes. No DOM and no hls.js
+- `pagestate.js`: what the page shows, from what the player reports (see
+  "The state of the page"). No DOM and no hls.js
 - `test/`: hand-written playlists with placeholder IDs (`10.23/AAAA-…`), and
-  the unit tests of `scenarios.js`, `adreader.js`, `seekguard.js`,
-  `timeline.js` and `svta2053.js`
+  the unit tests of the modules above, all but `player.js`
+
+## The state of the page
+
+The new page (the overlay on the video, the Content Credentials panel, the
+"How the IDs travel" section) shows one state, so its parts can't disagree
+and none shows a result the player has not reached. `pagestate.js` decides
+it: the page gives each thing that happens to `next(state, event)` and draws
+the state it gets back.
+
+| Event | Where it comes from | Phase after it |
+|---|---|---|
+| `adStarted(ad)` | `onAd(ad)` | `checking`; `notVerified` at once if the ad's IDs can't be read |
+| `checkFinished(ad, result)` | the check of that ad | `verified` or `notVerified` |
+| `adEnded()` | `onAdEnd()` of `createPlayer` | `adEnded` |
+| `reset()` | the page loads another stream | `programme`, as at the start |
+
+The state has the phase, the ad that is playing, its HAND IDs as rows (one
+per ID the ad carries, by type, each with "Match" or "Differs" once the check
+is done, and the signed ID of a row that differs when the check knows it),
+the verdict in one sentence, and the last ad's result, which stays after the
+ad ends.
+
+- **No failure before the check.** While an ad is `checking` there is no
+  verdict, no row has a result, and the last ad's result is empty, so the
+  page has nothing red to show, also on a tampered ad.
+- **A result is matched to its ad** by the object `onAd` gave, not by its
+  IDs: two ads may carry the same ones. A result for an ad that is not
+  playing is kept and shown when that ad starts, since a check may start
+  when the IDs are read, ahead of the ad.
+- **The check is mocked** until the player's real ones exist: `mockCheck(ad,
+  "legit" | "tampered")` says every ID matches, or that one differs (the last
+  type the ad carries, which is the one `ad-packaging/` changes by default).
+  It does not know the signed ID, which is in the manifest: that row has
+  none.
+
+`onAdEnd()` is called when the interstitial ends (SGAI) or when playback
+runs through the end of the ad's DATERANGE (SSAI: the seek guard knows where
+the ad is). On SSAI an ad with no position in the video (a playlist without
+`EXT-X-PROGRAM-DATE-TIME`) is not guarded, so nothing says it ended.
 
 ## The controls
 
@@ -187,7 +234,9 @@ tells a player problem from an infra one.
 
 Unit tests (Node 22, no dependencies): the scenarios and the selectors'
 options, the seek guard's decisions, the guard
-on a stand-in video, the reading of a playlist's ads, the control bar
+on a stand-in video, the reading of a playlist's ads, the state of the page
+(`pagestate.test.mjs`: each phase, each change from one to the next, and that
+nothing reports a failure before the check finishes), the control bar
 (`timeline.test.mjs`: the programme's and the ad's bar on both paths, the
 marks, where a seek goes), and the SVTA2053
 decoder (`svta2053.test.mjs`: which DATERANGEs are the signal, the payloads
@@ -301,6 +350,17 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   `from < b.start` → `<=` in `decideSeek`. With `from === b.start` the ad
   already counts as playing (the check before it), so the two never give
   different answers. The tests sit on every other edge.
+- `pagestate.js` and `onAdEnd`, tried in the browser with `?debug=1`:
+  `?src=test/ssai.m3u8` gives "Page: checking" when the ad starts (8.3 s),
+  "verified" 1.5 s later and "adEnded" at 21.0 s, just past the ad's end,
+  with the last ad's sentence. A copy of `test/sgai.m3u8` in the place of
+  the SGAI tampered stream (`?path=sgai&ad=tampered`) gives "checking" with
+  no result on any row, then "notVerified" with one ID that differs, then
+  "adEnded" when the interstitial ends. The real tampered streams are not
+  tried: they need the deployment. crapper puts every function of
+  `pagestate.js` at CRAP 3 or less; mutator kills its mutants but one, which
+  no test can kill (`ad.hand ?? {}` → `||`: `hand` is an object or missing,
+  never another falsy value).
 - The page's own controls, tried in the browser at 800 px and at 375 px
   (nothing overflows, the button and the bar are 44 px high). On
   `test/ssai.m3u8` the programme's bar is 0:16 long (the video is 28 s), with

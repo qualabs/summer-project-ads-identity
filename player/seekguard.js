@@ -112,6 +112,7 @@ function advance(g, t) {
   g.last = t;
   if (!done.length) return;
   g.event("Ad played: seeking works again", "ad");
+  done.forEach(() => g.onAdEnd());
   if (g.resume === null) return;
   const to = g.resume;
   g.resume = null;
@@ -121,13 +122,14 @@ function advance(g, t) {
 }
 
 // Guard the seeks of a video element. onEvent(text, kind) gets each decision.
+// onAdEnd() is called when playback runs through the end of a guarded ad.
 // Returns
 //   breaks                the guarded ads, {start, end, played}
 //   addBreak(dateRange)   guard the ad of a DATERANGE of the main playlist
 //   setInterstitial(on)   an SGAI interstitial started or ended
 //   reset()               a new stream: no ads, playback at 0
-export function guardSeeks(video, onEvent = () => {}) {
-  const g = { video, event: onEvent, breaks: [], ...START };
+export function guardSeeks(video, onEvent = () => {}, onAdEnd = () => {}) {
+  const g = { video, event: onEvent, onAdEnd, breaks: [], ...START };
   video.addEventListener("seeking", () => onSeeking(g));
   video.addEventListener("timeupdate", () => { if (!video.seeking) advance(g, video.currentTime); });
   video.addEventListener("ended", () => advance(g, Infinity));
