@@ -3,115 +3,125 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ads Identity player</title>
-<style>
-  :root { --bg:#f6f7f9; --card:#fff; --text:#1b1f24; --muted:#5b6470; --line:#dde1e6;
-          --ok:#1a7f37; --bad:#c62828; --accent:#2457c5; --ad:#9a3412; --todo:#8a6d00; }
-  * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); }
-  main { max-width:1100px; margin:0 auto; padding:20px 16px; display:grid; gap:16px; grid-template-columns:1fr; }
-  @media (min-width: 900px) { main { grid-template-columns: 1.2fr 1fr; } }
-  h1 { font-size:20px; margin:0 0 4px; } h2 { font-size:15px; margin:0 0 8px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px; min-width:0; }
-  video { width:100%; background:#000; border-radius:6px; }
-  .muted { color:var(--muted); font-size:13px; }
-  .sources { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
-  .sources a { font-size:13px; padding:4px 10px; border:1px solid var(--line); border-radius:6px; color:var(--text); text-decoration:none; background:#fff; }
-  .sources a[aria-current=true] { background:var(--accent); color:#fff; border-color:var(--accent); }
-  table { width:100%; border-collapse:collapse; font-size:13px; }
-  td { padding:4px 6px; border-top:1px solid var(--line); vertical-align:top; word-break:break-all; }
-  td:first-child { white-space:nowrap; color:var(--muted); width:1%; }
-  .ad { border-left:3px solid var(--ad); padding:8px 10px; margin:10px 0; background:#fdf3ee; }
-  .ad.error { border-color:var(--bad); background:#fdecec; }
-  .bad { color:var(--bad); font-size:13px; margin-top:4px; }
-  .ev { font-size:13px; border-left:3px solid var(--line); padding:3px 8px; margin:4px 0; }
-  .ev.ad-ev { border-color:var(--ad); } .ev.bad-ev { border-color:var(--bad); }
-  #ads:empty::before { content:"Nothing yet: the IDs show up when the ad starts."; color:var(--muted); font-size:13px; }
-  code { font-size:12px; }
-</style>
+<title>Ads identity demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,400;0,500;0,600;0,700;1,600&family=Manrope:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="./page.css">
 </head>
 <body>
-<main>
-  <section class="card" style="grid-column:1/-1">
-    <h1>Ads Identity player</h1>
-    <div class="muted">The talent IDs (HAND) signed into the ad reach the player, whichever way the ad is inserted.</div>
-    <nav class="sources" id="sources"></nav>
-  </section>
+<div class="page">
+  <header class="header">
+    <div class="brand">
+      <img src="./qualabs-logo.svg" alt="Qualabs">
+      <span class="rule" aria-hidden="true"></span>
+      <span class="label">Ads identity demo</span>
+    </div>
+    <h1>Talent IDs, from the signed ad <em>to the player</em></h1>
+    <div class="selectors">
+      <div class="selector">
+        <span class="label" id="path-label">Ad path</span>
+        <nav class="segmented" id="path" aria-labelledby="path-label"></nav>
+      </div>
+      <div class="selector">
+        <span class="label" id="ad-label">Ad delivered</span>
+        <nav class="segmented" id="ad" aria-labelledby="ad-label"></nav>
+      </div>
+    </div>
+  </header>
 
-  <section class="card">
+  <main class="screen">
     <video id="video" controls muted playsinline></video>
-    <h2 style="margin-top:14px">Events</h2>
+    <p class="notice label" id="notice" hidden></p>
+  </main>
+
+  <section class="debug" id="debug" hidden>
+    <h2>Events</h2>
     <div id="events"></div>
   </section>
 
-  <section class="card">
-    <h2>IDs received with the ad</h2>
-    <div id="ads"></div>
-  </section>
-</main>
+  <footer class="footer">
+    <span>A proof of concept built by</span>
+    <img src="./qualabs-logo.svg" alt="Qualabs">
+  </footer>
+</div>
 
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.6.15/dist/hls.min.js"
         integrity="sha384-iZBI1/lW9u8FcBjxuQ8nPTsU7TXhZNtzkV8H3gQHSTgz+VYQoKWqGlBHqhO84alJ"
         crossorigin="anonymous"></script>
 <script type="module">
 import { createPlayer } from "./player.js";
+import { pickScenario, scenarioSources, selectors } from "./scenarios.js";
 
 // What the pipeline wrote is in out/ when the repo is served locally, and at
 // the root once infra/upload.sh published it (the bucket has no out/ level).
 const LOCAL = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 const OUT = LOCAL ? "../out" : "..";
-// The demo shows the legit ad through both paths. The stream MediaTailor
-// stitched has a URL only the deployment knows: infra/upload.sh writes it in
-// streams.json, next to this page ({"ssai": {"legit": url, …}}). Without that
-// file there is no SSAI button. Anything else (the tampered ad, the packaged
-// ad on its own, the test playlists) loads by ?src=<url>.
+// The streams MediaTailor stitched have URLs only the deployment knows:
+// infra/upload.sh writes them in streams.json, next to this page. Without
+// that file the SSAI options can't be picked.
 const streams = await fetch("./streams.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
-const SOURCES = [
-  // sgai/make_sgai.py: the content playlist plus an interstitial (vast-2-sgai)
-  ["SGAI · HLS Interstitials", `${OUT}/sgai/legit.m3u8`],
-  // MediaTailor: the ad stitched into the stream
-  ...(streams.ssai?.legit ? [["SSAI · MediaTailor", streams.ssai.legit]] : []),
-];
-const src = new URLSearchParams(location.search).get("src") || SOURCES[0][1];
 
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+const params = new URLSearchParams(location.search);
+const sources = scenarioSources(streams, OUT);
+const scenario = pickScenario(params, sources);
+// ?debug=1 shows the events as they happen, and stays on from one scenario
+// to the next.
+const DEBUG = params.has("debug");
+
 const $ = (id) => document.getElementById(id);
-$("sources").innerHTML = SOURCES.map(([label, s]) =>
-  `<a href="?src=${encodeURIComponent(s)}" aria-current="${s === src}">${esc(label)}</a>`).join("");
-const t = () => $("video").currentTime.toFixed(2);
+
+function renderSelector(nav, options) {
+  nav.replaceChildren(...options.map((o) => {
+    const el = document.createElement(o.available ? "a" : "span");
+    el.textContent = o.label;
+    if (o.available) {
+      el.href = o.href + (DEBUG ? "&debug=1" : "");
+      el.setAttribute("aria-current", String(o.current));
+    } else {
+      el.setAttribute("aria-disabled", "true");
+      el.title = "No stream for this scenario";
+    }
+    return el;
+  }));
+}
+const options = selectors(scenario, sources);
+renderSelector($("path"), options.path);
+renderSelector($("ad"), options.ad);
+
 function onEvent(text, kind) {
+  if (!DEBUG) return;
   const div = document.createElement("div");
-  div.className = "ev" + (kind === "ad" ? " ad-ev" : kind === "bad" ? " bad-ev" : "");
-  div.innerHTML = `<span class="muted">t=${t()}s</span> ${esc(text)}`;
+  div.className = "ev" + (kind ? ` ${kind}` : "");
+  const t = document.createElement("span");
+  t.className = "t";
+  t.textContent = `t=${$("video").currentTime.toFixed(2)}s `;
+  div.append(t, text);
   $("events").prepend(div);
 }
 
-const LABEL = { type01: "HAND Type 01", type02: "HAND Type 02", type04: "HAND Type 04" };
+// The ads as the player reported them. Nothing on the page shows them yet:
+// the chips and the Content Credentials panel are the next pieces. With
+// ?debug=1 each one is a line of the events.
+window.__ads = [];
 function onAd(ad) {
-  const div = document.createElement("div");
-  if (ad.error) {
-    div.className = "ad error";
-    div.innerHTML = `<b>Ad</b> · ${esc(ad.path)}<div class="bad">Unreadable: ${esc(ad.error)}</div>`;
-  } else {
-    const rows = [
-      ["Read from", ad.path],
-      ["Ad-ID", ad.adId ?? "—"],
-      ...Object.entries(ad.hand).sort().map(([k, v]) => [LABEL[k] ?? k, v]),
-      ...(ad.eidr ? [["Content EIDR", ad.eidr]] : []),
-    ];
-    div.className = "ad";
-    div.innerHTML = `<b>Ad</b> · ${ad.duration ?? "?"} s
-      <table>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>`;
-  }
-  $("ads").append(div);
   window.__ads.push(ad);
+  onEvent(ad.error
+    ? `Ad unreadable (${ad.path}): ${ad.error}`
+    : `Ad (${ad.path}): Ad-ID ${ad.adId ?? "—"}, HAND ${JSON.stringify(ad.hand)}` + (ad.eidr ? `, content EIDR ${ad.eidr}` : ""),
+    ad.error ? "bad" : "ad");
 }
 
-window.__ads = [];
-const ids = await (await fetch("../ids.json")).json();
-const player = createPlayer($("video"), { schemes: ids.svta2053.schemes, onAd, onEvent });
-window.__hls = player.hls;
-player.load(src);
+$("debug").hidden = !DEBUG;
+if (scenario.src) {
+  const ids = await (await fetch("../ids.json")).json();
+  const player = createPlayer($("video"), { schemes: ids.svta2053.schemes, onAd, onEvent });
+  window.__hls = player.hls;
+  player.load(scenario.src);
+} else {
+  $("notice").textContent = "No stream for this scenario";
+  $("notice").hidden = false;
+}
 </script>
 </body>
 </html>
