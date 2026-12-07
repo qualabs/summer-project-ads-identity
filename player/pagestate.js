@@ -35,6 +35,9 @@
 //                check     {sentence, after, step: {text, note, chip}}:
 //                          milestone 3 during the ad and after it, and step 6
 //   early      results of checks that finished before their ad started
+//   panelOpen  whether the Content Credentials panel shows once the check
+//              is done. Open for every ad, so it shows by itself; the CR
+//              icon closes and reopens it
 //
 // A check's result is what the player's checks say about one ad, per ID:
 //   signature   "valid" | "invalid" | "unknown"
@@ -56,6 +59,7 @@ export const COULDNT_CHECK = "Couldn't check";
 
 export const START = Object.freeze({
   phase: "programme", ad: null, ids: [], signature: null, manifest: null, problems: [], last: null, early: [],
+  panelOpen: true,
 });
 
 // The events. The ad is the object onAd got: a result is matched to its ad
@@ -63,6 +67,7 @@ export const START = Object.freeze({
 export const adStarted = (ad) => ({ type: "adStarted", ad });
 export const checkFinished = (ad, result) => ({ type: "checkFinished", ad, result });
 export const adEnded = () => ({ type: "adEnded" });
+export const panelToggled = () => ({ type: "panelToggled" }); // a click on the CR icon
 export const reset = () => ({ type: "reset" }); // a new stream
 
 const label = (type) => `Type ${type.slice("type".length)}`;
@@ -250,7 +255,7 @@ const NO_AD = { ad: null, ids: [], signature: null, manifest: null, problems: []
 
 function onAdStarted(state, { ad }) {
   const early = state.early.find((e) => e.ad === ad);
-  const playing = { ...state, ...NO_AD, phase: "checking", ad, ids: rows(ad), last: null,
+  const playing = { ...state, ...NO_AD, phase: "checking", ad, ids: rows(ad), last: null, panelOpen: true,
                     early: state.early.filter((e) => e !== early) };
   if (ad.error) return { ...playing, phase: UNREADABLE.verdict, ids: [], last: UNREADABLE };
   return early ? checked(playing, early.result) : playing;
@@ -266,10 +271,14 @@ function onCheckFinished(state, { ad, result }) {
 
 const onAdEnded = (state) => (state.ad ? { ...state, ...NO_AD, phase: "adEnded" } : state);
 
+// The CR icon is there only while an ad plays
+const onPanelToggled = (state) => (state.ad ? { ...state, panelOpen: !state.panelOpen } : state);
+
 const HANDLERS = {
   adStarted: onAdStarted,
   checkFinished: onCheckFinished,
   adEnded: onAdEnded,
+  panelToggled: onPanelToggled,
   reset: () => START,
 };
 
