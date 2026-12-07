@@ -61,6 +61,7 @@
         crossorigin="anonymous"></script>
 <script type="module">
 import { adEnded, adStarted, checkFinished, mockCheck, next, START } from "./pagestate.js";
+import { checkPermission } from "./hand.js";
 import { createPlayer } from "./player.js";
 import { pickScenario, scenarioSources, selectors } from "./scenarios.js";
 import { clock, seekTarget, timeline } from "./timeline.js";
@@ -140,11 +141,33 @@ function check(ad) {
   setTimeout(() => dispatch(checkFinished(ad, mockCheck(ad, scenario.ad))), MOCK_CHECK_MS);
 }
 
+// The permission check (hand.js) starts when the ad is read, before it plays,
+// and its result is kept on the ad (ad.permission). With ?debug=1 it is a
+// line of the events. It does not feed the page state yet: the verdict is
+// still the mock above.
+const permission = new WeakMap(); // ad -> Promise of the result
+function onRead(ad) {
+  if (ad.error) return;
+  const check = checkPermission(ad.hand);
+  permission.set(ad, check);
+  check.then((r) => {
+    ad.permission = r;
+    onEvent(`Permission check (HAND registry): ${summary(r)}`, r.ok === null ? undefined : r.ok ? "ad" : "bad");
+  });
+}
+const summary = (r) => r.ok === null ? `couldn't check (${r.error})`
+                     // Says only what was compared: no Type 01 in the stream, no Type 01 claim
+                     : r.ok ? `passed: the ${r.compared.join(" and ")} ${r.compared.length > 1 ? "match" : "matches"}`
+                              + ` the Type 02 in HAND, consent ${r.registry.consentStatus}`
+                     : `failed (${r.problems.join("; ")})`;
+
 // The ads as the player reported them. With ?debug=1 each one is a line of
 // the events.
 window.__ads = [];
 function onAd(ad) {
   window.__ads.push(ad);
+  // Usually started already, when the ad was read
+  if (!ad.error && !permission.has(ad)) onRead(ad);
   dispatch(adStarted(ad));
   if (!ad.error) check(ad);
   onEvent(ad.error
@@ -195,7 +218,7 @@ $("debug").hidden = !DEBUG;
 if (scenario.src) {
   const ids = await (await fetch("../ids.json")).json();
   const player = createPlayer($("video"), {
-    schemes: ids.svta2053.schemes, onAd, onAdEnd: () => dispatch(adEnded()), onEvent,
+    schemes: ids.svta2053.schemes, onRead, onAd, onAdEnd: () => dispatch(adEnded()), onEvent,
   });
   render(state);
   window.__hls = player.hls;
