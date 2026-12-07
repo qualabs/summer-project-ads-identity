@@ -36,15 +36,16 @@ multi-variant stream (MediaTailor's output) loads one playlist per rendition.
 system), one part at a time. What it has today:
 
 - **Header**: the Qualabs logo and "Ads identity demo", the title, and two
-  selectors: **Ad path** (SSAI / SGAI) and **Ad delivered** (Signed ad /
-  Tampered ad). The four combinations are the four demo scenarios.
+  selectors: **Ad path** (SSAI / SGAI) and **Scenario** (Legitimate ad /
+  Non-existent HAND ID / Swapped HAND ID). The six combinations are the six
+  demo scenarios (see "The three scenarios").
 - **Player**: the video at full width, with the page's own controls over its
   bottom edge: play or pause, the clock, the seek bar and the duration (see
   "The controls").
 
-Each option of a selector is a link (`?path=sgai&ad=tampered`): picking one
-reloads the page on that scenario, so the stream starts again. With no
-parameters the page opens on SSAI with the signed ad, or on SGAI when there
+Each option of a selector is a link (`?path=sgai&scenario=swapped`): picking
+one reloads the page on that scenario, so the stream starts again. With no
+parameters the page opens on SSAI with the legitimate ad, or on SGAI when there
 is no `streams.json`. An option whose scenario has no stream can't be picked.
 `?src=<url>` still loads any other stream; then no option is marked.
 
@@ -58,16 +59,16 @@ scenario to the next.
 What those parts will draw is already decided: the page keeps one state
 (`pagestate.js`, see "The state of the page"), in `window.__page`, with its
 phase on the page's root (`data-phase`) and, with `?debug=1`, a "Page: …"
-line in the Events list at each change. The check behind it is mocked: 1.5 s
-after the ad starts it passes on a signed-ad scenario and on any `?src=`
-stream, and fails with one differing ID on a tampered-ad scenario.
+line in the Events list at each change. The check behind it is mocked
+(`mockcheck.js`): 1.5 s after the ad starts it gives the result of the
+scenario picked, and it passes on any `?src=` stream.
 
 The permission check (HAND registry) runs for real, from `onRead(ad)`, which
 the player calls as soon as an ad's IDs are read, ahead of the ad (see
 "Permission check"); the page state does not use its result yet. The
 signature check (remote C2PA manifest) is not built yet.
 
-- `scenarios.js`: the four scenarios. Which stream each one loads, which one
+- `scenarios.js`: the six scenarios. Which stream each one loads, which one
   the page's URL asks for, and what the two selectors show. No DOM
 - `page.css`: the page's styles. The design system's colours, spacing, radii
   and fonts are its CSS variables (Poppins for the title and the text,
@@ -87,9 +88,29 @@ signature check (remote C2PA manifest) is not built yet.
   ad's) and where in the video a seek on it goes. No DOM and no hls.js
 - `pagestate.js`: what the page shows, from what the player reports (see
   "The state of the page"). No DOM and no hls.js
+- `mockcheck.js`: the result of each scenario's check, until the real checks
+  feed the page (#120). It goes away then
 - `test/`: hand-written playlists with placeholder IDs (`10.23/AAAA-…`, not in
   HAND, so their permission check fails), and the unit tests of the modules
   above, all but `player.js`
+
+## The three scenarios
+
+The second selector picks what happened to the ad's HAND IDs. What differs
+between the three is whether an ID changed on the way, and whether HAND has
+it:
+
+| Scenario | What happened | Delivery | Check |
+|---|---|---|---|
+| **Legitimate ad** | The IDs that arrive are the signed ones, and HAND has them | kept | verified |
+| **Non-existent HAND ID** | The IDs that arrive are the signed ones, but HAND does not have one of them | kept | not verified |
+| **Swapped HAND ID** | One ID was replaced on the way by another one HAND has | changed | not verified |
+
+There are two packaged ads today (the signed one and the tampered one), so
+both failing scenarios load the tampered ad's stream and the mocked check
+tells them apart. An ad of its own for each is #145. The tampered ad is in
+fact neither of the two: its changed ID is not the signed one **and** is not
+in HAND. The state has that case too (see below); the mock does not show it.
 
 ## The state of the page
 
@@ -102,28 +123,104 @@ the state it gets back.
 | Event | Where it comes from | Phase after it |
 |---|---|---|
 | `adStarted(ad)` | `onAd(ad)` | `checking`; `notVerified` at once if the ad's IDs can't be read |
-| `checkFinished(ad, result)` | the check of that ad | `verified` or `notVerified` |
+| `checkFinished(ad, result)` | the checks of that ad | `verified`, `notVerified` or `couldntCheck` |
 | `adEnded()` | `onAdEnd()` of `createPlayer` | `adEnded` |
 | `reset()` | the page loads another stream | `programme`, as at the start |
 
-The state has the phase, the ad that is playing, its HAND IDs as rows (one
-per ID the ad carries, by type, each with "Match" or "Differs" once the check
-is done, and the signed ID of a row that differs when the check knows it),
-the verdict in one sentence, and the last ad's result, which stays after the
-ad ends.
+### The result the state takes
 
-- **No failure before the check.** While an ad is `checking` there is no
-  verdict, no row has a result, and the last ad's result is empty, so the
-  page has nothing red to show, also on a tampered ad.
+One object per ad, with what the checks say about each ID. It is the shape
+proposed for the player's checks (#113), so #120 only swaps the mock for
+them:
+
+```js
+{
+  signature: "valid" | "invalid" | "unknown",   // the manifest's signature
+  ids: {                                         // one entry per type the stream or the manifest has
+    type01: { id: "10.23/AAAA-…", signed: "10.23/AAAA-…", match: true, inHand: true },
+    type02: { … },
+    type04: { … },
+  },
+  permission: "ok" | "failed" | "unknown",      // consent and the Type 02's links in HAND
+  problems: ["the Type 04 is not in HAND", …],   // the checks' reasons
+  manifest: { signer, issuedOn, app },           // each a value or null
+}
+```
+
+`id` is the ID the stream carried (null if only the manifest has that type),
+`signed` the one in the signed manifest. `match` is null when they were not
+compared (the signature is invalid or unknown), `inHand` is null when the
+registry did not answer.
+
+The state is worked out from these facts only, never from the name of the
+scenario.
+
+### From the result to the page
+
+**Each row** (`ids`: `{type, label, id, result, signed}`), first rule that
+applies. A known failure wins over a check that did not run:
+
+| `match` | `inHand` | Row |
+|---|---|---|
+| any | `false` | Not in HAND |
+| `false` | `true` or `null` | Differs, with the signed ID when the check knows it |
+| `null` | `true` or `null` | Couldn't check |
+| `true` | `null` | Couldn't check |
+| `true` | `true` | Match |
+
+An ID the producer signed that the stream does not carry gets a row with no
+ID, "Differs" and the signed one. An ID of the ad the result says nothing
+about is "Couldn't check".
+
+**The whole ad** (`last`, kept after the ad ends):
+
+| Part | Values | Rule |
+|---|---|---|
+| `delivery.state` (milestone 2, steps 4 and 5) | `kept` | every `match` is true |
+| | `changed` | a `match` is false |
+| | `unknown` | neither: something was not compared |
+| `verdict`, also the phase (CR icon, banner, milestone 3, step 6) | `verified` | the signature is valid, every ID matches and is in HAND, and the permission is ok |
+| | `notVerified` | anything failed |
+| | `couldntCheck` | nothing failed, but something could not run. An ad with no IDs to check is here too, not verified |
+
+So the delivery and the check are two results: "Non-existent HAND ID" is
+`kept` and `notVerified`.
+
+`last` also has the sentences: `banner` (the panel), `delivery.sentence` and
+`delivery.chip` (milestone 2, steps 4 and 5), `check.sentence` and
+`check.after` (milestone 3, during the ad and after it) and `check.step`
+(step 6: `text`, `note`, `chip`). Those of the three scenarios are the
+design's (#118, #119). Of several failures the sentences name the first one
+the checks meet: the signature, the comparison, the look-up in HAND, the
+permission.
+
+The state also passes on `signature`, `manifest` and `problems` for the
+panel, while the ad plays.
+
+- **No failure before the check.** While an ad is `checking` no row has a
+  result and `last` is empty, so the page has nothing red to show, in any
+  scenario.
 - **A result is matched to its ad** by the object `onAd` gave, not by its
   IDs: two ads may carry the same ones. A result for an ad that is not
   playing is kept and shown when that ad starts, since a check may start
   when the IDs are read, ahead of the ad.
-- **The check is mocked** until the player's real ones exist: `mockCheck(ad,
-  "legit" | "tampered")` says every ID matches, or that one differs (the last
-  type the ad carries, which is the one `ad-packaging/` changes by default).
-  It does not know the signed ID, which is in the manifest: that row has
-  none.
+- **The check is mocked** until #120: `mockCheck(ad, scenario)` gives the
+  result of the scenario picked. The ID that fails is the last type the ad
+  carries, which is the one `ad-packaging/` changes by default. The mock
+  reads no manifest: `manifest` has only nulls, and the swapped ID has no
+  signed one, so its row has no second line.
+
+**Not in the design**, and so to be agreed (#144's "to decide"):
+
+- `couldntCheck` is a third state, neither green nor red. What the CR icon
+  and the banner look like in it is for #118 and #119.
+- An ID changed on the way to one HAND does not have (today's tampered ad):
+  the row says "Not in HAND", the delivery is `changed` ("One ID was changed
+  on the way to one that does not exist in HAND.").
+- The sentences for an invalid signature, a failed permission, a check that
+  could not run and an unreadable ad are ours, written after the design's.
+- With an invalid signature the state still passes on `manifest`: whether
+  the panel shows "Signed by" then is for #118.
 
 `onAdEnd()` is called when the interstitial ends (SGAI) or when playback
 runs through the end of the ad's DATERANGE (SSAI: the seek guard knows where
@@ -234,7 +331,7 @@ python -m http.server 8090 --bind ::1
 
 Open `http://localhost:8090/player/`. The two selectors pick the scenario:
 
-| Ad path | Source (Signed ad, Tampered ad) | What it shows |
+| Ad path | Source (the signed ad, the tampered ad) | What it shows |
 |---|---|---|
 | SSAI | `ssai.legit`, `ssai.tampered` in `streams.json` | The content stream with the ad stitched by MediaTailor. [infra/upload.sh](../infra/upload.sh) writes `streams.json` next to the page (`{"ssai": {"legit": "<url>", "tampered": "<url>"}}`, git-ignored); without it the SSAI options can't be picked. The URL has `aws.adSignalingEnabled=true`, without which MediaTailor writes no DATERANGE (see "What we found"), and `ads.ad=legit` or `ads.ad=tampered`, which picks the ad: the tampered one has a changed HAND ID in the VAST, so in the DATERANGE |
 | SGAI | `../out/sgai/legit.m3u8`, `../out/sgai/tampered.m3u8` | The SGAI path ([sgai/](../sgai/README.md)): the content stream with an interstitial → vast-2-sgai → the packaged ad's playlist with the DATERANGE. Needs vast-2-sgai and the ad server reachable |
@@ -264,8 +361,10 @@ tells a player problem from an infra one.
 Unit tests (Node 22, no dependencies): the scenarios and the selectors'
 options, the seek guard's decisions, the guard
 on a stand-in video, the reading of a playlist's ads, the state of the page
-(`pagestate.test.mjs`: each phase, each change from one to the next, and that
-nothing reports a failure before the check finishes), the control bar
+(`pagestate.test.mjs`: each phase, each change from one to the next, every
+row result, the three scenarios with their sentences, and that nothing
+reports a failure before the check finishes), the mocked check
+(`mockcheck.test.mjs`), the control bar
 (`timeline.test.mjs`: the programme's and the ad's bar on both paths, the
 marks, where a seek goes), and the SVTA2053
 decoder (`svta2053.test.mjs`: which DATERANGEs are the signal, the payloads
@@ -398,6 +497,18 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   `pagestate.js` at CRAP 3 or less; mutator kills its mutants but one, which
   no test can kill (`ad.hand ?? {}` → `||`: `hand` is an object or missing,
   never another falsy value).
+- The three scenarios (#144), tried in the browser with `?debug=1` on SGAI,
+  with a copy of `test/sgai.m3u8` in the place of `out/sgai/legit.m3u8` and
+  `tampered.m3u8`. Legitimate ad: "checking" when the ad starts, "verified"
+  1.5 s later with three rows "Match" and the delivery kept, then "adEnded"
+  with "Last ad: all 3 IDs matched what was signed.". Non-existent HAND ID:
+  "notVerified" with the last row "Not in HAND" and the delivery kept.
+  Swapped HAND ID: "notVerified" with the last row "Differs", no signed ID
+  (the mock has none) and the delivery changed. At 375 px the three options
+  of the selector wrap to two lines inside it; nothing overflows. **Not
+  seen:** SSAI and the real streams, which need the deployment. Nothing
+  draws the state yet (#118, #119), so this is `window.__page` and the
+  Events list, not the page's look.
 - The page's own controls, tried in the browser at 800 px and at 375 px
   (nothing overflows, the button and the bar are 44 px high). On
   `test/ssai.m3u8` the programme's bar is 0:16 long (the video is 28 s), with
