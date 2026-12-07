@@ -46,6 +46,7 @@
         integrity="sha384-iZBI1/lW9u8FcBjxuQ8nPTsU7TXhZNtzkV8H3gQHSTgz+VYQoKWqGlBHqhO84alJ"
         crossorigin="anonymous"></script>
 <script type="module">
+import { adEnded, adStarted, checkFinished, mockCheck, next, START } from "./pagestate.js";
 import { createPlayer } from "./player.js";
 import { pickScenario, scenarioSources, selectors } from "./scenarios.js";
 
@@ -96,12 +97,41 @@ function onEvent(text, kind) {
   $("events").prepend(div);
 }
 
-// The ads as the player reported them. Nothing on the page shows them yet:
-// the chips and the Content Credentials panel are the next pieces. With
-// ?debug=1 each one is a line of the events.
+// The state of the page (pagestate.js): the one place that says whether the
+// page is on the programme, checking an ad or showing a verdict. Everything
+// the page draws reads it in render(); nothing else decides it.
+let state = START;
+function dispatch(event) {
+  state = next(state, event);
+  render(state);
+}
+// Nothing draws the state yet: the chips, the CR icon, the Content Credentials
+// panel and the "How the IDs travel" section are the next pieces. The phase
+// is on the page's root for their styles, and with ?debug=1 it is a line of
+// the events.
+function render(s) {
+  window.__page = s;
+  document.querySelector(".page").dataset.phase = s.phase;
+  onEvent(`Page: ${s.phase}` + (s.verdict ? `. ${s.verdict}` : "") + (s.last && !s.ad ? `. ${s.last.sentence}` : ""),
+          s.phase === "notVerified" ? "bad" : undefined);
+}
+
+// Until the player's real checks exist the result is mocked, from the
+// scenario and not from the ad: "verified" for the signed ad, one differing
+// ID for the tampered one. A stream loaded by ?src= is no scenario, so it
+// always passes. The wait stands in for the time a real check takes.
+const MOCK_CHECK_MS = 1500;
+function check(ad) {
+  setTimeout(() => dispatch(checkFinished(ad, mockCheck(ad, scenario.ad))), MOCK_CHECK_MS);
+}
+
+// The ads as the player reported them. With ?debug=1 each one is a line of
+// the events.
 window.__ads = [];
 function onAd(ad) {
   window.__ads.push(ad);
+  dispatch(adStarted(ad));
+  if (!ad.error) check(ad);
   onEvent(ad.error
     ? `Ad unreadable (${ad.path}): ${ad.error}`
     : `Ad (${ad.path}): Ad-ID ${ad.adId ?? "—"}, HAND ${JSON.stringify(ad.hand)}` + (ad.eidr ? `, content EIDR ${ad.eidr}` : ""),
@@ -111,7 +141,10 @@ function onAd(ad) {
 $("debug").hidden = !DEBUG;
 if (scenario.src) {
   const ids = await (await fetch("../ids.json")).json();
-  const player = createPlayer($("video"), { schemes: ids.svta2053.schemes, onAd, onEvent });
+  const player = createPlayer($("video"), {
+    schemes: ids.svta2053.schemes, onAd, onAdEnd: () => dispatch(adEnded()), onEvent,
+  });
+  render(state);
   window.__hls = player.hls;
   player.load(scenario.src);
 } else {

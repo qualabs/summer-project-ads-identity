@@ -53,6 +53,13 @@ parts. Until then the ads the player reported are in `window.__ads`, and
 happens, and each ad with its IDs when it starts. It stays on from one
 scenario to the next.
 
+What those parts will draw is already decided: the page keeps one state
+(`pagestate.js`, see "The state of the page"), in `window.__page`, with its
+phase on the page's root (`data-phase`) and, with `?debug=1`, a "Page: …"
+line in the Events list at each change. The check behind it is mocked: 1.5 s
+after the ad starts it passes on a signed-ad scenario and on any `?src=`
+stream, and fails with one differing ID on a tampered-ad scenario.
+
 Nothing is checked yet. The permission check (HAND registry) and the
 signature check (remote C2PA manifest) plug into `onAd(ad)` in `index.html`.
 `onAd` runs when the ad starts, but the IDs are read earlier (in SGAI, as far
@@ -74,8 +81,7 @@ through a second callback, so their result is ready when the ad starts.
   be skipped"): the decision, and `guardSeeks`, which applies it to the video
 - `svta2053.js`: decodes the payload and sorts the identifiers by scheme
 - `pagestate.js`: what the page shows, from what the player reports (see
-  "The state of the page"). No DOM and no hls.js. Not used by `index.html`
-  yet: the page of the new design brings it in
+  "The state of the page"). No DOM and no hls.js
 - `test/`: hand-written playlists with placeholder IDs (`10.23/AAAA-…`), and
   the unit tests of the modules above, all but `player.js`
 
@@ -312,11 +318,14 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   `from < b.start` → `<=` in `decideSeek`. With `from === b.start` the ad
   already counts as playing (the check before it), so the two never give
   different answers. The tests sit on every other edge.
-- `pagestate.js` and `onAdEnd`, tried in the browser on a throwaway page that
-  feeds `createPlayer` into `next` with the mocked check: `test/ssai.m3u8`
-  gives `checking` when the ad starts (8.3 s), the verdict, and `adEnded` at
-  21.0 s, just past the ad's end; `test/sgai.m3u8` gives the same three when
-  the interstitial starts and ends. crapper puts every function of
+- `pagestate.js` and `onAdEnd`, tried in the browser with `?debug=1`:
+  `?src=test/ssai.m3u8` gives "Page: checking" when the ad starts (8.3 s),
+  "verified" 1.5 s later and "adEnded" at 21.0 s, just past the ad's end,
+  with the last ad's sentence. A copy of `test/sgai.m3u8` in the place of
+  the SGAI tampered stream (`?path=sgai&ad=tampered`) gives "checking" with
+  no result on any row, then "notVerified" with one ID that differs, then
+  "adEnded" when the interstitial ends. The real tampered streams are not
+  tried: they need the deployment. crapper puts every function of
   `pagestate.js` at CRAP 3 or less; mutator kills its mutants but one, which
   no test can kill (`ad.hand ?? {}` → `||`: `hand` is an object or missing,
-  never another falsy value). The demo page does not use the module yet.
+  never another falsy value).
