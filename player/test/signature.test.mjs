@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  checkSignature, compareWithManifest, judgeSignature, manifestUrl, signedHand,
+  checkSignature, compareWithManifest, judgeSignature, manifestInfo, manifestUrl, signedHand,
 } from "../signature.js";
 
 const T01 = "10.23/AAAA-0000-0000-0000-0001";
@@ -155,4 +155,47 @@ test("checkSignature: a network error or an unreadable file is 'couldn't check'"
   const r = await checkSignature(AD, { base: "../out", fetchImpl: server({ [URL_]: store() }), read: broken });
   assert.equal(r.ok, null);
   assert.match(r.error, /no C2PA manifest/);
+  assert.equal(r.signed, null);
+  assert.equal(r.manifest, null);
+});
+
+// The fields of the signed ad's manifest as c2pa-web reads it: the test
+// certificate's signature has no time.
+const withDetails = (s, details) => {
+  Object.assign(s.manifests[s.active_manifest], details);
+  return s;
+};
+const SIGNED_AD = {
+  signature_info: { alg: "Es256", issuer: "C2PA Test Signing Cert", common_name: "C2PA Signer" },
+  claim_generator_info: [{ name: "IdentityWG-HAND-PoC", version: "0.1" }],
+};
+
+test("manifestInfo: the signer, the app, and no time on the test certificate", () => {
+  assert.deepEqual(manifestInfo(withDetails(store(), SIGNED_AD)),
+    { signer: "C2PA Test Signing Cert", issuedOn: null, app: "IdentityWG-HAND-PoC 0.1" });
+});
+
+test("manifestInfo: the signing time when there is one, and an older claim_generator", () => {
+  const s = withDetails(store(), { signature_info: { issuer: "Producer", time: "2026-11-20T10:00:00+00:00" },
+                                   claim_generator: "c2patool/0.9" });
+  assert.deepEqual(manifestInfo(s), { signer: "Producer", issuedOn: "2026-11-20T10:00:00+00:00", app: "c2patool/0.9" });
+});
+
+test("manifestInfo: nothing known is null", () => {
+  assert.deepEqual(manifestInfo(store()), { signer: null, issuedOn: null, app: null });
+  assert.deepEqual(manifestInfo({}), { signer: null, issuedOn: null, app: null });
+});
+
+test("checkSignature: gives the signed IDs and the manifest's details", async () => {
+  const s = withDetails(store(), SIGNED_AD);
+  const r = await checkSignature(AD, { base: "../out", fetchImpl: server({ [URL_]: s }), read });
+  assert.deepEqual(r.signed, HAND);
+  assert.equal(r.manifest.signer, "C2PA Test Signing Cert");
+});
+
+test("checkSignature: a bad signature still gives what the manifest says, not compared", async () => {
+  const s = store({ failure: ["claimSignature.mismatch"], success: [] });
+  const r = await checkSignature(AD, { base: "../out", fetchImpl: server({ [URL_]: s }), read });
+  assert.deepEqual(r.signed, HAND);
+  assert.equal(r.match.ok, null);
 });

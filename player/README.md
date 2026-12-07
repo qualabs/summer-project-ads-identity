@@ -90,6 +90,8 @@ signature check"); the page state does not use their results yet.
   `onRead(ad)` as soon as an ad is read and `onAd(ad)` (same object) when the
   ad starts playing. It takes the playlist as plain objects, so it runs
   without hls.js
+- `checks.js`: both checks for one ad, joined into the result per ID the page
+  state takes (see "The result per ID"). No DOM
 - `hand.js`: the permission check (see "Permission check")
 - `seekguard.js`: on SSAI, what a seek does around the ad (see "The ad can't
   be skipped"): the decision, and `guardSeeks`, which applies it to the video
@@ -390,20 +392,20 @@ and passes the ad only if:
 - its `licensedHuman` is the Type 01 that came with the ad (when one did)
 - its `consent.consentStatus` is `consented`
 
-When the Type 04 doesn't match, the player looks it up too, so the result says
-which it is: "the Type 04 is not in HAND" (an ID HAND doesn't have, like the
-tampered ad's) or "the Type 04 is in HAND, but it is not the Type 02's
-productionEntity" (a real ID that belongs to something else).
+Every ID the ad carries is looked up, in parallel (three Retrieves for an ad
+with a Type 01, 02 and 04), and the result says for each whether HAND has it
+(`inHand`: true, false, or null when the registry didn't answer for it). So
+when the Type 04 doesn't match, the result says which it is: "the Type 04 is
+not in HAND" (an ID HAND doesn't have, like the tampered ad's) or "the Type 04
+is in HAND, but it is not the Type 02's productionEntity" (a real ID that
+belongs to something else). If only the Type 02 can't be looked up, the
+check is "couldn't check", and `inHand` still says what the other lookups
+found.
 
 The check starts when the IDs are read (`onRead`), not when the ad starts
 (`onAd`), so in SGAI it has as long as hls.js buffers ahead (about 30 s on the
-deployed stream) and in SSAI the whole programme before the break. Its result
-is kept on the ad (`ad.permission`, in `window.__ads`), and with `?debug=1`
-the Events list says when it finished, with the reasons when it failed. The
-ad plays either way.
-
-It does not feed the page state yet: the verdict is still the mock (see
-"The state of the page"). The signature check starts there too.
+deployed stream) and in SSAI the whole programme before the break. The ad
+plays either way. Its result goes into the result per ID (see below).
 
 ## The signature check
 
@@ -428,11 +430,56 @@ manifest. The tampered ad has the legit ad's Ad-ID, so it is compared with the
 manifest the producer signed: signature ✓, IDs ✗. No Ad-ID, or no manifest
 for it (404), or a file c2pa-js can't read: "couldn't check", not ✗.
 
-For now the result is only in the `?debug=1` events ("Signature check: …")
-and in `ad.signature` (`window.__ads`); the Content Credentials panel will
-show it. It starts in `onRead`, like the permission check. It does not feed the page
-state yet: the verdict there is still `mockCheck` (see "The state of the
-page").
+The result also gives the IDs the manifest has (`signed`, even when the
+signature failed: they are then not compared) and what the panel shows of the
+manifest (`manifest`): "Signed by" is the certificate's issuer, "App or device
+used" the claim generator's name and version, and "Issued on" the
+signature's time. The test certificate's signature has no time (no timestamp
+authority), so "Issued on" is null for the signed ad today. It starts in
+`onRead`, like the permission check, and its result goes into the result per
+ID.
+
+## The result per ID
+
+`checks.js` runs both checks for one ad in parallel (`checkAd(ad, {base})`)
+and joins them into the result `pagestate.js` takes (see "The state of the
+page"), with the facts per HAND ID:
+
+```js
+{
+  signature: "valid" | "invalid" | "unknown",
+  ids: { type04: { id, signed, match, inHand }, … },   // each type the stream or the manifest has
+  permission: "ok" | "failed" | "unknown",
+  problems: [ … ],                                      // the checks' reasons, and why one couldn't run
+  manifest: { signer, issuedOn, app },
+}
+```
+
+| Field | Comes from | null when |
+|---|---|---|
+| `signature` | step 1 of the signature check | ("unknown") the manifest couldn't be fetched or read |
+| `ids[t].id` | the SVTA2053 `EXT-X-DATERANGE` | only the manifest has that type |
+| `ids[t].signed` | the manifest's `org.hand-id.identity` | the manifest wasn't read, or has no such type |
+| `ids[t].match` | `id` is `signed` | not compared: the signature is invalid or unknown |
+| `ids[t].inHand` | the registry lookup of `id` | the registry didn't answer, or the stream has no such ID |
+| `permission` | the permission check | ("unknown") the registry didn't answer for the Type 02 |
+| `manifest` | the manifest's signature info and claim generator | each value the manifest doesn't have |
+
+No verdict here: the page state works out the rows, the delivery and the
+verdict from these facts. What the three scenarios give:
+
+| Scenario | `match` | `inHand` | Rows in the page state |
+|---|---|---|---|
+| Legitimate ad | all true | all true | Match ×3 |
+| Non-existent HAND ID (the tampered ad: its Type 04 changed to one HAND doesn't have) | Type 04 false | Type 04 false | Match, Match, Not in HAND |
+| Swapped HAND ID (another talent's real, consistent IDs) | all false | all true | Differs ×3, each with its signed ID |
+
+The result is kept on the ad (`ad.checks`, in `window.__ads`), and with
+`?debug=1` it is a line of the Events list ("Checks: signature valid;
+permission failed; Type 04 ≠ signed, not in HAND; …", with the reasons). It
+does not feed the page state yet: the verdict there is still `mockCheck`
+until #120 dispatches `checkFinished(ad, result)` with it. The page state
+already keeps a result that arrives before its ad starts.
 
 ## The ad can't be skipped
 
@@ -529,13 +576,27 @@ marks, where a seek goes), and the SVTA2053
 decoder (`svta2053.test.mjs`: which DATERANGEs are the signal, the payloads
 it accepts and refuses, MediaTailor's `custom_vast_data`, the sorting by
 scheme), the permission check (`hand.test.mjs`, with a stand-in for the
-registry) and the signature check (`signature.test.mjs`, with a stand-in for
-c2pa-js: which codes pass, the comparison, legit, tampered, swapped, and
-each "couldn't check").
+registry: every ID looked up, `inHand` per ID), the signature check
+(`signature.test.mjs`, with a stand-in for c2pa-js: which codes pass, the
+comparison, legit, tampered, swapped, the signed IDs and the manifest's
+details, and each "couldn't check") and the result per ID (`checks.test.mjs`:
+the three scenarios, each "couldn't check", an ID only the stream or only the
+manifest has, and each scenario's result read by `pagestate.js`).
 
 The signature check needs a manifest in `out/c2pa/`: `package_ad.py` writes
 the signed ad's. The test playlists carry the same Ad-ID with placeholder
-IDs, so against it they show signature ✓ and IDs ✗. To see both ✓, sign a
+IDs, so against it they show every ID ≠ signed and not in HAND. To see the
+signed ad's own result with the real registry, run in the browser's console
+on the page, served locally:
+
+```js
+const { checkAd } = await import("/player/checks.js");
+const { hand } = await (await fetch("/out/bridge/hand_ids.json")).json();
+await checkAd({ adId: "QLAB0000001H", hand }, { base: "/out" });
+// and the tampered ad's: /out/bridge/tampered/hand_ids.json
+```
+
+To see both ✓ with the test playlists, sign a
 manifest with the test playlists' IDs and put it there (`c2patool <any mp4>
 -m <manifest with them> -s -o x.mp4` writes `x.c2pa`), then run
 `package_ad.py` again to put the real one back.

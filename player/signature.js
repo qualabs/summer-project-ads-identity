@@ -62,6 +62,20 @@ export function signedHand(store) {
   return hand;
 }
 
+// What the page's panel shows of the manifest: "Signed by", "Issued on" and
+// "App or device used". Each value or null when the manifest doesn't have it:
+// the test certificate's signature carries no time (no timestamp authority).
+export function manifestInfo(store) {
+  const active = store?.manifests?.[store?.active_manifest];
+  if (!active) return { signer: null, issuedOn: null, app: null };
+  const info = active.signature_info ?? {};
+  const generator = active.claim_generator_info?.[0];
+  const app = generator?.name
+    ? [generator.name, generator.version].filter(Boolean).join(" ")
+    : active.claim_generator ?? null;
+  return { signer: info.issuer ?? info.common_name ?? null, issuedOn: info.time ?? null, app };
+}
+
 // Step 2. Every ID the producer signed has to arrive as it was, and the
 // stream may carry no HAND ID the manifest doesn't have.
 export function compareWithManifest(hand, signed) {
@@ -100,14 +114,18 @@ export async function readStore(bytes) {
 }
 
 // The check for one ad. Never throws. Returns
-//   {ok, signature: {ok, problems}, match: {ok, problems}, error?, url?}
+//   {ok, signature: {ok, problems}, match: {ok, problems}, signed, manifest, error?, url?}
 // ok: true if both steps pass, false if one fails, null if it couldn't be
 // checked (no Ad-ID, the manifest didn't load or couldn't be read): then
 // signature.ok and match.ok are null too. If the signature fails, match.ok
 // is null: not compared.
+// signed: the HAND IDs in the manifest (signedHand), and manifest: its
+// details (manifestInfo); both null when the manifest wasn't read. For the
+// result per ID (checks.js).
 export async function checkSignature(ad, { base, fetchImpl = fetch, read = readStore } = {}) {
   const unknown = (error, url) => ({
     ok: null, error, url, signature: { ok: null, problems: [] }, match: { ok: null, problems: [] },
+    signed: null, manifest: null,
   });
   if (!ad?.adId) return unknown("the ad carries no Ad-ID, so there is no manifest to look up");
   const url = manifestUrl(base, ad.adId);
@@ -120,6 +138,7 @@ export async function checkSignature(ad, { base, fetchImpl = fetch, read = readS
     return unknown(`couldn't read the manifest: ${e.message}`, url);
   }
   const signature = judgeSignature(store);
-  const match = signature.ok ? compareWithManifest(ad.hand, signedHand(store)) : { ok: null, problems: [] };
-  return { ok: signature.ok && match.ok, url, signature, match };
+  const signed = signedHand(store);
+  const match = signature.ok ? compareWithManifest(ad.hand, signed) : { ok: null, problems: [] };
+  return { ok: signature.ok && match.ok, url, signature, match, signed, manifest: manifestInfo(store) };
 }
