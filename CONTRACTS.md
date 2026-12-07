@@ -6,11 +6,11 @@ stream, the same packaged ad and the same player. This file is the format each
 piece hands to the next one, so the two paths fit together without either one
 building its own copy.
 
-All four are **Frozen**: agreed by both path owners. A change needs both to
-agree and is made in the same commit as the code that changes it. Contracts 1
-to 3 describe what the code already does. 4 is half built: ad packaging
-publishes the manifest, the player doesn't read it yet; its open points are a
-proposal still to be agreed.
+Contracts 1 to 3 are **Frozen**: agreed by both path owners, and they
+describe what the code already does. A change needs both to agree and is made
+in the same commit as the code that changes it. Contract 4 is **Proposed**:
+ad packaging publishes the manifest, the player doesn't read it yet, and its
+open points are still to be agreed.
 
 | # | Contract | Written by | Read by | Status |
 |---|----------|------------|---------|--------|
