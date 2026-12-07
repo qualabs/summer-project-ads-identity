@@ -32,6 +32,8 @@
   --teal-text: #1d6b63;      /* "verified", and teal text on a light ground */
   --red-text: #b3261e;       /* "not verified" */
   --red-50: #fdecea;
+  --teal-200: #9fd3cc;       /* the border of a teal card */
+  --red-200: #e7a9a3;        /* the border of a red card */
   --line-strong: #dfe3e7;    /* the border of a card or a control */
   --divider: #c9ced8;
   --screen: #0e1118;         /* behind the video */
@@ -382,6 +384,110 @@ h1 em { font-style: italic; font-weight: 600; color: var(--teal-600); }
   color: #8a92a3;
 }
 
+/* "How the IDs travel": three milestones, and the six steps behind them */
+.journey {
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  background: var(--white);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+}
+.journey .head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+}
+.journey h2 { font-size: 20px; line-height: 1.15; color: var(--ink-900); }
+.journey .head button {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--white);
+  color: var(--ink-900);
+  font: 600 14px/1 var(--font-display);
+  cursor: pointer;
+}
+.journey .head button:hover { background: var(--line-200); }
+.journey .head button:focus-visible { outline: 2px solid var(--teal-600); outline-offset: 2px; }
+
+/* The arrow between two cards sits in the gap, on the second one */
+.milestones,
+.steps { list-style: none; display: grid; gap: var(--space-2) var(--space-6); }
+.milestones { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.steps { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.milestone,
+.step { position: relative; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--white); }
+.milestone + .milestone::before,
+.step + .step::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -21px;
+  width: 7px;
+  height: 7px;
+  border-top: 2.5px solid var(--ink-400);
+  border-right: 2.5px solid var(--ink-400);
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.milestone { padding: var(--space-4) 20px; display: flex; align-items: center; gap: 14px; }
+.milestone .mark {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--ink-400);
+  color: var(--white);
+}
+.milestone .words { min-width: 0; display: flex; flex-direction: column; gap: 2px; color: var(--ink-900); }
+.milestone .title { font-size: 16px; font-weight: 600; line-height: 1.25; }
+.milestone .text { font-size: 13px; line-height: 1.45; }
+.milestone[data-tone="ok"] { background: var(--teal-50); border-color: var(--teal-200); }
+.milestone[data-tone="ok"] .mark { background: var(--teal-text); }
+.milestone[data-tone="bad"] { background: var(--red-50); border-color: var(--red-200); }
+.milestone[data-tone="bad"] .mark { background: var(--red-text); }
+
+.step { padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); color: var(--ink-900); }
+.step .n { font-size: 11px; font-weight: 700; color: var(--ink-400); }
+.step .title { font-size: 15px; font-weight: 600; line-height: 1.25; }
+.step .text { flex: 1 1 auto; font-size: 12px; line-height: 1.45; }
+.step .carry { font-family: var(--font-id); font-size: 11px; overflow-wrap: anywhere; }
+.step .state {
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--line-200);
+  color: var(--ink-700);
+  font-size: 12px;
+  font-weight: 600;
+}
+.step[data-tone="ok"] .state { background: var(--teal-50); color: var(--teal-text); }
+.step[data-tone="bad"] { background: var(--red-50); border-color: var(--red-200); }
+.step[data-tone="bad"] .state { background: var(--white); color: var(--red-text); }
+/* The last step is the verdict: teal all over when it passed */
+.step[data-tone="ok"]:last-child { background: var(--teal-50); border-color: var(--teal-200); }
+.step[data-tone="ok"]:last-child .state { background: var(--white); }
+
+/* Too narrow for six in a row: three, with no arrows across the rows */
+@media (max-width: 1279px) {
+  .steps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+  .step + .step::before { content: none; }
+}
+/* Too narrow for the three milestones in a row: everything stacks */
+@media (max-width: 900px) {
+  .milestones,
+  .steps { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  .milestone + .milestone::before { content: none; }
+}
+
 /* ?debug=1: the events as they happen, newest first */
 .debug {
   padding: var(--space-5);
@@ -431,4 +537,5 @@ h1 em { font-style: italic; font-weight: 600; color: var(--teal-600); }
     padding: var(--space-3);
   }
   .credentials .head { justify-content: flex-start; padding-right: 52px; min-height: 40px; }
+  .journey { padding: var(--space-4); }
 }
