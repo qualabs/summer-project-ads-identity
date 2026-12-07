@@ -47,7 +47,10 @@ Each option of a selector is a link (`?path=sgai&scenario=swapped`): picking
 one reloads the page on that scenario, so the stream starts again. With no
 parameters the page opens on SSAI with the legitimate ad, or on SGAI when there
 is no `streams.json`. An option whose scenario has no stream can't be picked.
-`?src=<url>` still loads any other stream; then no option is marked.
+`?src=<url>` still loads any other stream; then no option is marked. A link
+from when the page had two ads still works: `?ad=legit` opens the legitimate
+ad and `?ad=tampered` opens "Swapped HAND ID", the one that shows an ID that
+differs as the tampered ad did.
 
 The page does not show the IDs of the ad yet: the chips over the video, the
 Content Credentials panel and the "How the IDs travel" section are the next
@@ -148,7 +151,8 @@ them:
 ```
 
 `id` is the ID the stream carried (null if only the manifest has that type),
-`signed` the one in the signed manifest. `match` is null when they were not
+`signed` the one in the signed manifest. The rows show the ID the player read
+from the DATERANGE, never the result's `id`. `match` is null when they were not
 compared (the signature is invalid or unknown), `inHand` is null when the
 registry did not answer.
 

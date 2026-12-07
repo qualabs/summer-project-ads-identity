@@ -18,6 +18,10 @@ const DEFAULT_SCENARIO = SCENARIOS[0][0];
 // apart; an ad of its own for each is #145.
 const AD = { legit: "legit", nonexistent: "tampered", swapped: "tampered" };
 
+// The page's ?ad= of when it had two ads, so a link from then still opens a
+// scenario of its kind: the tampered ad showed one ID that differs.
+const FORMER_AD = new Map([["legit", "legit"], ["tampered", "swapped"]]);
+
 const oneOf = (options, value) => (options.some(([key]) => key === value) ? value : null);
 const stream = (sources, path, scenario) => sources[path][AD[scenario]] ?? null;
 // SGAI has a stream for every ad (scenarioSources), so one is always found.
@@ -40,7 +44,7 @@ export function scenarioSources(streams, out) {
 export function pickScenario(params, sources) {
   const src = params.get("src");
   if (src) return { path: null, scenario: null, src };
-  const scenario = oneOf(SCENARIOS, params.get("scenario")) ?? DEFAULT_SCENARIO;
+  const scenario = oneOf(SCENARIOS, params.get("scenario")) ?? FORMER_AD.get(params.get("ad")) ?? DEFAULT_SCENARIO;
   const path = oneOf(PATHS, params.get("path")) ?? firstPathWith(sources, scenario);
   return { path, scenario, src: stream(sources, path, scenario) };
 }

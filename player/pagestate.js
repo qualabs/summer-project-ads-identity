@@ -41,7 +41,8 @@
 //   ids         {type01: {id, signed, match, inHand}, …}: the ID the stream
 //               carried, the one the producer signed, whether they are the
 //               same (null: not compared) and whether HAND has the stream's
-//               (null: the registry did not answer)
+//               (null: the registry did not answer). The rows take the ID
+//               from the ad, not from here
 //   permission  "ok" | "failed" | "unknown"
 //   problems    [reason, …]
 //   manifest    {signer, issuedOn, app}
@@ -74,11 +75,12 @@ const rows = (ad) =>
 
 // What the checks say about each ID, by type: the ad's own and any the
 // manifest has that the stream does not. An ID they say nothing about was
-// not checked.
+// not checked. The ID itself is always the one the stream carried, never the
+// result's: the page shows only what was read from the SVTA2053 DATERANGE.
 function facts(ad, result) {
   const said = result.ids ?? {};
   const all = [...new Set([...types(ad), ...Object.keys(said)])].sort();
-  return all.map((type) => ({ type, id: ad.hand?.[type] ?? null, signed: null, match: null, inHand: null, ...said[type] }));
+  return all.map((type) => ({ signed: null, match: null, inHand: null, ...said[type], type, id: ad.hand?.[type] ?? null }));
 }
 
 // A known failure wins over a check that did not run.

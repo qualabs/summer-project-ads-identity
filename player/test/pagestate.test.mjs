@@ -116,6 +116,11 @@ test("a differing ID whose signed value is not known has no signed ID", () => {
   assert.deepEqual(row, { type: "type04", label: "Type 04", id: HAND.type04, result: "Differs", signed: null });
 });
 
+test("a row's ID is the one the stream carried, whatever ID the result has for it", () => {
+  const s = checked(result({ type04: fact("type04", { id: SIGNED_04 }) }));
+  assert.equal(s.ids[2].id, HAND.type04);
+});
+
 test("an ID the producer signed that the stream does not carry gets a row of its own, with no ID", () => {
   const { type04, ...two } = HAND;
   const r = result({ type04: { id: null, signed: SIGNED_04, match: false, inHand: null } });

@@ -54,8 +54,16 @@ test("with no SSAI stream the page opens on SGAI", () => {
 test("a value that is not a path or a scenario counts as not given", () => {
   const sources = scenarioSources(STREAMS, "..");
   assert.deepEqual(pick("path=dash&scenario=missing", sources), pick("", sources));
-  // The parameter the page had when there were two ads
-  assert.deepEqual(pick("ad=tampered", sources), pick("", sources));
+  assert.deepEqual(pick("ad=constructor", sources), pick("", sources));
+});
+
+test("a link from when the page had two ads still opens a scenario of its kind", () => {
+  const sources = scenarioSources(STREAMS, "..");
+  // The tampered ad showed one ID that differs, as "Swapped HAND ID" does
+  assert.deepEqual(pick("path=sgai&ad=tampered", sources), pick("path=sgai&scenario=swapped", sources));
+  assert.deepEqual(pick("path=sgai&ad=legit", sources), pick("path=sgai&scenario=legit", sources));
+  // ?scenario= wins over it
+  assert.equal(pick("scenario=nonexistent&ad=legit", sources).scenario, "nonexistent");
 });
 
 test("a scenario asked for by name that has no stream loads nothing", () => {
