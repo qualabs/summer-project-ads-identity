@@ -64,6 +64,21 @@ test("retrieve: any other error throws", async () => {
   await assert.rejects(retrieve(T02, fakeFetch(500, {})), /500/);
 });
 
+test("retrieve: a 401 that isn't Unauthenticated (say, a token required) throws", async () => {
+  await assert.rejects(retrieve(T02, fakeFetch(401, { message: "Token required" })), /401: Token required/);
+});
+
+test("retrieve: a 404 (a wrong URL, answered with HTML) throws", async () => {
+  const html = { status: 404, ok: false, json: async () => { throw new SyntaxError("not JSON"); } };
+  await assert.rejects(retrieve(T02, async () => html), /404/);
+});
+
+test("checkPermission: a 404 is 'couldn't check', not 'not in HAND'", async () => {
+  const r = await checkPermission(HAND, fakeFetch(404, {}));
+  assert.equal(r.ok, null);
+  assert.deepEqual(r.problems, []);
+});
+
 test("readType02 takes the IDs and the consent", () => {
   assert.deepEqual(readType02(record()), {
     id: T02, type: "LicensedHumanLikeness", type01: T01, type04: T04,
@@ -74,6 +89,11 @@ test("readType02 takes the IDs and the consent", () => {
 test("IDs that match HAND, with consent: passes", () => {
   assert.deepEqual(compare(HAND, record()).problems, []);
   assert.equal(compare(HAND, record()).ok, true);
+});
+
+test("compared names what was checked: no Type 01 in the stream, only the Type 04", () => {
+  assert.deepEqual(compare(HAND, record()).compared, ["Type 04", "Type 01"]);
+  assert.deepEqual(compare({ type02: T02, type04: T04 }, record()).compared, ["Type 04"]);
 });
 
 test("a different Type 04 (the tampered ad): fails", () => {

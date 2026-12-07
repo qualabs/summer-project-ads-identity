@@ -141,7 +141,10 @@ function onRead(ad) {
   });
 }
 const summary = (r) => r.ok === null ? `couldn't check (${r.error})`
-                     : r.ok ? `passed, consent ${r.registry.consentStatus}` : `failed (${r.problems.join("; ")})`;
+                     // Says only what was compared: no Type 01 in the stream, no Type 01 claim
+                     : r.ok ? `passed: the ${r.compared.join(" and ")} ${r.compared.length > 1 ? "match" : "matches"}`
+                              + ` the Type 02 in HAND, consent ${r.registry.consentStatus}`
+                     : `failed (${r.problems.join("; ")})`;
 
 // The ads as the player reported them. With ?debug=1 each one is a line of
 // the events.

@@ -137,7 +137,7 @@ and passes the ad only if:
 - its `licensedHuman` is the Type 01 that came with the ad (when one did)
 - its `consent.consentStatus` is `consented`
 
-When the Type 04 doesn't match, the player looks it up too, so the panel says
+When the Type 04 doesn't match, the player looks it up too, so the result says
 which it is: "the Type 04 is not in HAND" (an ID HAND doesn't have, like the
 tampered ad's) or "the Type 04 is in HAND, but it is not the Type 02's
 productionEntity" (a real ID that belongs to something else).
@@ -281,8 +281,11 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   shows both moments ("SVTA2053 read from …", then "Ad playing").
 - The HAND registry needs no credentials for a Retrieve, and its CORS allows
   any origin (it echoes the request's `Origin`), so the player calls it
-  directly: no proxy. An ID it doesn't know comes back as 401
-  `Unauthenticated`, not 404; `hand.js` reads that as "not in HAND".
+  directly: no proxy. An ID it doesn't know comes back as 401 with
+  `{"message": "Unauthenticated"}`, not 404; `hand.js` reads only that as
+  "not in HAND". Any other answer is "couldn't check": another 401 (if the
+  registry started asking for a token), or a 404, which is a wrong URL (the
+  server answers it with an HTML page).
 - hls.js 1.6.15 resolves a relative `URI` in the asset list against the page,
   not against the asset list's URL. vast-2-sgai returns absolute URLs; the test
   asset list uses a path from the server root.
