@@ -33,6 +33,59 @@
   <main class="screen">
     <video id="video" muted playsinline></video>
     <p class="notice label" id="notice" hidden></p>
+
+    <!-- Over the video while an ad plays (overlay.js decides what) -->
+    <div class="chips" id="chips" hidden>
+      <span class="chip clock" id="chip-clock"></span>
+      <span class="chip" id="chip-path"></span>
+      <span class="chip" id="chip-adId"><span id="chip-adId-text"></span> <span class="id" id="chip-adId-id"></span></span>
+    </div>
+    <!-- Always in the page, so a screen reader hears the verdict when it comes -->
+    <p class="visually-hidden" id="announce" role="status"></p>
+    <button type="button" class="cr" id="cr" aria-controls="credentials" aria-expanded="false" hidden>
+      cr
+      <span class="badge" aria-hidden="true">
+        <svg class="when-verified" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg>
+        <svg class="when-notVerified" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+        <svg class="when-checking" width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><circle cx="4" cy="12" r="3"></circle><circle cx="12" cy="12" r="3"></circle><circle cx="20" cy="12" r="3"></circle></svg>
+        <svg class="when-couldntCheck" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8a4 4 0 1 1 6 3.5c-1.3.8-2 1.5-2 3M12 20v.5"></path></svg>
+      </span>
+    </button>
+    <section class="credentials" id="credentials" aria-labelledby="credentials-title" hidden>
+      <div class="head">
+        <h2 id="credentials-title">Content Credentials</h2>
+        <span class="label">This ad</span>
+      </div>
+      <p class="banner" id="banner">
+        <svg class="when-ok" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg>
+        <svg class="when-bad" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+        <svg class="when-neutral" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v5M12 16.5v.5"></path></svg>
+        <span id="banner-text"></span>
+      </p>
+      <dl class="facts">
+        <div class="fact">
+          <dt>Signed by</dt>
+          <dd id="signer"></dd>
+        </div>
+        <div class="fact half">
+          <dt>Issued on</dt>
+          <dd id="issuedOn"></dd>
+        </div>
+        <div class="fact half">
+          <dt>App or device used</dt>
+          <dd id="app"></dd>
+        </div>
+        <div class="fact inline">
+          <dt>Manifest signature</dt>
+          <dd id="signature"></dd>
+        </div>
+      </dl>
+      <div class="ids">
+        <h3 id="ids-title">Talent identities (HAND)</h3>
+        <ul id="rows" aria-labelledby="ids-title"></ul>
+      </div>
+    </section>
+
     <div class="controls" id="controls" hidden>
       <button type="button" id="play" aria-label="Play">
         <svg class="when-paused" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5l11 7-11 7z"></path></svg>
@@ -61,7 +114,8 @@
         crossorigin="anonymous"></script>
 <script type="module">
 import { mockCheck } from "./mockcheck.js";
-import { adEnded, adStarted, checkFinished, next, START } from "./pagestate.js";
+import { overlay } from "./overlay.js";
+import { adEnded, adStarted, checkFinished, next, panelToggled, START } from "./pagestate.js";
 import { checkPermission } from "./hand.js";
 import { createPlayer } from "./player.js";
 import { pickScenario, scenarioSources, selectors } from "./scenarios.js";
@@ -123,15 +177,112 @@ function dispatch(event) {
   state = next(state, event);
   render(state);
 }
-// Nothing draws the state yet: the chips, the CR icon, the Content Credentials
-// panel and the "How the IDs travel" section are the next pieces. The phase
-// is on the page's root for their styles, and with ?debug=1 it is a line of
-// the events.
+// The overlay on the video is drawn here (see drawOverlay); the "How the IDs
+// travel" section is the next piece. The phase is on the page's root for the
+// styles, and with ?debug=1 it is a line of the events.
+let shown = { phase: null, last: null };
 function render(s) {
   window.__page = s;
   document.querySelector(".page").dataset.phase = s.phase;
+  drawOverlay(s);
+  // Opening or closing the panel is not news for the events
+  if (s.phase === shown.phase && s.last === shown.last) return;
+  shown = s;
   const said = s.last && (s.ad ? `${s.last.delivery.sentence} ${s.last.check.sentence}` : s.last.check.after);
   onEvent(`Page: ${s.phase}` + (said ? `. ${said}` : ""), s.phase === "notVerified" ? "bad" : undefined);
+  for (const problem of s.problems) onEvent(`Check: ${problem}`, "bad");
+}
+
+// What is over the video while an ad plays: the chips, the CR icon and the
+// Content Credentials panel. overlay.js says what; this only draws it. The
+// IDs and every other value go in as text, never as markup.
+// The video's numbers for it, once the player exists (showControls).
+let videoNow = () => ({ bar: null, interstitial: false });
+
+function drawChips(chips) {
+  for (const kind of ["clock", "path", "adId"]) {
+    const chip = chips.find((c) => c.kind === kind);
+    $(`chip-${kind}`).hidden = !chip;
+    if (!chip) continue;
+    if (kind === "adId") {
+      $("chip-adId-text").textContent = chip.text;
+      $("chip-adId-id").textContent = chip.id;
+    } else if ($(`chip-${kind}`).textContent !== chip.text) {
+      $(`chip-${kind}`).textContent = chip.text;
+    }
+  }
+}
+
+function drawValue(id, { text, missing }) {
+  $(id).textContent = text;
+  $(id).classList.toggle("missing", missing);
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function drawRow(row) {
+  const li = el("li", "row");
+  li.dataset.tone = row.tone;
+  const id = el(row.href ? "a" : "span", "id", row.id);
+  if (row.href) Object.assign(id, { href: row.href, target: "_blank", rel: "noopener" });
+  const line = el("div", "line");
+  line.append(id, el("span", "result", row.result));
+  li.append(el("span", "type", row.label), line);
+  if (row.signed) {
+    const signed = el("div", "line signed");
+    signed.append(el("span", "id", row.signed), el("span", "result", "Signed"));
+    li.append(signed);
+  }
+  return li;
+}
+
+function drawPanel(panel) {
+  $("banner").dataset.tone = panel.banner.tone;
+  $("banner-text").textContent = panel.banner.text;
+  for (const id of ["signer", "issuedOn", "app"]) drawValue(id, panel[id]);
+  $("signature").textContent = panel.signature.text;
+  $("signature").dataset.tone = panel.signature.tone;
+  $("rows").replaceChildren(...panel.rows.map(drawRow));
+  $("rows").parentElement.hidden = panel.rows.length === 0;
+}
+
+// The icon and the panel go away with the ad. If the keyboard's focus is on
+// one of them it moves to the play button, not to the top of the page.
+function keepFocus(view) {
+  const leaving = [$("cr"), $("credentials")].filter((node, i) => (i === 0 ? !view : !view?.panel));
+  if (leaving.some((node) => node.contains(document.activeElement))) $(view ? "cr" : "play").focus();
+}
+
+function drawOverlay(s) {
+  const view = overlay(s, videoNow());
+  keepFocus(view);
+  const announce = view?.announce ?? "";
+  if ($("announce").textContent !== announce) $("announce").textContent = announce;
+  $("chips").hidden = !view;
+  $("cr").hidden = !view;
+  $("credentials").hidden = !view?.panel;
+  if (!view) return;
+  drawChips(view.chips);
+  $("cr").dataset.state = view.icon.state;
+  $("cr").setAttribute("aria-label", view.icon.label);
+  $("cr").setAttribute("aria-expanded", String(view.icon.expanded));
+  if (view.panel) drawPanel(view.panel);
+}
+
+// The CR icon closes and reopens the panel; so does Escape, from the icon or
+// from inside the panel, and the focus goes back to the icon.
+$("cr").addEventListener("click", () => dispatch(panelToggled()));
+for (const id of ["cr", "credentials"]) {
+  $(id).addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || $("credentials").hidden) return;
+    dispatch(panelToggled());
+    $("cr").focus();
+  });
 }
 
 // Until the player's real checks feed the page (#120) the result is mocked
@@ -200,8 +351,15 @@ function onAd(ad) {
 function showControls(video, player) {
   const now = () => ({ time: video.currentTime, duration: video.duration, breaks: player.breaks,
                        interstitial: player.interstitial(), cues: player.cues() });
+  // The ad's clock in its chip follows the bar
+  videoNow = () => {
+    const v = now();
+    return { bar: timeline(v), interstitial: v.interstitial };
+  };
   function render() {
     const bar = timeline(now());
+    const view = overlay(state, { bar, interstitial: player.interstitial() });
+    if (view) drawChips(view.chips);
     const done = bar.duration ? Math.min(1, bar.position / bar.duration) : 0;
     $("controls").dataset.mode = bar.mode;
     $("controls").dataset.playing = String(!video.paused);

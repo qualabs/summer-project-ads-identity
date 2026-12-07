@@ -52,19 +52,20 @@ from when the page had two ads still works: `?ad=legit` opens the legitimate
 ad and `?ad=tampered` opens "Swapped HAND ID", the one that shows an ID that
 differs as the tampered ad did.
 
-The page does not show the IDs of the ad yet: the chips over the video, the
-Content Credentials panel and the "How the IDs travel" section are the next
-parts. Until then the ads the player reported are in `window.__ads`, and
-**`?debug=1`** adds an Events list under the video: every event as it
-happens, and each ad with its IDs when it starts. It stays on from one
-scenario to the next.
+- **Over the video, while an ad plays** (see "Over the video"): chips with
+  the ad's clock, its path and its Ad-ID, the CR icon, and the Content
+  Credentials panel.
 
-What those parts will draw is already decided: the page keeps one state
-(`pagestate.js`, see "The state of the page"), in `window.__page`, with its
-phase on the page's root (`data-phase`) and, with `?debug=1`, a "Page: …"
-line in the Events list at each change. The check behind it is mocked
-(`mockcheck.js`): 1.5 s after the ad starts it gives the result of the
-scenario picked, and it passes on any `?src=` stream.
+The "How the IDs travel" section is the next part. The ads the player
+reported are in `window.__ads`, and **`?debug=1`** adds an Events list under
+the video: every event as it happens, each ad with its IDs when it starts,
+and the checks' reasons. It stays on from one scenario to the next.
+
+The page keeps one state (`pagestate.js`, see "The state of the page"), in
+`window.__page`, with its phase on the page's root (`data-phase`) and, with
+`?debug=1`, a "Page: …" line in the Events list at each change. The check
+behind it is mocked (`mockcheck.js`): 1.5 s after the ad starts it gives the
+result of the scenario picked, and it passes on any `?src=` stream.
 
 The permission check (HAND registry) and the signature check (remote C2PA
 manifest) run for real, from `onRead(ad)`, which the player calls as soon as
@@ -95,6 +96,8 @@ signature check"); the page state does not use their results yet.
   feed the page (#120). It goes away then
 - `signature.js`: the signature check (see "The signature check"). No DOM;
   c2pa-js is loaded only when a manifest is read
+- `overlay.js`: what is drawn over the video while an ad plays, worded from
+  the page state (see "Over the video"). No DOM
 - `test/`: hand-written playlists with placeholder IDs (`10.23/AAAA-…`, not in
   HAND, so their permission check fails), and the unit tests of the modules
   above, all but `player.js`
@@ -130,6 +133,7 @@ the state it gets back.
 | `adStarted(ad)` | `onAd(ad)` | `checking`; `notVerified` at once if the ad's IDs can't be read |
 | `checkFinished(ad, result)` | the checks of that ad | `verified`, `notVerified` or `couldntCheck` |
 | `adEnded()` | `onAdEnd()` of `createPlayer` | `adEnded` |
+| `panelToggled()` | a click on the CR icon, or Escape | the same; `panelOpen` flips once the ad's check is done |
 | `reset()` | the page loads another stream | `programme`, as at the start |
 
 ### The result the state takes
@@ -227,6 +231,61 @@ panel, while the ad plays.
   could not run and an unreadable ad are ours, written after the design's.
 - With an invalid signature the state still passes on `manifest`: whether
   the panel shows "Signed by" then is for #118.
+
+## Over the video
+
+While an ad plays the page draws three things over the video. `overlay.js`
+takes the page state and the video's bar and says what they show;
+`index.html` only draws that, every value as text. On programme content,
+before an ad or after it, there is nothing.
+
+- **Chips**, top left: the ad's clock ("Ad · 0:12 / 1:18", the same bar as
+  the controls'), the ad path ("SSAI · MediaTailor" or "SGAI · HLS
+  Interstitial") and the Ad-ID. The Ad-ID is a chip and not a row of the
+  panel because it is not in the signed manifest.
+- **The CR icon**, top right, with a badge for the phase: three dots while
+  the check runs, a check when verified, a cross when not verified, a
+  question mark when the check could not run. It is a button: it closes and
+  reopens the panel, and so does Escape. While the check runs a click does
+  nothing, so it can't keep the panel from opening by itself.
+- **The Content Credentials panel**, which opens by itself when the check
+  finishes (`panelOpen` is true again for every ad): the banner with the
+  verdict in one sentence, "Signed by", "Issued on", "App or device used",
+  "Manifest signature", and one row per HAND ID. A row is the ID as a link
+  to its HAND record (`https://doi.org/<id>`) and its result, teal for
+  "Match", red for "Not in HAND" and "Differs", grey for "Couldn't check". A
+  row that differs has the signed ID on a second line, marked "Signed",
+  when the check knows it.
+
+For the keyboard and a screen reader: the verdict is also written to a
+status region that is always in the page (`overlay().announce`), since a
+panel that appears is not announced by itself. When the ad ends with the
+focus on the icon or inside the panel, the focus goes to the play button.
+
+Where this is not the design:
+
+- **No "Programme" chip.** The design draws one on programme content; the
+  ticket (#118) says there are no chips then.
+- **The chips have a dark ground.** The design's are white at 14 %, drawn
+  on a dark screen; over a bright picture they could not be read.
+- **"Couldn't check"** is not in the design: the badge and the banner are
+  grey.
+- **Nothing the manifest claims is shown unless its signature is valid.**
+  With an invalid signature the three values say "Signature not valid";
+  with a manifest that could not be read, "Manifest not read". A value a
+  valid manifest lacks says "Not in the manifest".
+- **No "Test certificate: signer identity not verified" note** under
+  "Signed by" yet: the result the state takes has nothing that says the
+  certificate is a test one. It comes with the signer trust check (#111).
+- **The checks' reasons** (`problems`) are not in the panel, as in the
+  design. With `?debug=1` each is a "Check: …" line of the events.
+- **At phone width** (600 px or less) the video is too short for the panel
+  under the icon (the design's rule leaves it about 57 px). There the panel
+  takes the whole video above the controls and scrolls inside, and the icon
+  stays over its corner to close it.
+
+Until #120 the mock reads no manifest, so the three values say "Not in the
+manifest" and the swapped ID has no second line.
 
 `onAdEnd()` is called when the interstitial ends (SGAI) or when playback
 runs through the end of the ad's DATERANGE (SSAI: the seek guard knows where
@@ -397,8 +456,10 @@ options, the seek guard's decisions, the guard
 on a stand-in video, the reading of a playlist's ads, the state of the page
 (`pagestate.test.mjs`: each phase, each change from one to the next, every
 row result, the three scenarios with their sentences, and that nothing
-reports a failure before the check finishes), the mocked check
-(`mockcheck.test.mjs`), the control bar
+reports a failure before the check finishes, the panel opening and closing),
+the mocked check (`mockcheck.test.mjs`), what is drawn over the video
+(`overlay.test.mjs`: each phase, the three scenarios, a manifest's missing
+values, an invalid signature, nothing on programme content), the control bar
 (`timeline.test.mjs`: the programme's and the ad's bar on both paths, the
 marks, where a seek goes), and the SVTA2053
 decoder (`svta2053.test.mjs`: which DATERANGEs are the signal, the payloads
@@ -421,7 +482,8 @@ node --test player/test/*.test.mjs
 
 `player.js` itself has none: it needs hls.js and a video. It is checked in
 the browser with the three test playlists above. Neither has the page's own
-script in `index.html`, which only draws what `scenarios.js` decided.
+script in `index.html`, which only draws what `scenarios.js`, `overlay.js`
+and `timeline.js` decided.
 
 The player has no `package.json`, so for crapper and mutator the coverage
 comes from Node's own test runner, written as LCOV where they read it. Node
@@ -552,6 +614,21 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   seen:** SSAI and the real streams, which need the deployment. Nothing
   draws the state yet (#118, #119), so this is `window.__page` and the
   Events list, not the page's look.
+- The overlay (#118), tried in the browser on the same local SGAI stream.
+  The chips and the CR icon with its three dots appear when the ad starts;
+  1.5 s later the badge turns and the panel opens by itself: teal with
+  three "Match" rows for the legitimate ad, red with "Not in HAND" on one
+  line for the non-existent ID, red with "Differs" for the swapped one. A
+  click on the icon closes and reopens the panel; Escape from a link inside
+  it closes it and puts the focus back on the icon. When the ad ends all
+  three go away. At 375 px the panel is inside the video, above the
+  controls (133 px high, so it scrolls), and nothing overflows the page.
+  A click on the icon while it shows the three dots changes nothing and
+  the panel still opens; with the focus on a link of the panel when the ad
+  ends, it lands on the play button.
+  **Not seen:** SSAI and the real streams, a screen reader, and the grey
+  "couldn't check" look, which the mock never gives (the unit tests have
+  it).
 - The page's own controls, tried in the browser at 800 px and at 375 px
   (nothing overflows, the button and the bar are 44 px high). On
   `test/ssai.m3u8` the programme's bar is 0:16 long (the video is 28 s), with

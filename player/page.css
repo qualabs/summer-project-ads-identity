@@ -218,6 +218,158 @@ h1 em { font-style: italic; font-weight: 600; color: var(--teal-600); }
 }
 .seek input::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--white); }
 
+/* Over the video while an ad plays: the chips, the CR icon and the Content
+   Credentials panel */
+.chips {
+  position: absolute;
+  top: var(--space-4);
+  left: var(--space-4);
+  right: 76px;               /* clear of the CR icon */
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  pointer-events: none;      /* a click here still plays or pauses the video */
+}
+.chip {
+  padding: 6px var(--space-3);
+  border-radius: var(--radius-pill);
+  /* The design's chip is white at 14%, drawn on a dark screen. Over a real
+     picture it needs a dark ground to stay readable */
+  background: rgba(14, 17, 24, 0.62);
+  color: var(--white);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.chip.clock {
+  background: var(--orange-500);
+  color: var(--ink-900);
+  font-family: var(--font-label);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+.chip .id { font-family: var(--font-id); }
+
+.cr {
+  position: absolute;
+  z-index: 2;                /* over the panel at phone width, to close it */
+  top: var(--space-4);
+  right: var(--space-4);
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50% 50% 6px 50%;
+  background: var(--white);
+  color: var(--ink-900);
+  font: 700 16px/1 var(--font-display);
+  letter-spacing: -0.02em;
+  cursor: pointer;
+  /* Keeps its outline over the panel, which is white too */
+  box-shadow: 0 0 0 1px var(--line-strong), 0 2px 6px rgba(14, 17, 24, 0.25);
+}
+.cr:focus-visible { outline: 2px solid var(--teal-600); outline-offset: 2px; }
+.cr .badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--screen);
+  border-radius: 50%;
+  background: var(--ink-400);   /* checking, or the check could not run */
+  color: var(--white);
+}
+.cr[data-state="verified"] .badge { background: var(--teal-text); }
+.cr[data-state="notVerified"] .badge { background: var(--red-text); }
+.cr .badge svg { display: none; }
+.cr[data-state="checking"] .when-checking,
+.cr[data-state="verified"] .when-verified,
+.cr[data-state="notVerified"] .when-notVerified,
+.cr[data-state="couldntCheck"] .when-couldntCheck { display: block; }
+
+.credentials {
+  position: absolute;
+  z-index: 1;
+  top: 72px;
+  right: var(--space-4);
+  width: 420px;
+  max-width: calc(100% - 32px);
+  max-height: calc(100% - 136px);   /* the CR icon above, the controls below */
+  overflow-y: auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  background: var(--white);
+  border-radius: var(--radius-md);
+  box-shadow: 0 30px 80px -40px rgba(26, 31, 46, 0.6);
+  color: var(--ink-900);
+}
+.credentials .head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.credentials h2 { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; }
+.credentials .head .label { font-size: 11px; color: var(--ink-400); }
+
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.banner[data-tone="ok"] { background: var(--teal-50); color: var(--teal-text); }
+.banner[data-tone="bad"] { background: var(--red-50); color: var(--red-text); }
+.banner[data-tone="neutral"] { background: var(--line-200); color: var(--ink-700); }
+.banner svg { display: none; flex: none; margin-top: 2px; }
+.banner[data-tone="ok"] .when-ok,
+.banner[data-tone="bad"] .when-bad,
+.banner[data-tone="neutral"] .when-neutral { display: block; }
+
+/* Two columns: a fact takes both unless it is one half of a pair */
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--space-3); }
+.fact {
+  grid-column: span 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--line-200);
+}
+.fact.half { grid-column: span 1; }
+.fact.half + .fact.half { padding-left: var(--space-3); }
+.fact.inline { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.fact dt,
+.credentials h3 { font-size: 12px; font-weight: 400; color: var(--ink-400); }
+.fact dd { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.fact dd.missing { font-weight: 400; color: var(--ink-400); }
+.fact dd[data-tone="bad"] { color: var(--red-text); }
+.fact dd[data-tone="neutral"] { color: var(--ink-700); }
+
+.ids { display: flex; flex-direction: column; gap: 6px; }
+.ids ul { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.row { display: flex; flex-direction: column; gap: 2px; padding-top: var(--space-1); font-size: 12px; }
+.row .type { font-weight: 600; }
+.row .line { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font-weight: 600; }
+.row .id { font-family: var(--font-id); overflow-wrap: anywhere; color: inherit; }
+.row .result { flex: none; }
+.row a.id { text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; }
+.row a.id:hover { text-decoration-color: currentColor; }
+.row a.id:focus-visible { outline: 2px solid var(--teal-600); outline-offset: 2px; border-radius: 2px; }
+.row[data-tone="ok"] .line { color: var(--teal-text); }
+.row[data-tone="bad"] .line { color: var(--red-text); }
+.row[data-tone="neutral"] .line { color: var(--ink-700); }
+.row .line.signed { color: var(--ink-700); }
+.row .line.signed .id { font-weight: 400; color: var(--ink-900); }
+
 .screen .notice {
   position: absolute;
   inset: 0;
@@ -249,9 +401,34 @@ h1 em { font-style: italic; font-weight: 600; color: var(--teal-600); }
 
 [hidden] { display: none !important; }
 
+/* In the page for a screen reader, not on the screen */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 @media (max-width: 600px) {
   .page { padding: var(--space-4); gap: var(--space-4); }
   h1 { font-size: 26px; }
   .segmented > * { padding: 0 16px; }
   .screen { border-radius: var(--radius-md); }
+  /* The video is too short for the panel under the CR icon: it takes the
+     whole video above the controls, and the icon stays over it */
+  .chips { top: var(--space-2); left: var(--space-2); right: 60px; gap: var(--space-1); }
+  .chip { padding: 4px 10px; font-size: 11px; }
+  .cr { top: var(--space-2); right: var(--space-2); }
+  .credentials {
+    top: var(--space-2);
+    left: var(--space-2);
+    right: var(--space-2);
+    width: auto;
+    max-width: none;
+    max-height: calc(100% - 60px);
+    padding: var(--space-3);
+  }
+  .credentials .head { justify-content: flex-start; padding-right: 52px; min-height: 40px; }
 }
