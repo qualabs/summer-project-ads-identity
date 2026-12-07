@@ -104,6 +104,8 @@ upload_code() {
   echo "player          player -> s3://$bucket/player"
   sync "$root/player" player "*.html" "text/html; charset=utf-8" --exclude "test/*"
   sync "$root/player" player "*.js" "text/javascript; charset=utf-8" --exclude "test/*"
+  sync "$root/player" player "*.css" "text/css; charset=utf-8" --exclude "test/*"
+  sync "$root/player" player "*.svg" "image/svg+xml" --exclude "test/*"
 
   # Where the streams MediaTailor stitched are, one per ad: the player's SSAI
   # buttons. Written in player/ too (git-ignored), so the player served
