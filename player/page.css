@@ -132,6 +132,92 @@ h1 em { font-style: italic; font-weight: 600; color: var(--teal-600); }
   overflow: hidden;
 }
 .screen video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.screen video { cursor: pointer; }
+
+/* The control bar, over the bottom of the video */
+.controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: var(--space-1) var(--space-4) 6px var(--space-2);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--white);
+  background: linear-gradient(to top, rgba(14, 17, 24, 0.9), rgba(14, 17, 24, 0));
+}
+.controls[hidden] { display: none; }
+.controls button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--white);
+  cursor: pointer;
+}
+.controls button:hover { background: rgba(255, 255, 255, 0.12); }
+.controls button:focus-visible,
+.controls input:focus-visible { outline: 2px solid var(--white); outline-offset: 2px; }
+.controls[data-playing="true"] .when-paused,
+.controls[data-playing="false"] .when-playing { display: none; }
+.controls .time { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* The seek bar: the track, what has played and the ads are drawn; the range
+   input on top of them is the control (mouse, touch and keyboard). */
+.seek { position: relative; flex: 1 1 auto; min-width: 0; height: 44px; }
+.seek .track,
+.seek .fill {
+  position: absolute;
+  left: 0;
+  top: 20px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  pointer-events: none;
+}
+.seek .track { right: 0; background: rgba(255, 255, 255, 0.28); }
+.seek .fill { background: var(--white); }
+.seek .mark {
+  position: absolute;
+  top: 18px;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: var(--radius-pill);
+  background: var(--orange-500);
+  pointer-events: none;
+}
+/* While the ad plays the bar is the ad's */
+.controls[data-mode="ad"] .fill { background: var(--orange-500); }
+.seek input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.seek input::-webkit-slider-runnable-track { height: 4px; background: transparent; }
+.seek input::-moz-range-track { height: 4px; background: transparent; }
+.seek input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--white);
+}
+.seek input::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--white); }
+
 .screen .notice {
   position: absolute;
   inset: 0;
