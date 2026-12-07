@@ -134,19 +134,51 @@ test("checkPermission: not in HAND", async () => {
   assert.match(r.problems.join(), /not in HAND/);
 });
 
-test("checkPermission: matching Type 04, only the Type 02 is looked up", async () => {
-  const f = registry({ [T02]: [200, record()] });
-  assert.equal((await checkPermission(HAND, f)).ok, true);
-  assert.deepEqual(f.calls, [T02]);
+// A registry that has the three IDs of the test talent
+const known = (extra = {}) => registry({
+  [T01]: [200, { id: T01, type: "HumanIdentity" }],
+  [T02]: [200, record()],
+  [T04]: [200, { id: T04, type: "ProductionEntity" }],
+  ...extra,
+});
+
+test("checkPermission: every ID the ad carries is looked up, and each is in HAND", async () => {
+  const f = known();
+  const r = await checkPermission(HAND, f);
+  assert.equal(r.ok, true);
+  assert.deepEqual(f.calls, [T01, T02, T04]);
+  assert.deepEqual(r.inHand, { type01: true, type02: true, type04: true });
 });
 
 test("checkPermission: a Type 04 HAND doesn't have (the tampered ad) says so", async () => {
   const altered = "10.23/AAAA-0000-0000-0000-0000";
-  const f = registry({ [T02]: [200, record()] });
+  const f = known();
   const r = await checkPermission({ ...HAND, type04: altered }, f);
   assert.equal(r.ok, false);
   assert.deepEqual(r.problems, ["the Type 04 is not in HAND"]);
-  assert.deepEqual(f.calls, [T02, altered]);
+  assert.deepEqual(f.calls, [T01, T02, altered]);
+  assert.deepEqual(r.inHand, { type01: true, type02: true, type04: false });
+});
+
+test("checkPermission: a swapped, consistent set passes, and every ID is in HAND", async () => {
+  // Another talent's real IDs: HAND has them and they agree with each other.
+  // Only the comparison with the signed manifest catches this one.
+  const r = await checkPermission(HAND, known());
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.inHand, { type01: true, type02: true, type04: true });
+});
+
+test("checkPermission: inHand is null for an ID whose lookup failed", async () => {
+  const r = await checkPermission(HAND, known({ [T01]: [500, {}] }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.inHand, { type01: null, type02: true, type04: true });
+});
+
+test("checkPermission: only the IDs the ad carries are in inHand", async () => {
+  const f = known();
+  const r = await checkPermission({ type02: T02, type04: T04 }, f);
+  assert.deepEqual(f.calls, [T02, T04]);
+  assert.deepEqual(r.inHand, { type02: true, type04: true });
 });
 
 test("checkPermission: a real Type 04 that isn't the Type 02's says so", async () => {
@@ -164,14 +196,24 @@ test("checkPermission: if the Type 04 lookup fails, the mismatch is still a fail
   assert.deepEqual(r.problems, ["the Type 04 is not the Type 02's productionEntity in HAND"]);
 });
 
-test("checkPermission: no Type 02 in the stream, the registry isn't asked", async () => {
-  const f = fakeFetch(200, record());
-  assert.equal((await checkPermission({ type04: T04 }, f)).ok, false);
-  assert.equal(f.calls.length, 0);
+test("checkPermission: no Type 02 in the stream fails, and the other IDs are still looked up", async () => {
+  const f = known();
+  const r = await checkPermission({ type04: T04 }, f);
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.problems, ["the ad carries no Type 02"]);
+  assert.deepEqual(f.calls, [T04]);
+  assert.deepEqual(r.inHand, { type04: true });
 });
 
 test("checkPermission: registry unreachable is 'couldn't check' (ok null)", async () => {
   const r = await checkPermission(HAND, async () => { throw new TypeError("Failed to fetch"); });
   assert.equal(r.ok, null);
   assert.match(r.error, /Failed to fetch/);
+  assert.deepEqual(r.inHand, { type01: null, type02: null, type04: null });
+});
+
+test("checkPermission: the Type 02 unreachable is 'couldn't check', the others still say", async () => {
+  const r = await checkPermission(HAND, known({ [T02]: [503, {}] }));
+  assert.equal(r.ok, null);
+  assert.deepEqual(r.inHand, { type01: true, type02: null, type04: true });
 });

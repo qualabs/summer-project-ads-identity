@@ -7,8 +7,10 @@
 //   - its productionEntity is the Type 04 that came with the ad
 //   - its licensedHuman is the Type 01 that came with the ad (if one did)
 //   - its consentStatus is "consented"
-// When the Type 04 doesn't match, the player looks it up too, to say which it
-// is: an ID HAND doesn't have, or a real one that isn't this Type 02's.
+// Every ID the ad carries is looked up, in parallel: the Type 02 for the
+// comparison, and each one to say whether HAND has it (inHand, for the result
+// per ID). A Type 04 that doesn't match is then either an ID HAND doesn't
+// have, or a real one that isn't this Type 02's.
 // The registry is public: a Retrieve needs no credentials, and CORS allows
 // any origin. An ID the registry doesn't know comes back as 401 with
 // {"message": "Unauthenticated"}, not 404. A 404 is a wrong URL (the registry's
@@ -75,27 +77,30 @@ export function compare(hand, record, type04Record) {
   return { ok: problems.length === 0, problems, compared, registry: r };
 }
 
-// The check for one ad. Never throws: a failure to reach the registry comes
-// back as {ok: null, error}.
-export async function checkPermission(hand, fetchImpl = fetch) {
-  if (!hand?.type02) return { ok: false, problems: ["the ad carries no Type 02"], registry: null };
-  let record;
-  try {
-    record = await retrieve(hand.type02, fetchImpl);
-  } catch (e) {
-    return { ok: null, error: e.message, problems: [], registry: null };
-  }
-  return compare(hand, record, await lookUpType04(hand, record, fetchImpl));
+const TYPES = ["type01", "type02", "type04"];
+
+// Every ID the ad carries, looked up at once: {type: settled retrieve}.
+async function lookUpAll(hand, fetchImpl) {
+  const types = TYPES.filter((t) => hand?.[t]);
+  const settled = await Promise.allSettled(types.map((t) => retrieve(hand[t], fetchImpl)));
+  return Object.fromEntries(types.map((t, i) => [t, settled[i]]));
 }
 
-// The ad's Type 04, looked up only when it isn't the Type 02's
-// productionEntity. If the registry fails here, the mismatch is still
-// reported, just without saying whether HAND has the Type 04.
-async function lookUpType04(hand, record, fetchImpl) {
-  if (!record || !hand.type04 || readType02(record).type04 === hand.type04) return undefined;
-  try {
-    return await retrieve(hand.type04, fetchImpl);
-  } catch {
-    return undefined;
-  }
+// Whether HAND has each ID: true, false, or null when the registry didn't
+// answer for it.
+const inHandOf = (found) => Object.fromEntries(Object.entries(found)
+  .map(([t, s]) => [t, s.status === "fulfilled" ? s.value !== null : null]));
+
+// The check for one ad. Never throws: a failure to reach the registry for the
+// Type 02 comes back as {ok: null, error}. inHand is there in every case, by
+// type, for the IDs the ad carries. If only the Type 04's lookup fails, a
+// mismatch is still reported, just without saying whether HAND has it.
+export async function checkPermission(hand, fetchImpl = fetch) {
+  const found = await lookUpAll(hand, fetchImpl);
+  const inHand = inHandOf(found);
+  if (!hand?.type02) return { ok: false, problems: ["the ad carries no Type 02"], registry: null, inHand };
+  const type02 = found.type02;
+  if (type02.status === "rejected") return { ok: null, error: type02.reason.message, problems: [], registry: null, inHand };
+  const type04 = found.type04?.status === "fulfilled" ? found.type04.value : undefined;
+  return { ...compare(hand, type02.value, type04), inHand };
 }
