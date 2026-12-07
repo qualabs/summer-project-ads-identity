@@ -45,7 +45,7 @@ out/sgai/
   segments are the content's: by default the playlist refers to them as
   `../content/seg_….ts`, so it goes in `sgai/`, next to `content/`, on
   CloudFront. `infra/upload.sh` uploads `out/sgai/` there, and the player's
-  first two buttons open it.
+  SGAI options open it.
 - No HAND IDs here (contract 3 in [CONTRACTS.md](../CONTRACTS.md)). They are in
   the ad's own playlist, which the asset list points to.
 
@@ -75,7 +75,7 @@ It stops and writes nothing if the playlist has no break with `START-DATE` and
 `DURATION`, already has an interstitial, or is a multivariant playlist.
 
 `infra/upload.sh` uploads `out/sgai/` to `sgai/` in the bucket. Then open the
-player: "SGAI · legit" and "SGAI · tampered" are its first two buttons.
+player: pick SGAI under "Ad path", and the signed or the tampered ad.
 
 ## Tests
 
@@ -110,7 +110,7 @@ segment paths, and the inputs it refuses.
   CloudFront read only its public prefixes, so in `sgai/` they answered `403`;
   the test above used `content/sgai/`, which `upload.sh` removes on its next
   run (it syncs `content/` with `--delete`). `sgai/*` is now a public prefix
-  and `upload.sh` uploads `out/sgai/` there: the player's buttons open
+  and `upload.sh` uploads `out/sgai/` there: the player's SGAI options open
   `sgai/legit.m3u8` and `sgai/tampered.m3u8`.
 - **Seeking past the break skipped the ad.** On the deployed stream, a seek
   from 1.5 s to 160 s loaded no asset list and no ad, so the player showed no

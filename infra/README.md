@@ -185,7 +185,7 @@ terraform destroy
 - **The session picks the ad.** The ADS URL is `…/vast?ad=[player_params.ad]`
   and MediaTailor fills it with the `ads.ad` parameter of the playback URL,
   so one playback configuration stitches the legit and the tampered ad and
-  the player has a button for each. With `ads.ad=tampered` the VAST, and so
+  the player has an option for each. With `ads.ad=tampered` the VAST, and so
   the stitched playlist, carries a changed HAND ID. This replaced the
   `mediatailor_ad` variable (one ad per configuration, switched by an apply).
   Not seen on the deployed demo yet. MediaTailor's documentation does not say
@@ -255,8 +255,8 @@ Terraform.
 - vast-2-sgai is not deployed here but in [vast2sgai/](vast2sgai/README.md),
   a separate configuration with its own state. The SGAI playlists
   ([sgai/](../sgai/README.md)) point at it, so they are written with its URL.
-- The player's built-in list covers the SGAI path, the stream MediaTailor
-  stitched and the packaged ad. `upload.sh` gives it the stitched stream's URLs,
+- The player's selectors cover the SGAI path and the stream MediaTailor
+  stitched, each with the signed and the tampered ad. `upload.sh` gives it the stitched stream's URLs,
   one per ad, in `player/streams.json`. The test playlists and the content stream as it
   is are reached by `?src=` (see the player's README) or the `player_links`
   output.
