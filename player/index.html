@@ -24,8 +24,8 @@
         <nav class="segmented" id="path" aria-labelledby="path-label"></nav>
       </div>
       <div class="selector">
-        <span class="label" id="ad-label">Ad delivered</span>
-        <nav class="segmented" id="ad" aria-labelledby="ad-label"></nav>
+        <span class="label" id="scenario-label">Scenario</span>
+        <nav class="segmented" id="scenario" aria-labelledby="scenario-label"></nav>
       </div>
     </div>
   </header>
@@ -100,7 +100,7 @@ function renderSelector(nav, options) {
 }
 const options = selectors(scenario, sources);
 renderSelector($("path"), options.path);
-renderSelector($("ad"), options.ad);
+renderSelector($("scenario"), options.scenario);
 
 function onEvent(text, kind) {
   if (!DEBUG) return;
@@ -137,8 +137,9 @@ function render(s) {
 // ID for the tampered one. A stream loaded by ?src= is no scenario, so it
 // always passes. The wait stands in for the time a real check takes.
 const MOCK_CHECK_MS = 1500;
+const AD_OF_SCENARIO = { nonexistent: "tampered", swapped: "tampered" };
 function check(ad) {
-  setTimeout(() => dispatch(checkFinished(ad, mockCheck(ad, scenario.ad))), MOCK_CHECK_MS);
+  setTimeout(() => dispatch(checkFinished(ad, mockCheck(ad, AD_OF_SCENARIO[scenario.scenario] ?? "legit"))), MOCK_CHECK_MS);
 }
 
 // The permission check (hand.js) starts when the ad is read, before it plays,
