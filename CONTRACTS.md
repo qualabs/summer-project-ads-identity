@@ -9,15 +9,15 @@ building its own copy.
 Contracts 1 to 3 are **Frozen**: agreed by both path owners, and they
 describe what the code already does. A change needs both to agree and is made
 in the same commit as the code that changes it. Contract 4 is **Proposed**:
-ad packaging publishes the manifest, the player doesn't read it yet, and its
-open points are still to be agreed.
+built as proposed (ad packaging publishes the manifest, the player checks
+it), but its open points are still to be agreed.
 
 | # | Contract | Written by | Read by | Status |
 |---|----------|------------|---------|--------|
 | 1 | Bridge output | `pipeline/bridge.py` | ad server, ad packaging | Frozen (matches the code) |
 | 2 | VAST | ad server | MediaTailor, vast-2-sgai | Frozen (matches the code) |
 | 3 | Playlist signal | ad packaging (SGAI), MediaTailor (SSAI) | player | Frozen (matches the code) |
-| 4 | Signature proof | ad packaging | player | Proposed (published; the player doesn't read it yet) |
+| 4 | Signature proof | ad packaging | player | Proposed (built; to be agreed) |
 
 The HAND IDs in the examples are placeholders (`10.23/AAAA-…`). Real IDs come
 only from the C2PA manifest of the mezzanine, never from this file.
@@ -170,9 +170,9 @@ The alternatives were a proxy that rewrites the stitched playlist after
 MediaTailor (the exact equivalent of the SGAI attack, but one more piece to
 build) and showing no tampering on SSAI.
 
-On neither path does the player flag anything yet: it shows the IDs it
-receives. The changed ID is flagged once the player compares them with the
-signed manifest (contract 4).
+On both paths the player flags the changed ID when it compares the IDs with
+the signed manifest (contract 4): the tampered ad has the legit ad's Ad-ID,
+so it is checked against the legit ad's manifest.
 
 ## 3. Playlist signal
 
@@ -259,8 +259,8 @@ manifest gives the player one code path for both.
 
 ### Proposed: the open points
 
-Still to be agreed by both path owners. Ad packaging already publishes the
-file as below; the player doesn't read it yet.
+Still to be agreed by both path owners. Ad packaging publishes the file as
+below, and the player checks it (`player/signature.js`).
 
 **The file.** The mezzanine's manifest store, byte for byte, as a detached
 manifest (`application/c2pa`). Nothing re-signs it: the signature is the

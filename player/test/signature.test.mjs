@@ -1,0 +1,158 @@
+// node --test player/test/*.test.mjs
+// The signature check against a stand-in for c2pa-web: manifest stores shaped
+// like the one c2patool reads from the signed ad (placeholder IDs).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  checkSignature, compareWithManifest, judgeSignature, manifestUrl, signedHand,
+} from "../signature.js";
+
+const T01 = "10.23/AAAA-0000-0000-0000-0001";
+const T02 = "10.23/AAAA-0000-0000-0000-0002";
+const T04 = "10.23/AAAA-0000-0000-0000-0004";
+const HAND = { type01: T01, type02: T02, type04: T04 };
+const AD = { adId: "QLAB0000001H", hand: HAND };
+const code = (c) => ({ code: c });
+
+// What the signed ad's manifest gives: valid signature, test certificate, and
+// a video hash that can't match without the video.
+const store = ({ success, failure, assertion } = {}) => ({
+  active_manifest: "urn:c2pa:1",
+  manifests: {
+    "urn:c2pa:1": {
+      assertions: [
+        { label: "c2pa.actions.v2", data: {} },
+        { label: "org.hand-id.identity", data: assertion ?? {
+          humanIdentity: T01, licensedHumanLikeness: T02, productionEntity: T04,
+          resolver: "https://doi.org/", note: "test",
+        } },
+      ],
+    },
+  },
+  validation_results: {
+    activeManifest: {
+      success: (success ?? ["claimSignature.insideValidity", "claimSignature.validated", "assertion.hashedURI.match"]).map(code),
+      failure: (failure ?? ["signingCredential.untrusted", "assertion.bmffHash.mismatch"]).map(code),
+    },
+  },
+});
+
+// A server with one manifest per URL, and a c2pa-web stand-in that returns
+// the store "in" the bytes.
+const server = (files) => {
+  const calls = [];
+  const f = async (url) => {
+    calls.push(url);
+    const s = files[url];
+    return s === undefined
+      ? { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) }
+      : { ok: true, status: 200, arrayBuffer: async () => s };
+  };
+  f.calls = calls;
+  return f;
+};
+const read = async (bytes) => bytes; // the "bytes" are the store itself
+const URL_ = "../out/c2pa/QLAB0000001H.c2pa";
+
+test("the manifest's URL comes from the Ad-ID, under the pipeline's output", () => {
+  assert.equal(manifestUrl("../out", "QLAB0000001H"), URL_);
+  assert.equal(manifestUrl("..", "a/b"), "../c2pa/a%2Fb.c2pa");
+});
+
+test("judgeSignature: the signed ad's manifest passes (test certificate, no video)", () => {
+  assert.deepEqual(judgeSignature(store()), { ok: true, problems: [] });
+});
+
+test("judgeSignature: any other failure fails, and says which", () => {
+  const r = judgeSignature(store({ failure: ["assertion.bmffHash.mismatch", "assertion.hashedURI.mismatch"] }));
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.problems, ["assertion.hashedURI.mismatch"]);
+});
+
+test("judgeSignature: no validated claim signature fails", () => {
+  assert.equal(judgeSignature(store({ success: ["assertion.hashedURI.match"] })).ok, false);
+  assert.equal(judgeSignature({}).ok, false);
+});
+
+test("judgeSignature: a store with only validation_status (failures) still needs the signature", () => {
+  const s = { validation_status: [code("signingCredential.untrusted")] };
+  assert.equal(judgeSignature(s).ok, false);
+});
+
+test("signedHand reads the assertion, bare IDs as in the stream", () => {
+  assert.deepEqual(signedHand(store()), HAND);
+  const withUrls = store({ assertion: { licensedHumanLikeness: `https://doi.org/${T02}`, productionEntity: T04 } });
+  assert.deepEqual(signedHand(withUrls), { type02: T02, type04: T04 });
+  assert.equal(signedHand({ manifests: {} }), null);
+});
+
+test("compareWithManifest: the same IDs pass", () => {
+  assert.deepEqual(compareWithManifest(HAND, HAND), { ok: true, problems: [] });
+});
+
+test("compareWithManifest: a changed Type 04 (the tampered ad) fails", () => {
+  const r = compareWithManifest({ ...HAND, type04: "10.23/AAAA-0000-0000-0000-0000" }, HAND);
+  assert.deepEqual(r, { ok: false, problems: ["the Type 04 is not the one the producer signed"] });
+});
+
+test("compareWithManifest: another real, consistent set (swapped) fails on each ID", () => {
+  const other = { type01: "10.23/AAAA-1111-1111-1111-0001", type02: "10.23/AAAA-1111-1111-1111-0002",
+                  type04: "10.23/AAAA-1111-1111-1111-0004" };
+  assert.equal(compareWithManifest(other, HAND).problems.length, 3);
+});
+
+test("compareWithManifest: a signed ID missing from the stream fails, and an extra one too", () => {
+  const { type01, ...noType01 } = HAND;
+  assert.match(compareWithManifest(noType01, HAND).problems.join(), /Type 01 the producer signed is not in the stream/);
+  assert.match(compareWithManifest(HAND, noType01).problems.join(), /signed no Type 01/);
+});
+
+test("compareWithManifest: no HAND assertion fails", () => {
+  assert.equal(compareWithManifest(HAND, null).ok, false);
+});
+
+test("checkSignature: the legit ad passes both steps", async () => {
+  const f = server({ [URL_]: store() });
+  const r = await checkSignature(AD, { base: "../out", fetchImpl: f, read });
+  assert.equal(r.ok, true);
+  assert.deepEqual(f.calls, [URL_]);
+});
+
+test("checkSignature: the tampered ad has a good signature and a mismatch", async () => {
+  const tampered = { ...AD, hand: { ...HAND, type04: "10.23/AAAA-0000-0000-0000-0000" } };
+  const r = await checkSignature(tampered, { base: "../out", fetchImpl: server({ [URL_]: store() }), read });
+  assert.equal(r.ok, false);
+  assert.equal(r.signature.ok, true);
+  assert.equal(r.match.ok, false);
+});
+
+test("checkSignature: a bad signature is not compared", async () => {
+  const s = store({ failure: ["claimSignature.mismatch"], success: [] });
+  const r = await checkSignature(AD, { base: "../out", fetchImpl: server({ [URL_]: s }), read });
+  assert.equal(r.ok, false);
+  assert.equal(r.signature.ok, false);
+  assert.equal(r.match.ok, null);
+});
+
+test("checkSignature: no manifest for the Ad-ID is 'couldn't check'", async () => {
+  const r = await checkSignature(AD, { base: "../out", fetchImpl: server({}), read });
+  assert.equal(r.ok, null);
+  assert.match(r.error, /404/);
+  assert.equal(r.signature.ok, null);
+});
+
+test("checkSignature: no Ad-ID is 'couldn't check', and nothing is fetched", async () => {
+  const f = server({});
+  const r = await checkSignature({ hand: HAND }, { base: "../out", fetchImpl: f, read });
+  assert.equal(r.ok, null);
+  assert.equal(f.calls.length, 0);
+});
+
+test("checkSignature: a network error or an unreadable file is 'couldn't check'", async () => {
+  const down = async () => { throw new TypeError("Failed to fetch"); };
+  assert.equal((await checkSignature(AD, { base: "../out", fetchImpl: down, read })).ok, null);
+  const broken = async () => { throw new Error("no C2PA manifest in the file"); };
+  const r = await checkSignature(AD, { base: "../out", fetchImpl: server({ [URL_]: store() }), read: broken });
+  assert.equal(r.ok, null);
+  assert.match(r.error, /no C2PA manifest/);
+});

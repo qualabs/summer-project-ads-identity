@@ -47,7 +47,7 @@ flowchart LR
 
 The format each piece hands to the next is in [CONTRACTS.md](CONTRACTS.md):
 the bridge output, the VAST, the playlist signal and the signature proof
-(the remote C2PA manifest: published, the player doesn't read it yet).
+(the remote C2PA manifest).
 
 ## The pieces
 
@@ -171,9 +171,11 @@ as a second Lambda. Its URLs are Terraform outputs
 
 What it does not do yet:
 
-- **No signature check.** The player doesn't yet verify the remote C2PA
-  manifest (contract 4) or compare its IDs with the stream's, so other real,
-  consistent HAND IDs swapped in on the way would pass.
+- **The page doesn't show the checks yet.** The player checks each ad
+  against the HAND registry and its signature against the remote C2PA
+  manifest (contract 4), and the tampered ad fails both, but the results are
+  only in the `?debug=1` events until the Content Credentials panel; the
+  page's verdict is still a mock.
 - The `urn:hand-id:*` schemes are provisional, to be agreed with HAND.
 
 What was checked on the deployed demo and what was not is under "What we

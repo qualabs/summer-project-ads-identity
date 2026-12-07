@@ -147,6 +147,7 @@ Not verified:
 - Safari / native HLS Interstitials.
 - The deployed player with `interstitialAppendInPlace: false` (checked only
   from the console until this change is deployed). Firefox.
-- What the player shows when the signature does not match: the signature
-  check (remote C2PA manifest) is not built yet. When the IDs do not match
-  the HAND registry, the permission check flags it (`player/README.md`).
+- The signature check (remote C2PA manifest) on the deployed SGAI streams:
+  the manifest is not in the bucket until `upload.sh media` runs. When the
+  IDs do not match the HAND registry, the permission check flags it
+  (`player/README.md`).
