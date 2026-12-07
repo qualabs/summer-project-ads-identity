@@ -7,7 +7,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adEnded, adStarted, checkFinished, next, reset, START } from "../pagestate.js";
+import { adEnded, adStarted, checkFinished, next, panelToggled, reset, START } from "../pagestate.js";
 
 const HAND = {
   type01: "10.23/AAAA-AAAA-AAAA-AAAA-0001",
@@ -47,6 +47,7 @@ const results = (s) => s.ids.map((row) => row.result);
 test("the page starts on programme content, with no ad and no result", () => {
   assert.deepEqual(START, {
     phase: "programme", ad: null, ids: [], signature: null, manifest: null, problems: [], last: null, early: [],
+    panelOpen: true,
   });
 });
 
@@ -310,6 +311,40 @@ test("the ad ends: the page is back to the programme look and keeps the last ad'
   assert.deepEqual(s.last, during.last);
   assert.equal(s.last.delivery.state, "kept");
   assert.equal(s.last.verdict, "notVerified");
+});
+
+// --- The Content Credentials panel
+
+test("the panel is open for every ad, so it shows by itself when the check finishes", () => {
+  assert.equal(checked(LEGIT).panelOpen, true);
+});
+
+test("the CR icon closes the panel and opens it again", () => {
+  const closed = next(checked(LEGIT), panelToggled());
+  assert.equal(closed.panelOpen, false);
+  assert.equal(closed.phase, "verified");
+  assert.equal(next(closed, panelToggled()).panelOpen, true);
+});
+
+test("a click on the CR icon while the check runs changes nothing: the panel still opens by itself", () => {
+  const a = ad();
+  const checking = after(adStarted(a));
+  assert.deepEqual(next(checking, panelToggled()), checking);
+  assert.equal(after(adStarted(a), panelToggled(), checkFinished(a, LEGIT)).panelOpen, true);
+});
+
+test("a panel closed on one ad is open again on the next", () => {
+  const a = ad();
+  const b = ad({ adId: "TEST0000001H" });
+  const s = after(adStarted(a), checkFinished(a, LEGIT), panelToggled(), adEnded(), adStarted(b));
+  assert.equal(s.panelOpen, true);
+});
+
+test("with no ad playing there is no panel to toggle", () => {
+  assert.deepEqual(after(panelToggled()), START);
+  const a = ad();
+  const ended = after(adStarted(a), checkFinished(a, LEGIT), adEnded());
+  assert.deepEqual(next(ended, panelToggled()), ended);
 });
 
 test("an ad that ends before its check finished leaves no result, and a late result changes nothing", () => {
