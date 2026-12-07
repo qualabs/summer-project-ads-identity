@@ -10,6 +10,9 @@
 // adreader.js, which reads the IDs and passes every ad to onAd(ad) when it
 // starts playing, not when its playlist arrives. The permission check (HAND
 // registry) and the signature check (remote C2PA manifest) plug into onAd.
+// onAdEnd() says the ad is over and the programme is back: when the
+// interstitial ends (SGAI), or when playback runs through the end of the
+// ad's DATERANGE (SSAI, from the seek guard, which knows where the ad is).
 //
 // SSAI only: the ad is part of the video the player loads, so nothing in the
 // stream stops a seek over it. The player does (seekguard.js): the ad's
@@ -25,7 +28,7 @@ import { ATTRIBUTE } from "./svta2053.js";
 const assetScope = (d) => `asset|${d.event?.identifier ?? ""}|${d.asset?.identifier ?? ""}`;
 
 // SGAI: the IDs are in the playlist of each interstitial asset's own player
-function readInterstitials(hls, reader, guard, event) {
+function readInterstitials(hls, reader, guard, event, onAdEnd) {
   hls.on(Hls.Events.ASSET_LIST_LOADED, (_, d) => {
     event(`Asset list loaded (${d.assetListResponse?.ASSETS?.length ?? 0} asset(s)). ` +
           "No HAND IDs expected here.");
@@ -39,7 +42,11 @@ function readInterstitials(hls, reader, guard, event) {
   hls.on(Hls.Events.INTERSTITIAL_STARTED, () => { guard.setInterstitial(true); event("Interstitial started", "ad"); });
   // The ad of one asset is on screen: its IDs can be shown now
   hls.on(Hls.Events.INTERSTITIAL_ASSET_STARTED, (_, d) => reader.assetStarted(assetScope(d)));
-  hls.on(Hls.Events.INTERSTITIAL_ENDED, () => { guard.setInterstitial(false); event("Interstitial ended, back to content"); });
+  hls.on(Hls.Events.INTERSTITIAL_ENDED, () => {
+    guard.setInterstitial(false);
+    event("Interstitial ended, back to content");
+    onAdEnd();
+  });
 }
 
 // The cues of an ad's DATERANGE that playback has just reached
@@ -64,9 +71,9 @@ function watchCues(video, event) {
   video.textTracks.addEventListener("addtrack", (e) => hook(e.track));
 }
 
-export function createPlayer(video, { schemes, onAd, onEvent = () => {} }) {
+export function createPlayer(video, { schemes, onAd, onAdEnd = () => {}, onEvent = () => {} }) {
   // SSAI: the ads of the main playlist can't be seeked over
-  const guard = guardSeeks(video, onEvent);
+  const guard = guardSeeks(video, onEvent, onAdEnd);
   const reader = createAdReader({ schemes, onAd, onEvent, onMainAd: guard.addBreak });
 
   // interstitialAppendInPlace off: each SGAI ad plays in its own MediaSource.
@@ -78,7 +85,7 @@ export function createPlayer(video, { schemes, onAd, onEvent = () => {} }) {
 
   // SSAI (or an ad playlist loaded directly): the DATERANGE is in this playlist
   hls.on(Hls.Events.LEVEL_LOADED, (_, { details }) => reader.read(details, "main playlist", MAIN));
-  readInterstitials(hls, reader, guard, onEvent);
+  readInterstitials(hls, reader, guard, onEvent, onAdEnd);
   hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) onEvent(`Fatal error: ${d.details}`, "bad"); });
 
   watchCues(video, onEvent);
