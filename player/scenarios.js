@@ -14,8 +14,8 @@ const SCENARIOS = [
 ];
 const DEFAULT_SCENARIO = SCENARIOS[0][0];
 // The ad each scenario plays. There are two packaged ads today, so both
-// failing scenarios play the tampered one and the mocked check tells them
-// apart; an ad of its own for each is #145.
+// failing scenarios play the tampered one and the page shows the same for
+// both: what the checks find in that ad. An ad of its own for each is #145.
 const AD = { legit: "legit", nonexistent: "tampered", swapped: "tampered" };
 
 // The page's ?ad= of when it had two ads, so a link from then still opens a

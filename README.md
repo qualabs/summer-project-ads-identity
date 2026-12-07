@@ -166,17 +166,16 @@ as a second Lambda. Its URLs are Terraform outputs
   permission check): the Type 02 is in HAND, its productionEntity and
   licensedHuman are the Type 04 and Type 01 that came with the ad, and the
   consent is active. The tampered ad is flagged: its Type 04 is not in HAND.
-  The page doesn't draw the result yet (it is in the `?debug=1` events);
-  the ad plays either way.
+  The page shows the result (see `player/README.md`, "Where each value
+  comes from"); the ad plays either way.
 
 What it does not do yet:
 
-- **The page doesn't show the checks yet.** The player checks each ad
-  against the HAND registry and its signature against the remote C2PA
-  manifest (contract 4), and joins both into one result per HAND ID, the
-  shape the page state takes. The tampered ad fails both, but the result is
-  only in the `?debug=1` events until the page uses it; the page's verdict
-  is still a mock.
+- **The two failing scenarios show the same.** The page shows what the
+  player's checks find in each ad (the HAND registry, and the signature
+  against the remote C2PA manifest of contract 4). There is one tampered ad
+  for both "Non-existent HAND ID" and "Swapped HAND ID", and it fails both
+  checks, so the two look alike until each has an ad of its own (#145).
 - The `urn:hand-id:*` schemes are provisional, to be agreed with HAND.
 
 What was checked on the deployed demo and what was not is under "What we

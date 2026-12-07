@@ -127,7 +127,6 @@
         crossorigin="anonymous"></script>
 <script type="module">
 import { journey } from "./journey.js";
-import { mockCheck } from "./mockcheck.js";
 import { overlay } from "./overlay.js";
 import { adEnded, adStarted, checkFinished, next, panelToggled, START } from "./pagestate.js";
 import { checkAd } from "./checks.js";
@@ -341,15 +340,6 @@ for (const id of ["cr", "credentials"]) {
   });
 }
 
-// Until the player's real checks feed the page (#120) the result is mocked
-// (mockcheck.js), from the scenario and not from the ad. A stream loaded by
-// ?src= is no scenario, so it always passes. The wait stands in for the time
-// a real check takes.
-const MOCK_CHECK_MS = 1500;
-function check(ad) {
-  setTimeout(() => dispatch(checkFinished(ad, mockCheck(ad, scenario.scenario))), MOCK_CHECK_MS);
-}
-
 // The checks' result for one ad (checks.js), as a line of the events: the
 // signature, the permission, and per ID whether it is the signed one and
 // whether HAND has it (? when not known), then the reasons.
@@ -364,17 +354,17 @@ const failed = (r) => r.signature === "invalid" || r.permission === "failed"
   || Object.values(r.ids).some((f) => f.match === false || f.inHand === false);
 
 // The checks start when the ad is read, before it plays (checks.js: the
-// signature check and the HAND registry check, in parallel). The result is
-// kept on the ad (ad.checks), and with ?debug=1 it is a line of the events.
-// It does not feed the page state yet: the verdict is still the mock above,
-// until #120 dispatches checkFinished(ad, result) with it.
-const checks = new WeakMap(); // ad -> Promise of the result
+// signature check and the HAND registry check, in parallel). Their result is
+// what the page shows: the state keeps one that arrives before its ad starts,
+// and the CR icon says "checking" for as long as the checks take. It is kept
+// on the ad too (ad.checks), and with ?debug=1 it is a line of the events.
+const checking = new WeakSet(); // the ads whose checks started
 function onRead(ad) {
-  if (ad.error) return;
-  const result = checkAd(ad, { base: OUT });
-  checks.set(ad, result);
-  result.then((r) => {
+  if (ad.error || checking.has(ad)) return;
+  checking.add(ad);
+  checkAd(ad, { base: OUT }).then((r) => {
     ad.checks = r;
+    dispatch(checkFinished(ad, r));
     // "couldn't check" is not a failure: plain style, not red
     const ok = r.signature === "valid" && r.permission === "ok" && !failed(r);
     onEvent(`Checks: ${checksSummary(r)}`, failed(r) ? "bad" : ok ? "ad" : undefined);
@@ -387,10 +377,9 @@ window.__ads = [];
 function onAd(ad) {
   window.__ads.push(ad);
   // The checks usually started already, when the ad was read
-  if (!ad.error && !checks.has(ad)) onRead(ad);
+  onRead(ad);
   cameAsInterstitial = videoNow().interstitial;
   dispatch(adStarted(ad));
-  if (!ad.error) check(ad);
   onEvent(ad.error
     ? `Ad unreadable (${ad.path}): ${ad.error}`
     : `Ad (${ad.path}): Ad-ID ${ad.adId ?? "—"}, HAND ${JSON.stringify(ad.hand)}` + (ad.eidr ? `, content EIDR ${ad.eidr}` : ""),
