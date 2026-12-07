@@ -40,6 +40,8 @@
       <span class="chip" id="chip-path"></span>
       <span class="chip" id="chip-adId"><span id="chip-adId-text"></span> <span class="id" id="chip-adId-id"></span></span>
     </div>
+    <!-- Always in the page, so a screen reader hears the verdict when it comes -->
+    <p class="visually-hidden" id="announce" role="status"></p>
     <button type="button" class="cr" id="cr" aria-controls="credentials" aria-expanded="false" hidden>
       cr
       <span class="badge" aria-hidden="true">
@@ -54,7 +56,7 @@
         <h2 id="credentials-title">Content Credentials</h2>
         <span class="label">This ad</span>
       </div>
-      <p class="banner" id="banner" role="status">
+      <p class="banner" id="banner">
         <svg class="when-ok" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg>
         <svg class="when-bad" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>
         <svg class="when-neutral" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v5M12 16.5v.5"></path></svg>
@@ -65,15 +67,13 @@
           <dt>Signed by</dt>
           <dd id="signer"></dd>
         </div>
-        <div class="pair">
-          <div class="fact">
-            <dt>Issued on</dt>
-            <dd id="issuedOn"></dd>
-          </div>
-          <div class="fact">
-            <dt>App or device used</dt>
-            <dd id="app"></dd>
-          </div>
+        <div class="fact half">
+          <dt>Issued on</dt>
+          <dd id="issuedOn"></dd>
+        </div>
+        <div class="fact half">
+          <dt>App or device used</dt>
+          <dd id="app"></dd>
         </div>
         <div class="fact inline">
           <dt>Manifest signature</dt>
@@ -251,8 +251,18 @@ function drawPanel(panel) {
   $("rows").parentElement.hidden = panel.rows.length === 0;
 }
 
+// The icon and the panel go away with the ad. If the keyboard's focus is on
+// one of them it moves to the play button, not to the top of the page.
+function keepFocus(view) {
+  const leaving = [$("cr"), $("credentials")].filter((node, i) => (i === 0 ? !view : !view?.panel));
+  if (leaving.some((node) => node.contains(document.activeElement))) $(view ? "cr" : "play").focus();
+}
+
 function drawOverlay(s) {
   const view = overlay(s, videoNow());
+  keepFocus(view);
+  const announce = view?.announce ?? "";
+  if ($("announce").textContent !== announce) $("announce").textContent = announce;
   $("chips").hidden = !view;
   $("cr").hidden = !view;
   $("credentials").hidden = !view?.panel;

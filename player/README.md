@@ -133,7 +133,7 @@ the state it gets back.
 | `adStarted(ad)` | `onAd(ad)` | `checking`; `notVerified` at once if the ad's IDs can't be read |
 | `checkFinished(ad, result)` | the checks of that ad | `verified`, `notVerified` or `couldntCheck` |
 | `adEnded()` | `onAdEnd()` of `createPlayer` | `adEnded` |
-| `panelToggled()` | a click on the CR icon, or Escape | the same; `panelOpen` flips while an ad plays |
+| `panelToggled()` | a click on the CR icon, or Escape | the same; `panelOpen` flips once the ad's check is done |
 | `reset()` | the page loads another stream | `programme`, as at the start |
 
 ### The result the state takes
@@ -246,7 +246,8 @@ before an ad or after it, there is nothing.
 - **The CR icon**, top right, with a badge for the phase: three dots while
   the check runs, a check when verified, a cross when not verified, a
   question mark when the check could not run. It is a button: it closes and
-  reopens the panel, and so does Escape.
+  reopens the panel, and so does Escape. While the check runs a click does
+  nothing, so it can't keep the panel from opening by itself.
 - **The Content Credentials panel**, which opens by itself when the check
   finishes (`panelOpen` is true again for every ad): the banner with the
   verdict in one sentence, "Signed by", "Issued on", "App or device used",
@@ -255,6 +256,11 @@ before an ad or after it, there is nothing.
   "Match", red for "Not in HAND" and "Differs", grey for "Couldn't check". A
   row that differs has the signed ID on a second line, marked "Signed",
   when the check knows it.
+
+For the keyboard and a screen reader: the verdict is also written to a
+status region that is always in the page (`overlay().announce`), since a
+panel that appears is not announced by itself. When the ad ends with the
+focus on the icon or inside the panel, the focus goes to the play button.
 
 Where this is not the design:
 
@@ -617,6 +623,9 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   it closes it and puts the focus back on the icon. When the ad ends all
   three go away. At 375 px the panel is inside the video, above the
   controls (133 px high, so it scrolls), and nothing overflows the page.
+  A click on the icon while it shows the three dots changes nothing and
+  the panel still opens; with the focus on a link of the panel when the ad
+  ends, it lands on the play button.
   **Not seen:** SSAI and the real streams, a screen reader, and the grey
   "couldn't check" look, which the mock never gives (the unit tests have
   it).

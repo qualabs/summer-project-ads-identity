@@ -37,7 +37,7 @@
 //   early      results of checks that finished before their ad started
 //   panelOpen  whether the Content Credentials panel shows once the check
 //              is done. Open for every ad, so it shows by itself; the CR
-//              icon closes and reopens it
+//              icon closes and reopens it, but not while the check runs
 //
 // A check's result is what the player's checks say about one ad, per ID:
 //   signature   "valid" | "invalid" | "unknown"
@@ -271,8 +271,10 @@ function onCheckFinished(state, { ad, result }) {
 
 const onAdEnded = (state) => (state.ad ? { ...state, ...NO_AD, phase: "adEnded" } : state);
 
-// The CR icon is there only while an ad plays
-const onPanelToggled = (state) => (state.ad ? { ...state, panelOpen: !state.panelOpen } : state);
+// The CR icon is there only while an ad plays. While the check runs there
+// is no panel to close: a click then must not keep it from opening by itself.
+const onPanelToggled = (state) =>
+  (state.ad && state.phase !== "checking" ? { ...state, panelOpen: !state.panelOpen } : state);
 
 const HANDLERS = {
   adStarted: onAdStarted,

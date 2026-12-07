@@ -11,6 +11,8 @@
 //            "checking", "verified", "notVerified" or "couldntCheck"
 //     panel  null while the check runs or when the viewer closed it, or
 //            {banner, signer, issuedOn, app, signature, rows}
+//     announce  the verdict in words for a screen reader, once the check
+//            finishes; "" before. The same with the panel open or closed
 //
 // video is {bar, interstitial}: the control bar as timeline.js gives it, and
 // whether an interstitial has the video (SGAI).
@@ -93,9 +95,11 @@ function panel(state) {
 export function overlay(state, video) {
   if (!state.ad) return null;
   const shown = Boolean(state.last) && state.panelOpen;
+  const label = `Content Credentials: ${ICON[state.phase]}`;
   return {
     chips: chips(state.ad, video),
-    icon: { state: state.phase, label: `Content Credentials: ${ICON[state.phase]}`, expanded: shown },
+    icon: { state: state.phase, label, expanded: shown },
     panel: shown ? panel(state) : null,
+    announce: state.last ? `${label}. ${state.last.banner}` : "",
   };
 }

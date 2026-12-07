@@ -74,6 +74,13 @@ test("the CR icon says the verdict once the check finishes", () => {
                    { state: "couldntCheck", label: "Content Credentials: could not be checked", expanded: true });
 });
 
+test("the verdict is announced once the check finishes, with the panel open or closed", () => {
+  assert.equal(draw(playing()).announce, "");
+  const said = "Content Credentials: not verified. A talent ID in this stream exists in HAND, but it is not the one the producer signed.";
+  assert.equal(draw(checked(SWAPPED)).announce, said);
+  assert.equal(draw(next(checked(SWAPPED), panelToggled())).announce, said);
+});
+
 test("the panel opens by itself when the check finishes, and the CR icon closes it", () => {
   assert.notEqual(draw(checked(LEGIT)).panel, null);
   const closed = draw(next(checked(LEGIT), panelToggled()));

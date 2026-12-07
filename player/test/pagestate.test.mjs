@@ -326,9 +326,11 @@ test("the CR icon closes the panel and opens it again", () => {
   assert.equal(next(closed, panelToggled()).panelOpen, true);
 });
 
-test("a panel closed while the check runs stays closed when it finishes", () => {
+test("a click on the CR icon while the check runs changes nothing: the panel still opens by itself", () => {
   const a = ad();
-  assert.equal(after(adStarted(a), panelToggled(), checkFinished(a, LEGIT)).panelOpen, false);
+  const checking = after(adStarted(a));
+  assert.deepEqual(next(checking, panelToggled()), checking);
+  assert.equal(after(adStarted(a), panelToggled(), checkFinished(a, LEGIT)).panelOpen, true);
 });
 
 test("a panel closed on one ad is open again on the next", () => {
