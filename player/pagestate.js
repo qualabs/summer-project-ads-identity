@@ -6,26 +6,57 @@
 // thing that happens to next(state, event) and draws the state it returns.
 //
 // No DOM and no hls.js here. A state is
-//   phase    "programme"    programme content, no ad yet
-//            "checking"     an ad is playing and its check is running
-//            "verified"     an ad is playing, every ID is the signed one
-//            "notVerified"  an ad is playing, an ID is not the signed one
-//            "adEnded"      back to the programme after an ad
-//   ad       the ad that is playing, as adreader.js gave it to onAd, or null
-//   ids      its HAND IDs, one row per ID it carries, by type:
-//            {type, label, id, result, signed}. result is null while the
-//            check runs, then "Match" or "Differs"; signed is the signed ID
-//            of a row that differs, when the check knows it
-//   verdict  the check's result in one sentence, or null
-//   last     the result of the last ad checked, {verified, sentence}, kept
-//            after the ad ends; null until a check finishes, and again while
-//            the next ad is being checked, so no failure shows before a check
-//   early    results of checks that finished before their ad started
+//   phase      "programme"     programme content, no ad yet
+//              "checking"      an ad is playing and its check is running
+//              "verified"      an ad is playing and every check passed
+//              "notVerified"   an ad is playing and a check failed
+//              "couldntCheck"  an ad is playing, nothing failed, but a check
+//                              could not run: neither of the two above
+//              "adEnded"       back to the programme after an ad
+//   ad         the ad that is playing, as adreader.js gave it to onAd, or null
+//   ids        its HAND IDs, one row per type the stream or the manifest
+//              has: {type, label, id, result, signed}. result is null while
+//              the check runs, then MATCH, NOT_IN_HAND, DIFFERS or
+//              COULDNT_CHECK; signed is the signed ID of a row that differs,
+//              when the check knows it
+//   signature  the manifest's signature: "valid", "invalid" or "unknown";
+//              null until the check finishes
+//   manifest   {signer, issuedOn, app} of the manifest, each a value or null
+//   problems   the checks' reasons, as they gave them
+//   last       what the last ad checked came to, kept after the ad ends so
+//              the "How the IDs travel" section stays as it was; null until a
+//              check finishes, and again while the next ad is being checked,
+//              so no failure shows before a check:
+//                verdict   "verified", "notVerified" or "couldntCheck"
+//                banner    the panel's sentence
+//                delivery  {state, sentence, chip}: did the IDs travel intact
+//                          (milestone 2, steps 4 and 5). state is "kept",
+//                          "changed" or "unknown"
+//                check     {sentence, after, step: {text, note, chip}}:
+//                          milestone 3 during the ad and after it, and step 6
+//   early      results of checks that finished before their ad started
 //
-// A check's result is {differs}: the types whose ID is not the signed one,
-// each with the signed ID, or null when the check does not know it.
+// A check's result is what the player's checks say about one ad, per ID:
+//   signature   "valid" | "invalid" | "unknown"
+//   ids         {type01: {id, signed, match, inHand}, …}: the ID the stream
+//               carried, the one the producer signed, whether they are the
+//               same (null: not compared) and whether HAND has the stream's
+//               (null: the registry did not answer). The rows take the ID
+//               from the ad, not from here
+//   permission  "ok" | "failed" | "unknown"
+//   problems    [reason, …]
+//   manifest    {signer, issuedOn, app}
+// The state is worked out from these facts only, never from the name of the
+// demo scenario.
 
-export const START = Object.freeze({ phase: "programme", ad: null, ids: [], verdict: null, last: null, early: [] });
+export const MATCH = "Match";
+export const NOT_IN_HAND = "Not in HAND";
+export const DIFFERS = "Differs";
+export const COULDNT_CHECK = "Couldn't check";
+
+export const START = Object.freeze({
+  phase: "programme", ad: null, ids: [], signature: null, manifest: null, problems: [], last: null, early: [],
+});
 
 // The events. The ad is the object onAd got: a result is matched to its ad
 // by that object, since two ads may carry the same IDs.
@@ -35,49 +66,193 @@ export const adEnded = () => ({ type: "adEnded" });
 export const reset = () => ({ type: "reset" }); // a new stream
 
 const label = (type) => `Type ${type.slice("type".length)}`;
-const types = (ad) => Object.keys(ad.hand ?? {}).sort();
+const types = (ad) => Object.keys(ad.hand ?? {});
 
 const rows = (ad) =>
-  types(ad).map((type) => ({ type, label: label(type), id: ad.hand[type], result: null, signed: null }));
+  types(ad).sort().map((type) => ({ type, label: label(type), id: ad.hand[type], result: null, signed: null }));
 
-const checkedRow = (differs) => (row) => (row.type in differs
-  ? { ...row, result: "Differs", signed: differs[row.type] }
-  : { ...row, result: "Match" });
+// --- From the result to the rows
+
+// What the checks say about each ID, by type: the ad's own and any the
+// manifest has that the stream does not. An ID they say nothing about was
+// not checked. The ID itself is always the one the stream carried, never the
+// result's: the page shows only what was read from the SVTA2053 DATERANGE.
+function facts(ad, result) {
+  const said = result.ids ?? {};
+  const all = [...new Set([...types(ad), ...Object.keys(said)])].sort();
+  return all.map((type) => ({ signed: null, match: null, inHand: null, ...said[type], type, id: ad.hand?.[type] ?? null }));
+}
+
+// A known failure wins over a check that did not run.
+function rowResult({ match, inHand }) {
+  if (inHand === false) return NOT_IN_HAND;
+  if (match === false) return DIFFERS;
+  return match && inHand ? MATCH : COULDNT_CHECK;
+}
+
+function row(fact) {
+  const result = rowResult(fact);
+  return { type: fact.type, label: label(fact.type), id: fact.id, result, signed: result === DIFFERS ? fact.signed : null };
+}
+
+// --- From the result to the verdict
+
+const failed = (result, known) =>
+  result.signature === "invalid" || result.permission === "failed"
+  || known.some((f) => f.match === false || f.inHand === false);
+
+// Verified only when every check ran and passed: an ad with nothing to check
+// is not verified by default.
+const passed = (result, known) =>
+  result.signature === "valid" && result.permission === "ok"
+  && known.length > 0 && known.every((f) => f.match && f.inHand);
+
+function verdictOf(result, known) {
+  if (failed(result, known)) return "notVerified";
+  return passed(result, known) ? "verified" : "couldntCheck";
+}
+
+// --- The sentences. Those of the three demo scenarios are the design's
+// (#118, #119); the rest follow them.
 
 const ids = (n) => (n === 1 ? "1 ID" : `${n} IDs`);
+const oneOr = (n, one, many) => (n === 1 ? one : many);
+const count = (list, result) => list.filter((r) => r.result === result).length;
 
-function sentences(checked) {
-  const differing = checked.filter((r) => r.result === "Differs").length;
-  if (!differing) {
-    return { verdict: `All ${ids(checked.length)} match what was signed`,
-             last: `Last ad: all ${ids(checked.length)} matched what was signed` };
-  }
-  return { verdict: `${ids(differing)} ${differing === 1 ? "does" : "do"} not match what was signed. Not verified`,
-           last: `Last ad: ${ids(differing)} did not match. Not verified` };
-}
-
-const UNREADABLE = {
-  verdict: "The ad's talent IDs could not be read. Not verified",
-  last: "Last ad: its talent IDs could not be read. Not verified",
+// How the changed IDs changed: each to another ID HAND has, each to one it
+// does not have, or neither can be said of all of them.
+const CHANGES = {
+  swapped: (n) => ({
+    sentence: oneOr(n, "One ID was swapped on the way for another one that exists in HAND.",
+                    `${n} IDs were swapped on the way for others that exist in HAND.`),
+    chip: `${ids(n)} swapped`,
+  }),
+  toUnknown: (n) => ({
+    sentence: oneOr(n, "One ID was changed on the way to one that does not exist in HAND.",
+                    `${n} IDs were changed on the way to ones that do not exist in HAND.`),
+    chip: `${ids(n)} changed`,
+  }),
+  changed: (n) => ({
+    sentence: oneOr(n, "One ID was changed on the way.", `${n} IDs were changed on the way.`),
+    chip: `${ids(n)} changed`,
+  }),
 };
 
-// The ad is playing and its check is done
-const withVerdict = (state, verified, said, ids) => ({
-  ...state, phase: verified ? "verified" : "notVerified", ids,
-  verdict: said.verdict, last: { verified, sentence: said.last },
-});
-
-function checked(state, result) {
-  const done = state.ids.map(checkedRow(result.differs));
-  return withVerdict(state, done.every((r) => r.result === "Match"), sentences(done), done);
+function change(changed) {
+  if (changed.every((f) => f.inHand === true)) return "swapped";
+  return changed.every((f) => f.inHand === false) ? "toUnknown" : "changed";
 }
+
+// Did the IDs travel intact: what the comparison with the signed manifest says.
+function deliveryOf(known) {
+  const changed = known.filter((f) => f.match === false);
+  if (changed.length) return { state: "changed", ...CHANGES[change(changed)](changed.length) };
+  if (!known.length || known.some((f) => f.match !== true)) {
+    return { state: "unknown", sentence: "Whether the IDs travelled intact could not be checked.", chip: COULDNT_CHECK };
+  }
+  return { state: "kept", sentence: "The IDs travelled with the ad to the player.", chip: ids(known.length) };
+}
+
+const COMPARES = "Reads the IDs and compares them with the signed manifest.";
+const NOT_VERIFIED = "Not verified";
+
+// Why the check came to its verdict → the panel's banner and the check's
+// sentences. Each takes the checked rows and the facts behind them.
+const CHECKS = {
+  verified: (checked) => ({
+    banner: "The talent IDs in this stream are the ones the producer signed.",
+    sentence: `All ${ids(checked.length)} match what was signed.`,
+    after: `Last ad: all ${ids(checked.length)} matched what was signed.`,
+    step: { text: COMPARES, note: "received = signed", chip: "Verified" },
+  }),
+  signature: () => ({
+    banner: "The manifest's signature is not valid, so the talent IDs cannot be trusted.",
+    sentence: "The manifest's signature is not valid: not verified.",
+    after: "Last ad: the manifest's signature was not valid. Not verified.",
+    step: { text: COMPARES, note: "signature not valid", chip: NOT_VERIFIED },
+  }),
+  differs: (checked, known) => {
+    const n = count(checked, DIFFERS);
+    const inHand = known.filter((f) => f.match === false).every((f) => f.inHand === true);
+    return {
+      banner: inHand ? "A talent ID in this stream exists in HAND, but it is not the one the producer signed."
+                     : "A talent ID in this stream is not the one the producer signed.",
+      sentence: `${ids(n)} ${oneOr(n, "is not the one that was", "are not the ones that were")} signed: not verified.`,
+      after: `Last ad: ${ids(n)} ${oneOr(n, "was not the one", "were not the ones")} signed. Not verified.`,
+      step: { text: COMPARES, note: "received ≠ signed", chip: NOT_VERIFIED },
+    };
+  },
+  notInHand: (checked) => {
+    const n = count(checked, NOT_IN_HAND);
+    return {
+      banner: "A talent ID in this ad does not exist in HAND, so it cannot be validated.",
+      sentence: `${ids(n)} ${oneOr(n, "does", "do")} not exist in HAND: validation failed.`,
+      after: `Last ad: ${ids(n)} did not exist in HAND. Validation failed.`,
+      step: { text: `Reads the IDs and looks them up in HAND. ${oneOr(n, "One of them is", `${n} of them are`)} not there.`,
+              note: "ID not found in HAND", chip: NOT_VERIFIED },
+    };
+  },
+  permission: () => ({
+    banner: "The talent IDs are the signed ones, but HAND does not confirm the permission to use them.",
+    sentence: "HAND does not confirm the permission: not verified.",
+    after: "Last ad: HAND did not confirm the permission. Not verified.",
+    step: { text: "Reads the IDs and checks their permission in HAND.", note: "permission not confirmed", chip: NOT_VERIFIED },
+  }),
+  couldntCheck: () => ({
+    banner: "The talent IDs of this ad could not be checked.",
+    sentence: "The check could not run.",
+    after: "Last ad: the check could not run.",
+    step: { text: COMPARES, note: "check did not run", chip: COULDNT_CHECK },
+  }),
+};
+
+// Which of CHECKS explains the verdict. Of several failures, the first one
+// the player's checks would meet: the signature, the comparison, the
+// look-up in HAND, the permission.
+function reason(verdict, result, checked) {
+  if (verdict !== "notVerified") return verdict;
+  if (result.signature === "invalid") return "signature";
+  if (count(checked, DIFFERS)) return "differs";
+  return count(checked, NOT_IN_HAND) ? "notInHand" : "permission";
+}
+
+function outcome(verdict, delivery, { banner, ...check }) {
+  return { verdict, banner, delivery, check };
+}
+
+// Nothing to check: there are no IDs to compare with the signed ones
+const UNREADABLE = outcome(
+  "notVerified",
+  { state: "changed", sentence: "The ad's talent IDs did not reach the player in a form it can read.", chip: "Unreadable" },
+  {
+    banner: "The talent IDs of this ad could not be read.",
+    sentence: "The ad's talent IDs could not be read: not verified.",
+    after: "Last ad: its talent IDs could not be read. Not verified.",
+    step: { text: COMPARES, note: "IDs unreadable", chip: NOT_VERIFIED },
+  },
+);
+
+// --- The events
+
+// The ad is playing and its check is done
+function checked(state, result) {
+  const known = facts(state.ad, result);
+  const done = known.map(row);
+  const verdict = verdictOf(result, known);
+  return {
+    ...state, phase: verdict, ids: done,
+    signature: result.signature, manifest: result.manifest ?? null, problems: result.problems ?? [],
+    last: outcome(verdict, deliveryOf(known), CHECKS[reason(verdict, result, done)](done, known)),
+  };
+}
+
+const NO_AD = { ad: null, ids: [], signature: null, manifest: null, problems: [] };
 
 function onAdStarted(state, { ad }) {
   const early = state.early.find((e) => e.ad === ad);
-  const playing = { ...state, phase: "checking", ad, ids: rows(ad), verdict: null, last: null,
+  const playing = { ...state, ...NO_AD, phase: "checking", ad, ids: rows(ad), last: null,
                     early: state.early.filter((e) => e !== early) };
-  // Nothing to check: there are no IDs to compare with the signed ones
-  if (ad.error) return withVerdict(playing, false, UNREADABLE, []);
+  if (ad.error) return { ...playing, phase: UNREADABLE.verdict, ids: [], last: UNREADABLE };
   return early ? checked(playing, early.result) : playing;
 }
 
@@ -89,8 +264,7 @@ function onCheckFinished(state, { ad, result }) {
   return state.phase === "checking" ? checked(state, result) : state;
 }
 
-const onAdEnded = (state) =>
-  (state.ad ? { ...state, phase: "adEnded", ad: null, ids: [], verdict: null } : state);
+const onAdEnded = (state) => (state.ad ? { ...state, ...NO_AD, phase: "adEnded" } : state);
 
 const HANDLERS = {
   adStarted: onAdStarted,
@@ -104,13 +278,4 @@ export function next(state, event) {
   const handler = HANDLERS[event.type];
   if (!handler) throw new Error(`unknown event: ${event.type}`);
   return handler(state, event);
-}
-
-// The check, until the player's real ones exist: the signed ad matches, the
-// tampered one has one ID that differs (the last type it carries, which is
-// the one ad packaging changes by default). The signed ID is not known here:
-// it comes from the manifest, which only the real check reads.
-export function mockCheck(ad, delivered) {
-  const last = types(ad).at(-1);
-  return { differs: delivered === "tampered" && last ? { [last]: null } : {} };
 }

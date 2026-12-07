@@ -2,11 +2,12 @@
 //
 // The state of the page (player/pagestate.js): what the page shows after
 // each thing the player reports. An ad here is what adreader.js gives to
-// onAd, a result is what a check gives back. The IDs are placeholders.
+// onAd, a result is what the player's checks give back for it (the shape is
+// in pagestate.js and in the README). The IDs are placeholders.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adEnded, adStarted, checkFinished, mockCheck, next, reset, START } from "../pagestate.js";
+import { adEnded, adStarted, checkFinished, next, reset, START } from "../pagestate.js";
 
 const HAND = {
   type01: "10.23/AAAA-AAAA-AAAA-AAAA-0001",
@@ -14,17 +15,39 @@ const HAND = {
   type04: "10.23/AAAA-AAAA-AAAA-AAAA-0004",
 };
 const SIGNED_04 = "10.23/AAAA-AAAA-AAAA-AAAA-9994";
+const MANIFEST = { signer: "Test signer", issuedOn: null, app: "test tool" };
 const ad = (over = {}) => ({
   path: "main playlist", adId: "TEST0000000H", duration: 12, hand: { ...HAND }, ...over,
 });
 
-const ALL_MATCH = { differs: {} };
-const ONE_DIFFERS = { differs: { type04: SIGNED_04 } };
+// What the checks say about one ID: by default it is the signed one and HAND has it
+const fact = (type, over = {}) => ({ id: HAND[type], signed: HAND[type], match: true, inHand: true, ...over });
+const result = (ids = {}, over = {}) => ({
+  signature: "valid",
+  ids: { type01: fact("type01"), type02: fact("type02"), type04: fact("type04"), ...ids },
+  permission: "ok", problems: [], manifest: MANIFEST, ...over,
+});
+// The three scenarios of the design
+const LEGIT = result();
+const NONEXISTENT = result({ type04: fact("type04", { inHand: false }) },
+                           { permission: "failed", problems: ["the Type 04 is not in HAND"] });
+const SWAPPED = result({ type04: fact("type04", { signed: SIGNED_04, match: false }) },
+                       { problems: ["the Type 04 is not the one the producer signed"] });
+// Today's tampered ad: an ID changed on the way to one HAND does not have
+const CHANGED_TO_UNKNOWN = result({ type04: fact("type04", { signed: SIGNED_04, match: false, inHand: false }) },
+                                  { permission: "failed" });
+// The names the older tests below use
+const ALL_MATCH = LEGIT;
+const ONE_DIFFERS = SWAPPED;
 
 const after = (...events) => events.reduce(next, START);
+const checked = (r, a = ad()) => after(adStarted(a), checkFinished(a, r));
+const results = (s) => s.ids.map((row) => row.result);
 
 test("the page starts on programme content, with no ad and no result", () => {
-  assert.deepEqual(START, { phase: "programme", ad: null, ids: [], verdict: null, last: null, early: [] });
+  assert.deepEqual(START, {
+    phase: "programme", ad: null, ids: [], signature: null, manifest: null, problems: [], last: null, early: [],
+  });
 });
 
 test("an ad that starts is being checked: its IDs are listed with no result yet", () => {
@@ -37,7 +60,6 @@ test("an ad that starts is being checked: its IDs are listed with no result yet"
     { type: "type02", label: "Type 02", id: HAND.type02, result: null, signed: null },
     { type: "type04", label: "Type 04", id: HAND.type04, result: null, signed: null },
   ]);
-  assert.equal(s.verdict, null);
   assert.equal(s.last, null);
 });
 
@@ -52,60 +74,242 @@ test("an ad without a Type 04 has two rows, not three", () => {
   assert.deepEqual(s.ids.map((r) => r.type), ["type01", "type02"]);
 });
 
-test("a check where every ID matches: verified, every row says Match", () => {
-  const a = ad();
-  const s = after(adStarted(a), checkFinished(a, ALL_MATCH));
-  assert.equal(s.phase, "verified");
-  assert.deepEqual(s.ids.map((r) => r.result), ["Match", "Match", "Match"]);
-  assert.equal(s.verdict, "All 3 IDs match what was signed");
-  assert.deepEqual(s.last, { verified: true, sentence: "Last ad: all 3 IDs matched what was signed" });
-});
-
-test("a check where one ID differs: not verified, that row says Differs and has the signed ID", () => {
-  const a = ad();
-  const s = after(adStarted(a), checkFinished(a, ONE_DIFFERS));
-  assert.equal(s.phase, "notVerified");
-  assert.deepEqual(s.ids.map((r) => [r.type, r.result, r.signed]), [
-    ["type01", "Match", null],
-    ["type02", "Match", null],
-    ["type04", "Differs", SIGNED_04],
-  ]);
-  assert.equal(s.verdict, "1 ID does not match what was signed. Not verified");
-  assert.deepEqual(s.last, { verified: false, sentence: "Last ad: 1 ID did not match. Not verified" });
-});
-
-test("the sentences count the IDs: two of two matching, two differing", () => {
-  const { type04, ...two } = HAND;
-  const a = ad({ hand: two });
-  assert.equal(after(adStarted(a), checkFinished(a, ALL_MATCH)).last.sentence,
-               "Last ad: all 2 IDs matched what was signed");
-  const s = after(adStarted(a), checkFinished(a, { differs: { type01: null, type02: null } }));
-  assert.equal(s.verdict, "2 IDs do not match what was signed. Not verified");
-  assert.equal(s.last.sentence, "Last ad: 2 IDs did not match. Not verified");
-});
-
-test("a differing ID whose signed value is not known has no signed ID", () => {
-  const a = ad();
-  const s = after(adStarted(a), checkFinished(a, { differs: { type02: null } }));
-  assert.deepEqual(s.ids[1], { type: "type02", label: "Type 02", id: HAND.type02, result: "Differs", signed: null });
-});
-
-test("nothing reports a failure before the check finishes, also on a tampered ad", () => {
+test("nothing reports a failure before the check finishes, whatever its result will be", () => {
   const s = after(adStarted(ad()));
   assert.equal(s.phase, "checking");
-  assert.equal(s.verdict, null);
   assert.equal(s.last, null);
+  assert.equal(s.signature, null);
+  assert.deepEqual(s.problems, []);
   assert.ok(s.ids.every((r) => r.result === null));
 });
 
+// --- Each row, from what the checks say about its ID
+
+const rowOf = (facts) => checked(result({ type04: fact("type04", { signed: SIGNED_04, ...facts }) })).ids[2];
+
+test("a row's result, for every answer of the two checks: a known failure wins over a check that did not run", () => {
+  const table = [
+    // match, inHand, row
+    [true, true, "Match"],
+    [true, false, "Not in HAND"],
+    [false, false, "Not in HAND"],
+    [null, false, "Not in HAND"],
+    [false, true, "Differs"],
+    [false, null, "Differs"],
+    [true, null, "Couldn't check"],
+    [null, true, "Couldn't check"],
+    [null, null, "Couldn't check"],
+  ];
+  for (const [match, inHand, row] of table) {
+    assert.equal(rowOf({ match, inHand }).result, row, `match ${match}, inHand ${inHand}`);
+  }
+});
+
+test("only a row that differs has the signed ID", () => {
+  assert.equal(rowOf({ match: false, inHand: true }).signed, SIGNED_04);
+  assert.equal(rowOf({ match: false, inHand: false }).signed, null); // Not in HAND: no second line
+  assert.equal(rowOf({ match: true, inHand: true }).signed, null);
+});
+
+test("a differing ID whose signed value is not known has no signed ID", () => {
+  const row = rowOf({ signed: null, match: false, inHand: true });
+  assert.deepEqual(row, { type: "type04", label: "Type 04", id: HAND.type04, result: "Differs", signed: null });
+});
+
+test("a row's ID is the one the stream carried, whatever ID the result has for it", () => {
+  const s = checked(result({ type04: fact("type04", { id: SIGNED_04 }) }));
+  assert.equal(s.ids[2].id, HAND.type04);
+});
+
+test("an ID the producer signed that the stream does not carry gets a row of its own, with no ID", () => {
+  const { type04, ...two } = HAND;
+  const r = result({ type04: { id: null, signed: SIGNED_04, match: false, inHand: null } });
+  const s = checked(r, ad({ hand: two }));
+  assert.deepEqual(s.ids[2], { type: "type04", label: "Type 04", id: null, result: "Differs", signed: SIGNED_04 });
+  assert.equal(s.phase, "notVerified");
+});
+
+test("an ID of the ad the checks say nothing about could not be checked", () => {
+  const { type04, ...two } = result().ids;
+  const s = checked(result({}, { ids: two }));
+  assert.deepEqual(s.ids[2], { type: "type04", label: "Type 04", id: HAND.type04, result: "Couldn't check", signed: null });
+  assert.equal(s.phase, "couldntCheck");
+});
+
+// --- The three scenarios of the design
+
+test("legitimate ad: verified, the delivery kept the IDs, every row says Match", () => {
+  const s = checked(LEGIT);
+  assert.equal(s.phase, "verified");
+  assert.deepEqual(results(s), ["Match", "Match", "Match"]);
+  assert.equal(s.signature, "valid");
+  assert.equal(s.manifest, MANIFEST);
+  assert.deepEqual(s.last, {
+    verdict: "verified",
+    banner: "The talent IDs in this stream are the ones the producer signed.",
+    delivery: { state: "kept", sentence: "The IDs travelled with the ad to the player.", chip: "3 IDs" },
+    check: {
+      sentence: "All 3 IDs match what was signed.",
+      after: "Last ad: all 3 IDs matched what was signed.",
+      step: { text: "Reads the IDs and compares them with the signed manifest.", note: "received = signed", chip: "Verified" },
+    },
+  });
+});
+
+test("non-existent HAND ID: the delivery kept the IDs, and the check fails", () => {
+  const s = checked(NONEXISTENT);
+  assert.equal(s.phase, "notVerified");
+  assert.deepEqual(results(s), ["Match", "Match", "Not in HAND"]);
+  assert.deepEqual(s.problems, ["the Type 04 is not in HAND"]);
+  assert.deepEqual(s.last, {
+    verdict: "notVerified",
+    banner: "A talent ID in this ad does not exist in HAND, so it cannot be validated.",
+    delivery: { state: "kept", sentence: "The IDs travelled with the ad to the player.", chip: "3 IDs" },
+    check: {
+      sentence: "1 ID does not exist in HAND: validation failed.",
+      after: "Last ad: 1 ID did not exist in HAND. Validation failed.",
+      step: { text: "Reads the IDs and looks them up in HAND. One of them is not there.",
+              note: "ID not found in HAND", chip: "Not verified" },
+    },
+  });
+});
+
+test("swapped HAND ID: the delivery changed an ID, and the check fails", () => {
+  const s = checked(SWAPPED);
+  assert.equal(s.phase, "notVerified");
+  assert.deepEqual(s.ids.map((r) => [r.result, r.signed]), [["Match", null], ["Match", null], ["Differs", SIGNED_04]]);
+  assert.deepEqual(s.last, {
+    verdict: "notVerified",
+    banner: "A talent ID in this stream exists in HAND, but it is not the one the producer signed.",
+    delivery: { state: "changed", sentence: "One ID was swapped on the way for another one that exists in HAND.",
+                chip: "1 ID swapped" },
+    check: {
+      sentence: "1 ID is not the one that was signed: not verified.",
+      after: "Last ad: 1 ID was not the one signed. Not verified.",
+      step: { text: "Reads the IDs and compares them with the signed manifest.", note: "received ≠ signed", chip: "Not verified" },
+    },
+  });
+});
+
+// --- What the design does not draw, from the same facts
+
+test("an ID changed on the way to one HAND does not have: the delivery says so, the row says Not in HAND", () => {
+  const s = checked(CHANGED_TO_UNKNOWN);
+  assert.equal(s.phase, "notVerified");
+  assert.deepEqual(results(s), ["Match", "Match", "Not in HAND"]);
+  assert.deepEqual(s.last.delivery, {
+    state: "changed", sentence: "One ID was changed on the way to one that does not exist in HAND.", chip: "1 ID changed",
+  });
+  assert.equal(s.last.check.sentence, "1 ID does not exist in HAND: validation failed.");
+});
+
+test("the sentences count the IDs", () => {
+  const { type04, ...two } = HAND;
+  const twoIds = { type01: fact("type01"), type02: fact("type02") };
+  const a = ad({ hand: two });
+  const all = checked(result({}, { ids: twoIds }), a).last;
+  assert.equal(all.check.after, "Last ad: all 2 IDs matched what was signed.");
+  assert.equal(all.delivery.chip, "2 IDs");
+
+  const swapped = checked(result({ type01: fact("type01", { match: false }), type02: fact("type02", { match: false }) })).last;
+  assert.equal(swapped.delivery.sentence, "2 IDs were swapped on the way for others that exist in HAND.");
+  assert.equal(swapped.delivery.chip, "2 IDs swapped");
+  assert.equal(swapped.check.sentence, "2 IDs are not the ones that were signed: not verified.");
+  assert.equal(swapped.check.after, "Last ad: 2 IDs were not the ones signed. Not verified.");
+
+  const missing = checked(result({ type01: fact("type01", { inHand: false }), type02: fact("type02", { inHand: false }) })).last;
+  assert.equal(missing.check.sentence, "2 IDs do not exist in HAND: validation failed.");
+  assert.equal(missing.check.after, "Last ad: 2 IDs did not exist in HAND. Validation failed.");
+  assert.equal(missing.check.step.text, "Reads the IDs and looks them up in HAND. 2 of them are not there.");
+
+  const changed = checked(result({ type01: fact("type01", { match: false, inHand: false }),
+                                   type02: fact("type02", { match: false, inHand: false }) })).last;
+  assert.equal(changed.delivery.sentence, "2 IDs were changed on the way to ones that do not exist in HAND.");
+  assert.equal(changed.delivery.chip, "2 IDs changed");
+});
+
+test("changed IDs that are not all in HAND, or not all missing from it, were just changed", () => {
+  const mixed = checked(result({ type01: fact("type01", { match: false }),
+                                 type04: fact("type04", { match: false, inHand: false }) })).last;
+  assert.equal(mixed.delivery.sentence, "2 IDs were changed on the way.");
+  const unknown = checked(result({ type04: fact("type04", { match: false, inHand: null }) })).last;
+  assert.equal(unknown.delivery.sentence, "One ID was changed on the way.");
+  assert.equal(unknown.banner, "A talent ID in this stream is not the one the producer signed.");
+});
+
+test("a swap is reported before an ID that is not in HAND", () => {
+  const s = checked(result({ type01: fact("type01", { inHand: false }), type04: fact("type04", { match: false }) }));
+  assert.equal(s.last.check.step.note, "received ≠ signed");
+});
+
+test("a manifest whose signature is not valid: not verified, nothing was compared", () => {
+  const notCompared = (type) => fact(type, { signed: null, match: null });
+  const s = checked(result({ type01: notCompared("type01"), type02: notCompared("type02"), type04: notCompared("type04") },
+                           { signature: "invalid" }));
+  assert.equal(s.phase, "notVerified");
+  assert.equal(s.signature, "invalid");
+  assert.deepEqual(results(s), ["Couldn't check", "Couldn't check", "Couldn't check"]);
+  assert.equal(s.last.delivery.state, "unknown");
+  assert.equal(s.last.banner, "The manifest's signature is not valid, so the talent IDs cannot be trusted.");
+  assert.equal(s.last.check.after, "Last ad: the manifest's signature was not valid. Not verified.");
+});
+
+test("every ID matches and is in HAND, but the permission fails: not verified", () => {
+  const s = checked(result({}, { permission: "failed", problems: ["consent is revoked, not consented"] }));
+  assert.equal(s.phase, "notVerified");
+  assert.deepEqual(results(s), ["Match", "Match", "Match"]);
+  assert.equal(s.last.delivery.state, "kept");
+  assert.equal(s.last.check.sentence, "HAND does not confirm the permission: not verified.");
+});
+
+test("couldn't check: nothing failed, but something could not run. Neither verified nor not verified", () => {
+  const noRegistry = (type) => fact(type, { inHand: null });
+  const cases = [
+    result({}, { signature: "unknown" }),
+    result({}, { permission: "unknown" }),
+    result({ type01: noRegistry("type01"), type02: noRegistry("type02"), type04: noRegistry("type04") }, { permission: "unknown" }),
+    result({}, { ids: {} }),
+  ];
+  for (const r of cases) {
+    const s = checked(r);
+    assert.equal(s.phase, "couldntCheck");
+    assert.equal(s.last.verdict, "couldntCheck");
+    assert.equal(s.last.banner, "The talent IDs of this ad could not be checked.");
+    assert.equal(s.last.check.step.chip, "Couldn't check");
+  }
+  // The registry did not answer, but the comparison ran: the delivery is known
+  assert.equal(checked(cases[2]).last.delivery.state, "kept");
+  assert.deepEqual(checked(result({ type04: fact("type04", { match: null }) })).last.delivery,
+                   { state: "unknown", sentence: "Whether the IDs travelled intact could not be checked.", chip: "Couldn't check" });
+});
+
+test("a failure wins over a check that could not run", () => {
+  assert.equal(checked(result({ type04: fact("type04", { inHand: false }) }, { signature: "unknown" })).phase, "notVerified");
+  assert.equal(checked(result({ type04: fact("type04", { match: false, inHand: null }) }, { permission: "unknown" })).phase,
+               "notVerified");
+});
+
+test("an ad with no IDs to check is not verified by default", () => {
+  const s = checked(result({}, { ids: {} }), ad({ hand: {} }));
+  assert.equal(s.phase, "couldntCheck");
+  assert.equal(s.last.delivery.state, "unknown");
+});
+
+// --- Around the ad
+
 test("the ad ends: the page is back to the programme look and keeps the last ad's result", () => {
   const a = ad();
-  const s = after(adStarted(a), checkFinished(a, ONE_DIFFERS), adEnded());
+  const during = after(adStarted(a), checkFinished(a, NONEXISTENT));
+  const s = next(during, adEnded());
   assert.equal(s.phase, "adEnded");
   assert.equal(s.ad, null);
   assert.deepEqual(s.ids, []);
-  assert.equal(s.verdict, null);
-  assert.deepEqual(s.last, { verified: false, sentence: "Last ad: 1 ID did not match. Not verified" });
+  assert.equal(s.signature, null);
+  assert.equal(s.manifest, null);
+  assert.deepEqual(s.problems, []);
+  assert.deepEqual(s.last, during.last);
+  assert.equal(s.last.delivery.state, "kept");
+  assert.equal(s.last.verdict, "notVerified");
 });
 
 test("an ad that ends before its check finished leaves no result, and a late result changes nothing", () => {
@@ -176,8 +380,17 @@ test("an ad whose IDs can't be read is not verified, with no IDs to list", () =>
   const s = after(adStarted({ path: "main playlist", error: "payload is not base64 JSON" }));
   assert.equal(s.phase, "notVerified");
   assert.deepEqual(s.ids, []);
-  assert.equal(s.verdict, "The ad's talent IDs could not be read. Not verified");
-  assert.deepEqual(s.last, { verified: false, sentence: "Last ad: its talent IDs could not be read. Not verified" });
+  assert.deepEqual(s.last, {
+    verdict: "notVerified",
+    banner: "The talent IDs of this ad could not be read.",
+    delivery: { state: "changed", sentence: "The ad's talent IDs did not reach the player in a form it can read.",
+                chip: "Unreadable" },
+    check: {
+      sentence: "The ad's talent IDs could not be read: not verified.",
+      after: "Last ad: its talent IDs could not be read. Not verified.",
+      step: { text: "Reads the IDs and compares them with the signed manifest.", note: "IDs unreadable", chip: "Not verified" },
+    },
+  });
 });
 
 test("a new stream starts over: no ad, no last result, no early results", () => {
@@ -197,19 +410,4 @@ test("next gives a new state and leaves the one it was given as it was", () => {
 
 test("an event next does not know is refused", () => {
   assert.throws(() => next(START, { type: "paused" }), /unknown event: paused/);
-});
-
-test("the mocked check: the signed ad matches", () => {
-  assert.deepEqual(mockCheck(ad(), "legit"), ALL_MATCH);
-});
-
-test("the mocked check: the tampered ad has one differing ID, its signed value unknown", () => {
-  // The last type the ad carries: the one ad packaging changes by default
-  assert.deepEqual(mockCheck(ad(), "tampered"), { differs: { type04: null } });
-  const { type04, ...two } = HAND;
-  assert.deepEqual(mockCheck(ad({ hand: two }), "tampered"), { differs: { type02: null } });
-});
-
-test("the mocked check: a tampered ad with no IDs has nothing to differ", () => {
-  assert.deepEqual(mockCheck(ad({ hand: {} }), "tampered"), ALL_MATCH);
 });

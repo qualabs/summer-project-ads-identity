@@ -1,4 +1,4 @@
-// Unit tests of scenarios.js: which stream each of the four demo scenarios
+// Unit tests of scenarios.js: which stream each of the six demo scenarios
 // loads, which one the page's URL asks for, and what the two selectors show.
 //
 //   node --test player/test/*.test.mjs
@@ -9,7 +9,7 @@ import { pickScenario, scenarioSources, selectors } from "../scenarios.js";
 const STREAMS = { ssai: { legit: "https://mt.example/legit.m3u8", tampered: "https://mt.example/tampered.m3u8" } };
 const pick = (search, sources) => pickScenario(new URLSearchParams(search), sources);
 
-test("the four scenarios: SSAI from streams.json, SGAI from the pipeline's output", () => {
+test("the streams of the two ads: SSAI from streams.json, SGAI from the pipeline's output", () => {
   assert.deepEqual(scenarioSources(STREAMS, "../out"), {
     ssai: { legit: "https://mt.example/legit.m3u8", tampered: "https://mt.example/tampered.m3u8" },
     sgai: { legit: "../out/sgai/legit.m3u8", tampered: "../out/sgai/tampered.m3u8" },
@@ -27,58 +27,81 @@ test("without streams.json there is no SSAI stream", () => {
 
 test("the URL picks the scenario", () => {
   const sources = scenarioSources(STREAMS, "..");
-  assert.deepEqual(pick("path=sgai&ad=tampered", sources), { path: "sgai", ad: "tampered", src: "../sgai/tampered.m3u8" });
-  assert.deepEqual(pick("path=ssai&ad=legit", sources), { path: "ssai", ad: "legit", src: "https://mt.example/legit.m3u8" });
+  assert.deepEqual(pick("path=sgai&scenario=swapped", sources),
+                   { path: "sgai", scenario: "swapped", src: "../sgai/tampered.m3u8" });
+  assert.deepEqual(pick("path=ssai&scenario=legit", sources),
+                   { path: "ssai", scenario: "legit", src: "https://mt.example/legit.m3u8" });
 });
 
-test("with no parameters the page opens on SSAI with the signed ad", () => {
-  assert.deepEqual(pick("", scenarioSources(STREAMS, "..")), { path: "ssai", ad: "legit", src: "https://mt.example/legit.m3u8" });
+test("both failing scenarios play the tampered ad's stream, the legitimate one the signed ad's", () => {
+  const sources = scenarioSources(STREAMS, "..");
+  const src = (scenario) => pick(`path=ssai&scenario=${scenario}`, sources).src;
+  assert.equal(src("legit"), STREAMS.ssai.legit);
+  assert.equal(src("nonexistent"), STREAMS.ssai.tampered);
+  assert.equal(src("swapped"), STREAMS.ssai.tampered);
+});
+
+test("with no parameters the page opens on SSAI with the legitimate ad", () => {
+  assert.deepEqual(pick("", scenarioSources(STREAMS, "..")),
+                   { path: "ssai", scenario: "legit", src: "https://mt.example/legit.m3u8" });
 });
 
 test("with no SSAI stream the page opens on SGAI", () => {
-  assert.deepEqual(pick("", scenarioSources({}, "..")), { path: "sgai", ad: "legit", src: "../sgai/legit.m3u8" });
-  assert.equal(pick("ad=tampered", scenarioSources({ ssai: { legit: "u" } }, "..")).path, "sgai");
+  assert.deepEqual(pick("", scenarioSources({}, "..")), { path: "sgai", scenario: "legit", src: "../sgai/legit.m3u8" });
+  assert.equal(pick("scenario=nonexistent", scenarioSources({ ssai: { legit: "u" } }, "..")).path, "sgai");
 });
 
-test("a value that is not a path or an ad counts as not given", () => {
+test("a value that is not a path or a scenario counts as not given", () => {
   const sources = scenarioSources(STREAMS, "..");
-  assert.deepEqual(pick("path=dash&ad=missing", sources), pick("", sources));
+  assert.deepEqual(pick("path=dash&scenario=missing", sources), pick("", sources));
+  assert.deepEqual(pick("ad=constructor", sources), pick("", sources));
+});
+
+test("a link from when the page had two ads still opens a scenario of its kind", () => {
+  const sources = scenarioSources(STREAMS, "..");
+  // The tampered ad showed one ID that differs, as "Swapped HAND ID" does
+  assert.deepEqual(pick("path=sgai&ad=tampered", sources), pick("path=sgai&scenario=swapped", sources));
+  assert.deepEqual(pick("path=sgai&ad=legit", sources), pick("path=sgai&scenario=legit", sources));
+  // ?scenario= wins over it
+  assert.equal(pick("scenario=nonexistent&ad=legit", sources).scenario, "nonexistent");
 });
 
 test("a scenario asked for by name that has no stream loads nothing", () => {
-  assert.deepEqual(pick("path=ssai", scenarioSources({}, "..")), { path: "ssai", ad: "legit", src: null });
+  assert.deepEqual(pick("path=ssai", scenarioSources({}, "..")), { path: "ssai", scenario: "legit", src: null });
 });
 
 test("?src= loads that URL and is none of the scenarios", () => {
   const sources = scenarioSources(STREAMS, "..");
-  assert.deepEqual(pick("src=test/ssai.m3u8&path=sgai", sources), { path: null, ad: null, src: "test/ssai.m3u8" });
+  assert.deepEqual(pick("src=test/ssai.m3u8&path=sgai", sources), { path: null, scenario: null, src: "test/ssai.m3u8" });
 });
 
 test("each selector marks the current option and links to the other scenarios", () => {
   const sources = scenarioSources(STREAMS, "..");
-  const { path, ad } = selectors(pick("path=sgai&ad=tampered", sources), sources);
+  const { path, scenario } = selectors(pick("path=sgai&scenario=swapped", sources), sources);
   assert.deepEqual(path, [
-    { label: "SSAI", href: "?path=ssai&ad=tampered", current: false, available: true },
-    { label: "SGAI", href: "?path=sgai&ad=tampered", current: true, available: true },
+    { label: "SSAI", href: "?path=ssai&scenario=swapped", current: false, available: true },
+    { label: "SGAI", href: "?path=sgai&scenario=swapped", current: true, available: true },
   ]);
-  assert.deepEqual(ad, [
-    { label: "Signed ad", href: "?path=sgai&ad=legit", current: false, available: true },
-    { label: "Tampered ad", href: "?path=sgai&ad=tampered", current: true, available: true },
+  assert.deepEqual(scenario, [
+    { label: "Legitimate ad", href: "?path=sgai&scenario=legit", current: false, available: true },
+    { label: "Non-existent HAND ID", href: "?path=sgai&scenario=nonexistent", current: false, available: true },
+    { label: "Swapped HAND ID", href: "?path=sgai&scenario=swapped", current: true, available: true },
   ]);
 });
 
 test("an option whose scenario has no stream is not available", () => {
   const sources = scenarioSources({ ssai: { legit: "u" } }, "..");
-  const { path, ad } = selectors(pick("path=sgai&ad=tampered", sources), sources);
-  assert.equal(path[0].available, false); // SSAI with the tampered ad
-  assert.equal(ad[0].available, true);
-  assert.equal(selectors(pick("path=ssai", sources), sources).ad[1].available, false);
+  const { path, scenario } = selectors(pick("path=sgai&scenario=swapped", sources), sources);
+  assert.equal(path[0].available, false); // SSAI has no tampered ad
+  assert.equal(scenario[0].available, true);
+  assert.deepEqual(selectors(pick("path=ssai", sources), sources).scenario.map((o) => o.available), [true, false, false]);
 });
 
 test("on a ?src= stream no option is current and each leads to a default scenario", () => {
   const sources = scenarioSources(STREAMS, "..");
-  const { path, ad } = selectors(pick("src=test/sgai.m3u8", sources), sources);
-  assert.deepEqual([...path, ...ad].map((o) => o.current), [false, false, false, false]);
-  assert.deepEqual(path.map((o) => o.href), ["?path=ssai&ad=legit", "?path=sgai&ad=legit"]);
-  assert.deepEqual(ad.map((o) => o.href), ["?path=ssai&ad=legit", "?path=ssai&ad=tampered"]);
+  const { path, scenario } = selectors(pick("src=test/sgai.m3u8", sources), sources);
+  assert.deepEqual([...path, ...scenario].map((o) => o.current), [false, false, false, false, false]);
+  assert.deepEqual(path.map((o) => o.href), ["?path=ssai&scenario=legit", "?path=sgai&scenario=legit"]);
+  assert.deepEqual(scenario.map((o) => o.href),
+                   ["?path=ssai&scenario=legit", "?path=ssai&scenario=nonexistent", "?path=ssai&scenario=swapped"]);
 });

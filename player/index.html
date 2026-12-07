@@ -24,8 +24,8 @@
         <nav class="segmented" id="path" aria-labelledby="path-label"></nav>
       </div>
       <div class="selector">
-        <span class="label" id="ad-label">Ad delivered</span>
-        <nav class="segmented" id="ad" aria-labelledby="ad-label"></nav>
+        <span class="label" id="scenario-label">Scenario</span>
+        <nav class="segmented" id="scenario" aria-labelledby="scenario-label"></nav>
       </div>
     </div>
   </header>
@@ -60,7 +60,8 @@
         integrity="sha384-iZBI1/lW9u8FcBjxuQ8nPTsU7TXhZNtzkV8H3gQHSTgz+VYQoKWqGlBHqhO84alJ"
         crossorigin="anonymous"></script>
 <script type="module">
-import { adEnded, adStarted, checkFinished, mockCheck, next, START } from "./pagestate.js";
+import { mockCheck } from "./mockcheck.js";
+import { adEnded, adStarted, checkFinished, next, START } from "./pagestate.js";
 import { checkPermission } from "./hand.js";
 import { createPlayer } from "./player.js";
 import { pickScenario, scenarioSources, selectors } from "./scenarios.js";
@@ -101,7 +102,7 @@ function renderSelector(nav, options) {
 }
 const options = selectors(scenario, sources);
 renderSelector($("path"), options.path);
-renderSelector($("ad"), options.ad);
+renderSelector($("scenario"), options.scenario);
 
 function onEvent(text, kind) {
   if (!DEBUG) return;
@@ -129,17 +130,17 @@ function dispatch(event) {
 function render(s) {
   window.__page = s;
   document.querySelector(".page").dataset.phase = s.phase;
-  onEvent(`Page: ${s.phase}` + (s.verdict ? `. ${s.verdict}` : "") + (s.last && !s.ad ? `. ${s.last.sentence}` : ""),
-          s.phase === "notVerified" ? "bad" : undefined);
+  const said = s.last && (s.ad ? `${s.last.delivery.sentence} ${s.last.check.sentence}` : s.last.check.after);
+  onEvent(`Page: ${s.phase}` + (said ? `. ${said}` : ""), s.phase === "notVerified" ? "bad" : undefined);
 }
 
-// Until the player's real checks exist the result is mocked, from the
-// scenario and not from the ad: "verified" for the signed ad, one differing
-// ID for the tampered one. A stream loaded by ?src= is no scenario, so it
-// always passes. The wait stands in for the time a real check takes.
+// Until the player's real checks feed the page (#120) the result is mocked
+// (mockcheck.js), from the scenario and not from the ad. A stream loaded by
+// ?src= is no scenario, so it always passes. The wait stands in for the time
+// a real check takes.
 const MOCK_CHECK_MS = 1500;
 function check(ad) {
-  setTimeout(() => dispatch(checkFinished(ad, mockCheck(ad, scenario.ad))), MOCK_CHECK_MS);
+  setTimeout(() => dispatch(checkFinished(ad, mockCheck(ad, scenario.scenario))), MOCK_CHECK_MS);
 }
 
 // The signature check of one ad (signature.js), as a line of the events:
