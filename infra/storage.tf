@@ -6,12 +6,13 @@
 #   player/    the demo player, and ids.json next to it  public
 #   out/test-media/  synthetic segments of the player's test playlists  public
 #   sgai/      the SGAI path's content playlists (out/sgai)  public
+#   c2pa/      the ad's signed C2PA manifest, <Ad-ID>.c2pa (out/c2pa)  public
 #   bridge/    the bridge's hand_ids.json files       only the ad server reads it
 
 data "aws_caller_identity" "current" {}
 
 locals {
-  public_prefixes = ["content/*", "ad/*", "player/*", "out/test-media/*", "sgai/*", "ids.json"]
+  public_prefixes = ["content/*", "ad/*", "player/*", "out/test-media/*", "sgai/*", "c2pa/*", "ids.json"]
   media_url       = "https://${aws_cloudfront_distribution.media.domain_name}"
 }
 

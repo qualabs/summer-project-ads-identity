@@ -19,6 +19,17 @@ playlists over the same segments:
 | `default/index.m3u8` + `ad.mp4` | The legit ad again (playlist over `../legit/seg_*.ts`), for the ad server's default name |
 | `ad.json` | What went into each playlist |
 
+And one file outside `out/ad/`, for the player's signature check (CONTRACTS.md
+contract 4):
+
+| Output | What |
+|---|---|
+| `out/c2pa/<Ad-ID>.c2pa` (`--c2pa-out`) | The mezzanine's C2PA manifest store, byte for byte, as a detached manifest. `c2patool <mezzanine> --ingredient` writes it as `manifest_data.c2pa`; nothing is re-signed |
+
+One manifest per Ad-ID, not per version: the tampered ad has the legit ad's
+Ad-ID and video, so the player checks it against the manifest the producer
+signed, and its changed HAND ID doesn't match.
+
 The bridge output is written **last**, once all of that is in place:
 `hand_ids.json` and `svta2053.json` in `out/bridge/` (the default ad, and what
 the other pieces read by default), and only `hand_ids.json` in
@@ -68,9 +79,10 @@ Nothing servable is left behind, so the ad server answers an empty VAST:
   mezzanine and `package_ad.py` exits with code 2.
 - **Packaging fails** (ffmpeg, a missing duration): it exits with an error.
 
-In both cases it removes the bridge output and the packaged folders. It only
-removes what it writes (`legit/`, `tampered/`, `default/`, `ad.json` and the
-bridge's JSON files), never the whole `--out` folder.
+In both cases it removes the bridge output, the packaged folders and the
+manifest. It only removes what it writes (`legit/`, `tampered/`, `default/`,
+`ad.json`, the bridge's JSON files and this Ad-ID's `.c2pa`), never the whole
+`--out` folder.
 
 ## How to run
 
@@ -113,6 +125,13 @@ python pipeline/svta2053.py <base64 of X-AD-CREATIVE-SIGNALING>
   who produced the Type 02). A changed ID of any type is caught by the
   signature check (Phase 6), which compares the playlist with the signed
   manifest.
+- The manifest comes out of the mezzanine unchanged (7 December 2026, on the
+  signed ad): `c2patool --ingredient` writes the manifest store as
+  `manifest_data.c2pa`, 14 KB, and `c2patool` reads it on its own with only
+  `signingCredential.untrusted` (the test certificate) and
+  `assertion.bmffHash.mismatch` (the hash is of the video, which isn't there).
+  It carries the HAND IDs, the actions and the mezzanine's file title, which
+  names the talent. No thumbnail. Published, it is public, like the ad.
 - `EXT-X-PROGRAM-DATE-TIME` is fixed (`2026-01-01T00:00:00.000Z`), and
   `START-DATE` is the same instant: in SGAI the DATERANGE is relative to the
   ad's own playlist.

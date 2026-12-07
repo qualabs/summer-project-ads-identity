@@ -6,17 +6,18 @@ stream, the same packaged ad and the same player. This file is the format each
 piece hands to the next one, so the two paths fit together without either one
 building its own copy.
 
-All four are **Frozen**: agreed by both path owners. A change needs both to
-agree and is made in the same commit as the code that changes it. Contracts 1
-to 3 describe what the code already does; 4 is an agreed design that is not
-built yet.
+Contracts 1 to 3 are **Frozen**: agreed by both path owners, and they
+describe what the code already does. A change needs both to agree and is made
+in the same commit as the code that changes it. Contract 4 is **Proposed**:
+ad packaging publishes the manifest, the player doesn't read it yet, and its
+open points are still to be agreed.
 
 | # | Contract | Written by | Read by | Status |
 |---|----------|------------|---------|--------|
 | 1 | Bridge output | `pipeline/bridge.py` | ad server, ad packaging | Frozen (matches the code) |
 | 2 | VAST | ad server | MediaTailor, vast-2-sgai | Frozen (matches the code) |
 | 3 | Playlist signal | ad packaging (SGAI), MediaTailor (SSAI) | player | Frozen (matches the code) |
-| 4 | Signature proof | ad packaging | player | Frozen (agreed, not built yet) |
+| 4 | Signature proof | ad packaging | player | Proposed (published; the player doesn't read it yet) |
 
 The HAND IDs in the examples are placeholders (`10.23/AAAA-…`). Real IDs come
 only from the C2PA manifest of the mezzanine, never from this file.
@@ -248,8 +249,7 @@ Rules:
 The player has to check that the IDs in the playlist are the ones the producer
 signed. It never receives the signed mezzanine, only segments.
 
-Agreed: a **remote C2PA manifest** in both paths. The manifest is published
-next to the packaged ad, the VAST points to it, and the player downloads it,
+Agreed: a **remote C2PA manifest** in both paths. The player downloads it,
 verifies the signature and compares its `org.hand-id.identity` assertion with
 the identifiers from contract 3.
 
@@ -257,11 +257,65 @@ Why remote and not per-segment C2PA: MediaTailor re-encodes the ad, so a
 signature embedded in the media does not survive the SSAI path. A remote
 manifest gives the player one code path for both.
 
-To settle while building Phase 6:
+### Proposed: the open points
 
-- Where the manifest URL goes so it reaches the player: the player doesn't see
-  the VAST in SSAI nor in SGAI. Proposal: the same SVTA2053 `EXT-X-DATERANGE`
-  as the HAND IDs.
-- How the manifest is tied to the stitched ad, given that its hash is of the
-  mezzanine and not of the segments the player gets.
-- Whether c2pa-js can verify a detached manifest in the browser.
+Still to be agreed by both path owners. Ad packaging already publishes the
+file as below; the player doesn't read it yet.
+
+**The file.** The mezzanine's manifest store, byte for byte, as a detached
+manifest (`application/c2pa`). Nothing re-signs it: the signature is the
+producer's. `ad-packaging/package_ad.py` extracts it after the bridge verified
+the mezzanine (`c2patool <mezzanine> --ingredient`, which writes it as
+`manifest_data.c2pa`), and writes nothing if the bridge refused it.
+
+**Where it is, and how the player finds it.** One manifest per Ad-ID, at a
+fixed path on the demo's own origin:
+
+```
+out/c2pa/<Ad-ID>.c2pa        locally
+<CloudFront>/c2pa/<Ad-ID>.c2pa   deployed (infra/upload.sh)
+```
+
+The player builds the URL from the Ad-ID it already reads in the SVTA2053
+payload (contract 3) and a base it knows (where the pipeline's output is, as
+for the SGAI playlists). **No URL travels in the stream**, and contracts 1 to
+3 don't change:
+
+- Whoever can change the HAND IDs on the way can also change a URL next to
+  them, and point it at a manifest signed with their own certificate. While
+  the player accepts an untrusted certificate (the c2patool test one, until
+  #111), that would pass. A URL the player builds can't be redirected.
+- A URL in the payload would have to go through the bridge output, the VAST
+  and both playlist writers, and need a scheme agreed like `urn:hand-id:*`.
+  SVTA2053 lists identifiers, not locations.
+
+In a real deployment the fixed path would be a lookup by Ad-ID in a manifest
+repository; for the demo, our origin is that repository.
+
+**How it is tied to the ad.** By the Ad-ID. The tampered ad (and a swapped
+one) has the legit ad's Ad-ID and video, so the player gets the manifest the
+producer signed and finds that the stream's HAND IDs are not the ones in it.
+The manifest's video hash (`c2pa.hash.bmff`) is of the mezzanine, not of the
+segments the player gets, so the player doesn't check it: it reads
+`assertion.bmffHash.mismatch` as expected. **Limitation:** the player doesn't
+prove the segments are the signed video. A stream whose Ad-ID and HAND IDs
+were both changed to another signed ad's would be checked against that ad's
+manifest, and pass.
+
+**Verifying it in the browser.** c2pa-js (`@contentauth/c2pa-web`) reads a
+detached manifest (`Reader.fromBlob` on the `.c2pa`): tested with 0.17.1, the
+claim signature validates, the HAND IDs come out and an edited manifest is
+caught. The signature passes when the claim signature is valid and every
+assertion's hash matches; `signingCredential.untrusted` is accepted until
+#111, and `assertion.bmffHash.mismatch` always (see above).
+
+What the player shows, per ad:
+
+| | Signature | Manifest vs stream | HAND registry |
+|---|---|---|---|
+| Legit | ✓ | ✓ | ✓ |
+| Tampered (changed Type 04) | ✓ | ✗ | ✗ |
+| Swapped (another real, consistent set) | ✓ | ✗ | ✓ |
+
+No Ad-ID, or a manifest that doesn't load: "couldn't check", not ✗. A
+signature that fails: the comparison is "not compared".

@@ -13,7 +13,7 @@ media: `upload.sh` does.
 
 | File | What | Why |
 |---|---|---|
-| `storage.tf` | One private S3 bucket and one CloudFront distribution in front of it | Publishes `content/`, `ad/`, `player/`, `sgai/` and `ids.json` over HTTPS with `Access-Control-Allow-Origin: *`. `bridge/` is in the same bucket but CloudFront may not read it |
+| `storage.tf` | One private S3 bucket and one CloudFront distribution in front of it | Publishes `content/`, `ad/`, `c2pa/`, `player/`, `sgai/` and `ids.json` over HTTPS with `Access-Control-Allow-Origin: *`. `bridge/` is in the same bucket but CloudFront may not read it |
 | `adserver.tf` | The ad server as a Lambda (`adserver/lambda_handler.py`) with a public Function URL | The `GET /vast` both paths call. It reads `s3://<bucket>/bridge` and points the `MediaFile`s at `<CloudFront>/ad` |
 | `mediatailor.tf` | A MediaTailor playback configuration: origin = the content stream, ADS = the ad server | The SSAI path. Off with `enable_mediatailor = false` |
 
@@ -22,6 +22,7 @@ What goes where in the bucket:
 ```
 content/   out/content     index.m3u8, media.m3u8, seg_*.ts
 ad/        out/ad          legit/, tampered/, default/  (ad.mp4, index.m3u8, seg_*.ts)
+c2pa/      out/c2pa        <Ad-ID>.c2pa: the ad's signed C2PA manifest (CONTRACTS.md contract 4)
 bridge/    out/bridge      hand_ids.json, legit/hand_ids.json, tampered/hand_ids.json (one HAND ID changed)
 player/    player/         index.html, the player's *.js, its page.css and the
                            logo (*.svg), test/ (playlists),
@@ -41,7 +42,7 @@ The player's test playlists point to `../../out/test-media/`, so their
 synthetic segments keep that path in the bucket. Write them with
 `python3 player/test/make_test_media.py` before `upload.sh`.
 
-**Everything under `content/`, `ad/`, `player/`, `sgai/` and `out/test-media/` is public** to anyone with
+**Everything under `content/`, `ad/`, `c2pa/`, `player/`, `sgai/` and `out/test-media/` is public** to anyone with
 the URL. Check that the ad may be published before running `upload.sh`.
 
 ## Run it
@@ -132,7 +133,7 @@ list). Without one, anyone with write access can deploy.
 Still manual, from the machine that has the mezzanine and `out/`:
 
 - **The media**: `infra/upload.sh media` after the pipeline wrote `out/`
-  (`content/`, `ad/`, `bridge/`, `sgai/`, `out/test-media/`). The workflow never
+  (`content/`, `ad/`, `c2pa/`, `bridge/`, `sgai/`, `out/test-media/`). The workflow never
   runs that part: a runner has no `out/`, and syncing an empty `out/` would
   remove `bridge/`, so no ad would be served.
 - **`infra/vast2sgai/`** and **`infra/ci/`**: `terraform apply` in each.
@@ -261,5 +262,5 @@ Terraform.
   is are reached by `?src=` (see the player's README) or the `player_links`
   output.
 - CloudFront's default domain, no custom domain or certificate.
-- No remote C2PA manifest yet (contract 4). It would be published next to the
-  ad, under `ad/<name>/`.
+- The ad's C2PA manifest is published at `c2pa/<Ad-ID>.c2pa` (contract 4),
+  public like the ad. The player doesn't read it yet.
