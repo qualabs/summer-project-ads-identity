@@ -60,10 +60,10 @@ line in the Events list at each change. The check behind it is mocked: 1.5 s
 after the ad starts it passes on a signed-ad scenario and on any `?src=`
 stream, and fails with one differing ID on a tampered-ad scenario.
 
-The permission check (HAND registry) runs for real, from `onRead(ad)`, which
-the player calls as soon as an ad's IDs are read, ahead of the ad (see
-"Permission check"); the page state does not use its result yet. The
-signature check (remote C2PA manifest) is not built yet.
+The permission check (HAND registry) and the signature check (remote C2PA
+manifest) run for real, from `onRead(ad)`, which the player calls as soon as
+an ad's IDs are read, ahead of the ad (see "Permission check" and "The
+signature check"); the page state does not use their results yet.
 
 - `scenarios.js`: the four scenarios. Which stream each one loads, which one
   the page's URL asks for, and what the two selectors show. No DOM
@@ -83,6 +83,8 @@ signature check (remote C2PA manifest) is not built yet.
 - `svta2053.js`: decodes the payload and sorts the identifiers by scheme
 - `pagestate.js`: what the page shows, from what the player reports (see
   "The state of the page"). No DOM and no hls.js
+- `signature.js`: the signature check (see "The signature check"). No DOM;
+  c2pa-js is loaded only when a manifest is read
 - `test/`: hand-written playlists with placeholder IDs (`10.23/AAAA-…`, not in
   HAND, so their permission check fails), and the unit tests of the modules
   above, all but `player.js`
@@ -150,8 +152,36 @@ the Events list says when it finished, with the reasons when it failed. The
 ad plays either way.
 
 It does not feed the page state yet: the verdict is still the mock (see
-"The state of the page"). The signature check (remote C2PA manifest, #110)
-will start from `onRead` too.
+"The state of the page"). The signature check starts there too.
+
+## The signature check
+
+Did the producer sign the HAND IDs that came with the ad? `signature.js`
+downloads the ad's C2PA manifest and checks it in two steps (CONTRACTS.md
+contract 4):
+
+1. **The signature**, with c2pa-js (`@contentauth/c2pa-web` 0.17.1, loaded
+   from jsdelivr the first time a manifest is read). It passes when the claim
+   signature validates (`claimSignature.validated`) and nothing fails but two
+   expected codes: `signingCredential.untrusted` (the c2patool test
+   certificate, until #111) and `assertion.bmffHash.mismatch` (the hash is of
+   the mezzanine, and the player only has the detached manifest).
+2. **The IDs**: the Type 01, 02 and 04 of the manifest's
+   `org.hand-id.identity` assertion are the ones the stream carried, no more
+   and no fewer. Only if the signature passed; otherwise "not compared".
+
+The manifest is at `<out>/c2pa/<Ad-ID>.c2pa` (`../out/c2pa/` served locally,
+`../c2pa/` deployed), and the player builds that URL from the Ad-ID: no URL
+comes from the stream, so a changed stream can't point it at another
+manifest. The tampered ad has the legit ad's Ad-ID, so it is compared with the
+manifest the producer signed: signature ✓, IDs ✗. No Ad-ID, or no manifest
+for it (404), or a file c2pa-js can't read: "couldn't check", not ✗.
+
+For now the result is only in the `?debug=1` events ("Signature check: …")
+and in `ad.signature` (`window.__ads`); the Content Credentials panel will
+show it. It starts in `onRead`, like the permission check. It does not feed the page
+state yet: the verdict there is still `mockCheck` (see "The state of the
+page").
 
 ## The ad can't be skipped
 
@@ -238,8 +268,17 @@ on a stand-in video, the reading of a playlist's ads, the state of the page
 nothing reports a failure before the check finishes), and the SVTA2053
 decoder (`svta2053.test.mjs`: which DATERANGEs are the signal, the payloads
 it accepts and refuses, MediaTailor's `custom_vast_data`, the sorting by
-scheme), and the permission check (`hand.test.mjs`, with a stand-in for the
-registry).
+scheme), the permission check (`hand.test.mjs`, with a stand-in for the
+registry) and the signature check (`signature.test.mjs`, with a stand-in for
+c2pa-js: which codes pass, the comparison, legit, tampered, swapped, and
+each "couldn't check").
+
+The signature check needs a manifest in `out/c2pa/`: `package_ad.py` writes
+the signed ad's. The test playlists carry the same Ad-ID with placeholder
+IDs, so against it they show signature ✓ and IDs ✗. To see both ✓, sign a
+manifest with the test playlists' IDs and put it there (`c2patool <any mp4>
+-m <manifest with them> -s -o x.mp4` writes `x.c2pa`), then run
+`package_ad.py` again to put the real one back.
 
 ```bash
 node --test player/test/*.test.mjs
@@ -366,3 +405,13 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   `pagestate.js` at CRAP 3 or less; mutator kills its mutants but one, which
   no test can kill (`ad.hand ?? {}` → `||`: `hand` is an object or missing,
   never another falsy value).
+- The signature check in the browser (7 December 2026, served locally, c2pa-web
+  0.17.1 from jsdelivr), with `?src=test/sgai.m3u8&debug=1` and
+  `test/ssai-mediatailor.m3u8`: against the signed ad's manifest, signature ✓
+  and IDs ✗ (the test playlists' placeholder IDs aren't the signed ones);
+  against a test manifest signed with those IDs, both ✓; with one byte of its
+  Type 04 changed, signature ✗ (`assertion.hashedURI.mismatch`) and IDs not
+  compared; with no manifest, "couldn't check" (404). **Not seen yet:** the
+  real streams, legit and tampered, with the manifest published: the deployed
+  ad playlist sends no CORS header to `localhost`, so SGAI doesn't play there,
+  and the manifest isn't uploaded until `upload.sh media` runs.
