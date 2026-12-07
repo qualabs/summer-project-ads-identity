@@ -69,14 +69,17 @@ and the checks' reasons. It stays on from one scenario to the next.
 
 The page keeps one state (`pagestate.js`, see "The state of the page"), in
 `window.__page`, with its phase on the page's root (`data-phase`) and, with
-`?debug=1`, a "Page: …" line in the Events list at each change. The check
-behind it is mocked (`mockcheck.js`): 1.5 s after the ad starts it gives the
-result of the scenario picked, and it passes on any `?src=` stream.
+`?debug=1`, a "Page: …" line in the Events list at each change.
 
-The permission check (HAND registry) and the signature check (remote C2PA
-manifest) run for real, from `onRead(ad)`, which the player calls as soon as
-an ad's IDs are read, ahead of the ad (see "Permission check" and "The
-signature check"); the page state does not use their results yet.
+What the state shows of an ad is what the player's checks found in it: the
+permission check (HAND registry) and the signature check (remote C2PA
+manifest), joined into one result (`checks.js`). They start from
+`onRead(ad)`, which the player calls as soon as an ad's IDs are read, ahead
+of the ad (see "Permission check" and "The signature check"), so the result
+is usually there when the ad starts; if it is not, the CR icon says
+"checking" until it is. Nothing on the page comes from the scenario picked
+in the selector: it only chooses the stream (see "Where each value comes
+from").
 
 - `scenarios.js`: the six scenarios. Which stream each one loads, which one
   the page's URL asks for, and what the two selectors show. No DOM
@@ -100,8 +103,6 @@ signature check"); the page state does not use their results yet.
   ad's) and where in the video a seek on it goes. No DOM and no hls.js
 - `pagestate.js`: what the page shows, from what the player reports (see
   "The state of the page"). No DOM and no hls.js
-- `mockcheck.js`: the result of each scenario's check, until the real checks
-  feed the page (#120). It goes away then
 - `signature.js`: the signature check (see "The signature check"). No DOM;
   c2pa-js is loaded only when a manifest is read
 - `overlay.js`: what is drawn over the video while an ad plays, worded from
@@ -125,10 +126,12 @@ it:
 | **Swapped HAND ID** | One ID was replaced on the way by another one HAND has | changed | not verified |
 
 There are two packaged ads today (the signed one and the tampered one), so
-both failing scenarios load the tampered ad's stream and the mocked check
-tells them apart. An ad of its own for each is #145. The tampered ad is in
-fact neither of the two: its changed ID is not the signed one **and** is not
-in HAND. The state has that case too (see below); the mock does not show it.
+both failing scenarios load the tampered ad's stream and **the page shows
+the same for both**. The tampered ad is neither of the two: its changed ID
+is not the signed one **and** is not in HAND, so its row says "Not in HAND",
+the delivery is "changed" and the verdict "not verified" (the state has that
+case, see below). The two rows of the table above are what the page will
+show once each scenario has an ad of its own (#145).
 
 ## The state of the page
 
@@ -148,9 +151,8 @@ the state it gets back.
 
 ### The result the state takes
 
-One object per ad, with what the checks say about each ID. It is the shape
-proposed for the player's checks (#113), so #120 only swaps the mock for
-them:
+One object per ad, with what the checks say about each ID. It is what
+`checkAd` gives (`checks.js`, #113), and the page passes it on as it comes:
 
 ```js
 {
@@ -224,11 +226,10 @@ panel, while the ad plays.
   IDs: two ads may carry the same ones. A result for an ad that is not
   playing is kept and shown when that ad starts, since a check may start
   when the IDs are read, ahead of the ad.
-- **The check is mocked** until #120: `mockCheck(ad, scenario)` gives the
-  result of the scenario picked. The ID that fails is the last type the ad
-  carries, which is the one `ad-packaging/` changes by default. The mock
-  reads no manifest: `manifest` has only nulls, and the swapped ID has no
-  signed one, so its row has no second line.
+- **The result is the real checks'**: `onRead` dispatches
+  `checkFinished(ad, result)` with what `checkAd` gave for that ad. No
+  result is made up for a scenario, and a `?src=` stream is checked like
+  any other.
 
 **Not in the design**, and so to be agreed (#144's "to decide"):
 
@@ -294,8 +295,22 @@ Where this is not the design:
   takes the whole video above the controls and scrolls inside, and the icon
   stays over its corner to close it.
 
-Until #120 the mock reads no manifest, so the three values say "Not in the
-manifest" and the swapped ID has no second line.
+### Where each value comes from
+
+Everything the page shows of an ad is read from that ad's stream or worked
+out by the player's checks. The scenario picked in the selector only
+chooses the stream.
+
+| On the page | Comes from |
+|---|---|
+| The HAND IDs of the rows, the Ad-ID chip | The SVTA2053 `EXT-X-DATERANGE` of the stream (`adreader.js`), on both paths |
+| The ad's clock and path chips | The video and how the ad came (`timeline.js`, an interstitial or not) |
+| "Manifest signature" | The signature check: the remote manifest `<Ad-ID>.c2pa` validated with c2pa-js (`signature.js`) |
+| "Signed by", "Issued on", "App or device used" | The same manifest: its certificate's issuer, its signing time and its claim generator. "Not in the manifest" when it has no such value (ours has no signing time) |
+| "Match" / "Differs", and the signed ID under a row that differs | The stream's ID compared with the manifest's, only when the signature is valid (`signature.js`) |
+| "Not in HAND" | The look-up of each ID in the HAND registry (`hand.js`) |
+| "Couldn't check" | A check that could not run: the manifest or the registry did not answer |
+| The banner, the CR icon, the milestones and the steps | `pagestate.js`, from those facts and the permission the registry gives (`hand.js`) |
 
 ## How the IDs travel
 
@@ -477,9 +492,9 @@ verdict from these facts. What the three scenarios give:
 The result is kept on the ad (`ad.checks`, in `window.__ads`), and with
 `?debug=1` it is a line of the Events list ("Checks: signature valid;
 permission failed; Type 04 ≠ signed, not in HAND; …", with the reasons). It
-does not feed the page state yet: the verdict there is still `mockCheck`
-until #120 dispatches `checkFinished(ad, result)` with it. The page state
-already keeps a result that arrives before its ad starts.
+is also what the page shows: `onRead` dispatches `checkFinished(ad,
+result)` with it, and the page state keeps a result that arrives before its
+ad starts.
 
 ## The ad can't be skipped
 
@@ -566,7 +581,7 @@ on a stand-in video, the reading of a playlist's ads, the state of the page
 (`pagestate.test.mjs`: each phase, each change from one to the next, every
 row result, the three scenarios with their sentences, and that nothing
 reports a failure before the check finishes, the panel opening and closing),
-the mocked check (`mockcheck.test.mjs`), what is drawn over the video
+what is drawn over the video
 (`overlay.test.mjs`: each phase, the three scenarios, a manifest's missing
 values, an invalid signature, nothing on programme content), the "How the
 IDs travel" section (`journey.test.mjs`: nothing red before the check, the
@@ -769,7 +784,21 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
 - A review found the signing side green next to "Manifest signature: Not
   valid" in the panel: it was always "ok". It now follows the signature
   once there is a result. Only the unit tests have it: the mock always
-  gives a valid signature, so it can't be seen in the browser before #120.
+  gave a valid signature, and so do the two packaged ads.
+- The real checks on the page (#120), tried in the browser: this page served
+  locally, on the deployed streams and manifests, SGAI and SSAI, with
+  `?debug=1`. The entries above that say "1.5 s later" and "the mock" are
+  from before it. Legitimate ad: "verified", three "Match" rows, "Signed by"
+  and "App or device used" with the manifest's values and "Issued on" "Not
+  in the manifest". Non-existent and Swapped HAND ID, both the tampered ad:
+  "notVerified", the last row "Not in HAND", the delivery "One ID was
+  changed on the way to one that does not exist in HAND." In each the page
+  agrees with the "Checks:" line of the events. The result came before the
+  ad started every time, so the three dots of "checking" were not seen.
+  Before the ad nothing is red. **Not seen:** the deployed page itself
+  (it needs a release), a scenario that differs from the other (#145), a
+  check that could not run and an invalid signature (the unit tests have
+  both).
 - The player's height follows the window, tried in the browser: 526 px in
   a 1440 × 780 window and 296 px in a 1000 × 550 one, both with the controls
   inside the window; still 640 px in a 1440 × 1000 one, and 16:9 at 375 px.
