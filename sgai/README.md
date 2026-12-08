@@ -137,6 +137,11 @@ segment paths, and the inputs it refuses.
   What changes for the viewer: during the ad the seek bar is the ad's (78 s,
   from 0), and it can't take the viewer back to the programme until the ad
   ends.
+- **The break's filler stays in the playlist, and the player's bar leaves it
+  out.** The 78.083 s the interstitial replaces are part of the video's
+  duration (13:32), so the player's own bar takes them out, from
+  `X-RESUME-OFFSET`: 12:14, as on SSAI (`player/README.md`, "The
+  controls").
 - From a page served locally, the in-app browser used here got CloudFront's
   answers without `Access-Control-Allow-Origin` (curl, with the same `Origin`,
   gets `*`), so hls.js could not load the content. Served from CloudFront
