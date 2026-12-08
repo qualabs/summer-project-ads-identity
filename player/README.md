@@ -292,8 +292,10 @@ Where this is not the design:
   with a manifest that could not be read, "Manifest not read". A value a
   valid manifest lacks says "Not in the manifest".
 - **No "Test certificate: signer identity not verified" note** under
-  "Signed by" yet: the result the state takes has nothing that says the
-  certificate is a test one. It comes with the signer trust check (#111).
+  "Signed by": since #111 a signature is valid only if its certificate
+  chains to the demo root CA, so "Signed by" always shows a trusted signer
+  ("Qualabs" for the signed ad). A manifest signed with any other
+  certificate fails, and the values say "Signature not valid".
 - **The checks' reasons** (`problems`) are not in the panel, as in the
   design. With `?debug=1` each is a "Check: …" line of the events.
 - **At phone width** (600 px or less) the video is too short for the panel
@@ -436,10 +438,13 @@ contract 4):
 
 1. **The signature**, with c2pa-js (`@contentauth/c2pa-web` 0.17.1, loaded
    from jsdelivr the first time a manifest is read). It passes when the claim
-   signature validates (`claimSignature.validated`) and nothing fails but two
-   expected codes: `signingCredential.untrusted` (the c2patool test
-   certificate, until #111) and `assertion.bmffHash.mismatch` (the hash is of
-   the mezzanine, and the player only has the detached manifest).
+   signature validates (`claimSignature.validated`), the signer's certificate
+   chains to the Qualabs demo root CA (`signingCredential.trusted`, #111) and
+   nothing fails but one expected code: `assertion.bmffHash.mismatch` (the
+   hash is of the mezzanine, and the player only has the detached manifest).
+   The root CA is the only trust anchor (`trustanchors.js`): a manifest
+   signed with any other certificate, the c2patool test one too, fails as
+   `signingCredential.untrusted`.
 2. **The IDs**: the Type 01, 02 and 04 of the manifest's
    `org.hand-id.identity` assertion are the ones the stream carried, no more
    and no fewer. Only if the signature passed; otherwise "not compared".
@@ -455,7 +460,7 @@ The result also gives the IDs the manifest has (`signed`, even when the
 signature failed: they are then not compared) and what the panel shows of the
 manifest (`manifest`): "Signed by" is the certificate's issuer, "App or device
 used" the claim generator's name and version, and "Issued on" the
-signature's time. The test certificate's signature has no time (no timestamp
+signature's time. The signature carries no time (signed with no timestamp
 authority), so "Issued on" is null for the signed ad today. It starts in
 `onRead`, like the permission check, and its result goes into the result per
 ID.

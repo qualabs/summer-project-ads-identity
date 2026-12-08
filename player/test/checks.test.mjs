@@ -157,7 +157,8 @@ test("checkAd: both checks, joined", async () => {
                      data: { humanIdentity: T01, licensedHumanLikeness: T02, productionEntity: T04 } }],
       signature_info: { issuer: "C2PA Test Signing Cert" },
     } },
-    validation_results: { activeManifest: { success: [{ code: "claimSignature.validated" }], failure: [] } },
+    validation_results: { activeManifest: {
+      success: [{ code: "claimSignature.validated" }, { code: "signingCredential.trusted" }], failure: [] } },
   };
   const type02 = { id: T02, type: "LicensedHumanLikeness", attributes: { content: {
     licensedHuman: T01, productionEntity: T04, consent: { consentStatus: "consented" } } } };
