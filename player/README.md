@@ -46,8 +46,14 @@ system), one part at a time. What it has today:
   player shows without scrolling; in a short window the picture has dark
   bars at its sides.
 
-Each option of a selector is a link (`?path=sgai&scenario=swapped`): picking
-one reloads the page on that scenario, so the stream starts again. With no
+Each option of a selector is a link (`?path=sgai&scenario=swapped`). Picking
+one does not reload the page: the URL changes, the same player loads that
+scenario's stream, paused at its start, and what the page showed of the
+stream before (chips, verdict, panel, "How the IDs travel", the events of
+`?debug=1`) goes back to the start. Only the video waits, with a loader over
+it until the first picture is there; the header, the selectors and the rest
+of the page stay as they are. Back and forward move between the scenarios
+visited, and a link opened in a new tab opens that scenario. With no
 parameters the page opens on SSAI with the legitimate ad, or on SGAI when there
 is no `streams.json`. An option whose scenario has no stream can't be picked.
 `?src=<url>` still loads any other stream; then no option is marked. A link
@@ -665,6 +671,11 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
 - hls.js 1.6.15 resolves a relative `URI` in the asset list against the page,
   not against the asset list's URL. vast-2-sgai returns absolute URLs; the test
   asset list uses a path from the server root.
+- One hls.js does not load a second stream while it plays an interstitial:
+  attaching the video again from the middle of an SGAI ad left it with no
+  media (hls.js 1.6.15). So `player.js` makes a new hls.js for each stream
+  and destroys the one before; the seek guard and the ad reader stay and are
+  reset.
 - hls.js turns DATERANGEs into metadata cues only if the media is attached when
   the playlist arrives: attach first, then load.
 - During an interstitial, `video.currentTime` counts from 0 (the ad's own
