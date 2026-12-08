@@ -402,7 +402,7 @@ the same bar for the same moment on both paths, from two different videos:
 | Path | The video | The programme's bar | The ad's bar |
 |---|---|---|---|
 | SSAI | One video, the ad stitched in | The video's time without the ads (`player.breaks`, the seek guard's) | The time since the ad's start |
-| SGAI | The programme; during an interstitial the element is the ad's alone | The video's own | The video's own (`player.interstitial()`), the ads marked from hls.js's list of interstitials (`player.cues()`) |
+| SGAI | The programme, with what each interstitial replaces still in it (the break's filler); during an interstitial the element is the ad's alone (`player.interstitial()`) | The video's time without what the interstitials replace (`player.replaced()`, from hls.js's list of interstitials: each one's start and `X-RESUME-OFFSET`) | The video's own |
 
 The seek bar is a range input (mouse, touch and keyboard: the arrow keys
 move it one second), drawn over by the track, the played part and the marks.
@@ -842,6 +842,17 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   becomes the ad's, seeks inside the ad land where asked, and a seek to its
   end ends it. Touch was not tried: the bar is a range input, which the
   browser handles, but no touch device was used.
+- **The programme's bar was 78 s longer on SGAI** (#156, found on the
+  deployed v0.5.0): 13:32 against 12:14 on SSAI, and the clock went from
+  1:00 to 2:18 when the ad ended. The SGAI content playlist keeps the
+  break's filler, which the interstitial replaces (`X-RESUME-OFFSET` is the
+  break's duration, `sgai/README.md`); `test/sgai.m3u8` has
+  `X-RESUME-OFFSET=0`, so it never showed. The bar now leaves out what each
+  interstitial replaces. Checked with this player served locally on the
+  deployed streams (8 December 2026, hls.js 1.6.15, Chromium): both paths
+  show 12:14 with the dot at 8.17 % of the bar, and on SGAI the clock reads
+  1:01 a second after the ad ends. Not checked on the deployed player until
+  this change is released.
 - One difference between the paths is left: after an ad started by a seek
   over it, SSAI goes on to the position asked for (the seek guard's
   `resume`), and SGAI resumes at the break (hls.js). The controls don't
