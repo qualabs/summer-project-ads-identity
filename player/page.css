@@ -387,6 +387,25 @@ h1 em { font-style: italic; font-weight: 600; color: var(--teal-600); }
   color: #8a92a3;
 }
 
+/* A stream is loading: a ring in the middle of the video, nothing else moves */
+.screen .loader {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 36px;
+  height: 36px;
+  border: 3px solid rgb(255 255 255 / 0.2);
+  border-top-color: var(--white);
+  border-radius: 50%;
+  animation: loader-turn 0.9s linear infinite;
+  pointer-events: none;
+}
+.screen .loader[hidden] { display: none; }
+@keyframes loader-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .screen .loader { animation-duration: 3s; }
+}
+
 /* "How the IDs travel": three milestones, and the six steps behind them */
 .journey {
   padding: var(--space-5);

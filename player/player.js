@@ -72,48 +72,70 @@ function watchCues(video, event) {
   video.textTracks.addEventListener("addtrack", (e) => hook(e.track));
 }
 
-export function createPlayer(video, { schemes, onRead, onAd, onAdEnd = () => {}, onEvent = () => {} }) {
+export function createPlayer(video, { schemes, onRead, onAd, onAdEnd = () => {}, onEvent = () => {}, onFatal = () => {} }) {
   // SSAI: the ads of the main playlist can't be seeked over
   const guard = guardSeeks(video, onEvent, onAdEnd);
   const reader = createAdReader({ schemes, onRead, onAd, onEvent, onMainAd: guard.addBreak });
 
-  // interstitialAppendInPlace off: each SGAI ad plays in its own MediaSource.
-  // Our break resumes exactly where the ad ends, so hls.js would otherwise
-  // append the ad into the programme's buffer, and in that mode it ignores
-  // X-RESTRICT="JUMP": a seek past the break would skip the ad and its HAND
-  // IDs (sgai/README.md). The cost: during the ad the seek bar is the ad's.
-  const hls = new Hls({ enableDateRangeMetadataCues: true, interstitialAppendInPlace: false });
-
-  // SSAI (or an ad playlist loaded directly): the DATERANGE is in this playlist
-  hls.on(Hls.Events.LEVEL_LOADED, (_, { details }) => reader.read(details, "main playlist", MAIN));
-  readInterstitials(hls, reader, guard, onEvent, onAdEnd);
-  hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) onEvent(`Fatal error: ${d.details}`, "bad"); });
-
+  // The page changes stream without reloading, so one player loads one
+  // stream after another. Each stream gets an hls.js of its own: one that is
+  // playing an interstitial does not take the video back for a new source.
+  let hls = null;
   // SGAI, for the page's control bar (timeline.js): while an interstitial
   // plays the video element is the ad's, and the breaks are on the
   // programme's timeline.
   let interstitial = false;
-  hls.on(Hls.Events.INTERSTITIAL_STARTED, () => { interstitial = true; });
-  hls.on(Hls.Events.INTERSTITIAL_ENDED, () => { interstitial = false; });
+
+  function newHls() {
+    // interstitialAppendInPlace off: each SGAI ad plays in its own MediaSource.
+    // Our break resumes exactly where the ad ends, so hls.js would otherwise
+    // append the ad into the programme's buffer, and in that mode it ignores
+    // X-RESTRICT="JUMP": a seek past the break would skip the ad and its HAND
+    // IDs (sgai/README.md). The cost: during the ad the seek bar is the ad's.
+    const h = new Hls({ enableDateRangeMetadataCues: true, interstitialAppendInPlace: false });
+
+    // SSAI (or an ad playlist loaded directly): the DATERANGE is in this playlist
+    h.on(Hls.Events.LEVEL_LOADED, (_, { details }) => reader.read(details, "main playlist", MAIN));
+    readInterstitials(h, reader, guard, onEvent, onAdEnd);
+    h.on(Hls.Events.ERROR, (_, d) => {
+      if (!d.fatal) return;
+      onEvent(`Fatal error: ${d.details}`, "bad");
+      onFatal();
+    });
+    h.on(Hls.Events.INTERSTITIAL_STARTED, () => { interstitial = true; });
+    h.on(Hls.Events.INTERSTITIAL_ENDED, () => { interstitial = false; });
+    return h;
+  }
 
   watchCues(video, onEvent);
-  video.addEventListener("timeupdate", () => reader.playbackAt(hls.playingDate));
+  video.addEventListener("timeupdate", () => { if (hls) reader.playbackAt(hls.playingDate); });
+
+  // Nothing of the stream that was loaded is kept
+  function unload() {
+    hls?.destroy();
+    hls = null;
+    interstitial = false;
+    reader.reset();
+    guard.reset();
+  }
 
   return {
     load(src) {
-      interstitial = false;
-      reader.reset();
-      guard.reset();
+      unload();
+      hls = newHls();
       // Attach first: hls.js only turns DATERANGEs into cues if the media is
       // attached when the playlist arrives.
       hls.once(Hls.Events.MEDIA_ATTACHED, () => hls.loadSource(src));
       hls.attachMedia(video);
     },
-    hls,
+    // A scenario with no stream: the video is left empty
+    unload,
+    // The hls.js of the stream loaded now, null with none
+    get hls() { return hls; },
     breaks: guard.breaks,
     // An SGAI interstitial has the video
     interstitial: () => interstitial,
     // Where the SGAI interstitials are, in seconds of the programme
-    cues: () => (hls.interstitialsManager?.events ?? []).map((e) => e.startTime),
+    cues: () => (hls?.interstitialsManager?.events ?? []).map((e) => e.startTime),
   };
 }

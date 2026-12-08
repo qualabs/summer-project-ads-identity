@@ -456,6 +456,15 @@ test("a new stream starts over: no ad, no last result, no early results", () => 
   assert.deepEqual(s, START);
 });
 
+test("a check of the previous stream's ad that finishes after the new stream started shows nothing", () => {
+  const old = ad();
+  const s = after(adStarted(old), reset(), checkFinished(old, ONE_DIFFERS));
+  assert.deepEqual({ ...s, early: [] }, START);
+  // and the new stream's own ad, with the same IDs, is checked from scratch
+  const fresh = ad();
+  assert.equal(next(s, adStarted(fresh)).phase, "checking");
+});
+
 test("next gives a new state and leaves the one it was given as it was", () => {
   const a = ad();
   const checking = after(adStarted(a));

@@ -32,6 +32,8 @@
 
   <main class="screen">
     <video id="video" muted playsinline></video>
+    <!-- While a stream loads: only the player waits, the page stays -->
+    <div class="loader" id="loader" role="status" hidden><span class="visually-hidden">Loading the stream</span></div>
     <p class="notice label" id="notice" hidden></p>
 
     <!-- Over the video while an ad plays (overlay.js decides what) -->
@@ -128,7 +130,7 @@
 <script type="module">
 import { journey } from "./journey.js";
 import { overlay } from "./overlay.js";
-import { adEnded, adStarted, checkFinished, next, panelToggled, START } from "./pagestate.js";
+import { adEnded, adStarted, checkFinished, next, panelToggled, reset, START } from "./pagestate.js";
 import { checkAd } from "./checks.js";
 import { createPlayer } from "./player.js";
 import { pickScenario, scenarioSources, selectors } from "./scenarios.js";
@@ -145,7 +147,9 @@ const streams = await fetch("./streams.json").then((r) => (r.ok ? r.json() : {})
 
 const params = new URLSearchParams(location.search);
 const sources = scenarioSources(streams, OUT);
-const scenario = pickScenario(params, sources);
+// The scenario on the page. A selector changes it without reloading the page
+// (show, at the end).
+let scenario = pickScenario(params, sources);
 // ?debug=1 shows the events as they happen, and stays on from one scenario
 // to the next.
 const DEBUG = params.has("debug");
@@ -166,9 +170,11 @@ function renderSelector(nav, options) {
     return el;
   }));
 }
-const options = selectors(scenario, sources);
-renderSelector($("path"), options.path);
-renderSelector($("scenario"), options.scenario);
+function renderSelectors() {
+  const options = selectors(scenario, sources);
+  renderSelector($("path"), options.path);
+  renderSelector($("scenario"), options.scenario);
+}
 
 function onEvent(text, kind) {
   if (!DEBUG) return;
@@ -432,20 +438,60 @@ function showControls(video, player) {
 }
 
 $("debug").hidden = !DEBUG;
-if (scenario.src) {
-  const ids = await (await fetch("../ids.json")).json();
-  const player = createPlayer($("video"), {
-    schemes: ids.svta2053.schemes, onRead, onAd, onAdEnd: () => dispatch(adEnded()), onEvent,
-  });
-  render(state);
+const ids = await (await fetch("../ids.json")).json();
+// The loader is over the video from the moment a stream is asked for until
+// its first picture is there, or until hls.js gives up on it.
+const loading = (on) => { $("loader").hidden = !on; };
+$("video").addEventListener("loadeddata", () => loading(false));
+const player = createPlayer($("video"), {
+  schemes: ids.svta2053.schemes, onRead, onAd, onAdEnd: () => dispatch(adEnded()), onEvent,
+  onFatal: () => loading(false),
+});
+showControls($("video"), player);
+
+// Puts one scenario on the page: the one of the URL when the page opens, and
+// then each one picked in a selector or reached with back / forward. Only the
+// player loads again. What the page showed of the stream before goes back to
+// the start; a check of that stream still running finds its ad gone
+// (pagestate.js) and shows nothing.
+function show(picked) {
+  scenario = picked;
+  renderSelectors();
+  // The new stream waits for the viewer's play, like the page when it opens
+  $("video").pause();
+  $("notice").textContent = scenario.src ? "" : "No stream for this scenario";
+  $("notice").hidden = Boolean(scenario.src);
+  loading(Boolean(scenario.src));
+  // The player first, so the video's time is the new stream's in the events
+  if (scenario.src) player.load(scenario.src);
+  else player.unload();
   window.__hls = player.hls;
-  showControls($("video"), player);
-  player.load(scenario.src);
-} else {
-  $("notice").textContent = "No stream for this scenario";
-  drawJourney(state); // the section is there with no stream too, all waiting
-  $("notice").hidden = false;
+  $("events").replaceChildren();
+  window.__ads = [];
+  cameAsInterstitial = false;
+  shown = { phase: null, last: null };
+  dispatch(reset());
 }
+const fromUrl = () => pickScenario(new URLSearchParams(location.search), sources);
+
+// A selector's option is a link, so it opens in a new tab like any other. A
+// plain click stays on the page: the URL changes and the scenario is shown.
+for (const nav of [$("path"), $("scenario")]) {
+  nav.addEventListener("click", (e) => {
+    const link = e.target.closest("a");
+    if (!link || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if (link.getAttribute("aria-current") !== "true") {
+      history.pushState(null, "", link.href);
+      show(fromUrl());
+    }
+    // The options were drawn again: the focus stays on the one picked
+    nav.querySelector('[aria-current="true"]')?.focus();
+  });
+}
+addEventListener("popstate", () => show(fromUrl()));
+
+show(scenario);
 </script>
 </body>
 </html>
