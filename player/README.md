@@ -286,8 +286,10 @@ Where this is not the design:
   with a manifest that could not be read, "Manifest not read". A value a
   valid manifest lacks says "Not in the manifest".
 - **No "Test certificate: signer identity not verified" note** under
-  "Signed by" yet: the result the state takes has nothing that says the
-  certificate is a test one. It comes with the signer trust check (#111).
+  "Signed by": since #111 a signature is valid only if its certificate
+  chains to the demo root CA, so "Signed by" always shows a trusted signer
+  ("Qualabs" for the signed ad). A manifest signed with any other
+  certificate fails, and the values say "Signature not valid".
 - **The checks' reasons** (`problems`) are not in the panel, as in the
   design. With `?debug=1` each is a "Check: …" line of the events.
 - **At phone width** (600 px or less) the video is too short for the panel
@@ -452,7 +454,7 @@ The result also gives the IDs the manifest has (`signed`, even when the
 signature failed: they are then not compared) and what the panel shows of the
 manifest (`manifest`): "Signed by" is the certificate's issuer, "App or device
 used" the claim generator's name and version, and "Issued on" the
-signature's time. The test certificate's signature has no time (no timestamp
+signature's time. The signature carries no time (signed with no timestamp
 authority), so "Issued on" is null for the signed ad today. It starts in
 `onRead`, like the permission check, and its result goes into the result per
 ID.
