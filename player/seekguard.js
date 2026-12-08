@@ -36,13 +36,23 @@ export function decideSeek(breaks, from, to) {
   return { action: "allow" };
 }
 
+// Playback (not a seek) moved from `from` to `to`: the breaks whose end it
+// ran through, played before or not.
+export const ranThrough = (breaks, from, to) =>
+  breaks.filter((b) => from >= b.start && from < b.end && to >= b.end);
+
 // Playback (not a seek) moved from `from` to `to`. Marks as played the breaks
 // whose end it ran through, and returns them.
 export function markPlayed(breaks, from, to) {
-  const done = breaks.filter((b) => !b.played && from >= b.start && from < b.end && to >= b.end);
+  const done = ranThrough(breaks, from, to).filter((b) => !b.played);
   for (const b of done) b.played = true;
   return done;
 }
+
+// A seek from `from` to `to` that leaves a break: only a played one can be
+// left that way, the guard sends a seek out of an unplayed ad back.
+const leaves = (breaks, from, to) =>
+  breaks.some((b) => from >= b.start && from < b.end && !(to >= b.start && to < b.end));
 
 // A seek this short is not the viewer's: hls.js nudges currentTime over small
 // gaps (a stitched ad starts and ends at a discontinuity). Sending those back
@@ -96,7 +106,12 @@ function onSeeking(g) {
   const to = g.video.currentTime;
   if (isOwn(g, to) || Math.abs(to - g.last) < NUDGE) return;
   const d = decideSeek(g.breaks, g.last, to);
-  if (d.action === "allow") { g.last = to; return; }
+  if (d.action === "allow") {
+    // An ad played again ends when the viewer seeks out of it
+    if (leaves(g.breaks, g.last, to)) g.onAdEnd();
+    g.last = to;
+    return;
+  }
   // A block keeps resume: a seek within the ad, or one sent back, doesn't
   // cancel where to go after it
   if (d.action === "redirect") g.resume = d.resume;
@@ -104,15 +119,17 @@ function onSeeking(g) {
   seekTo(g, d.to);
 }
 
-// Playback moved to t: the ads it ran through are played, and a seek that
-// was waiting for one of them goes on.
+// Playback moved to t: the ads it ran through ended (played again or for the
+// first time), the new ones are played, and a seek that was waiting for one
+// of them goes on.
 function advance(g, t) {
   if (idle(g)) return;
+  const ended = ranThrough(g.breaks, g.last, t);
   const done = markPlayed(g.breaks, g.last, t);
   g.last = t;
-  if (!done.length) return;
-  g.event("Ad played: seeking works again", "ad");
-  done.forEach(() => g.onAdEnd());
+  if (!ended.length) return;
+  if (done.length) g.event("Ad played: seeking works again", "ad");
+  ended.forEach(() => g.onAdEnd());
   if (g.resume === null) return;
   const to = g.resume;
   g.resume = null;
@@ -122,7 +139,8 @@ function advance(g, t) {
 }
 
 // Guard the seeks of a video element. onEvent(text, kind) gets each decision.
-// onAdEnd() is called when playback runs through the end of a guarded ad.
+// onAdEnd() is called when playback runs through the end of a guarded ad,
+// and when the viewer seeks out of one played again.
 // Returns
 //   breaks                the guarded ads, {start, end, played}
 //   addBreak(dateRange)   guard the ad of a DATERANGE of the main playlist

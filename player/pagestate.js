@@ -38,7 +38,9 @@
 //                          "changed" or "unknown"
 //                check     {sentence, after, step: {text, note, chip}}:
 //                          milestone 3 during the ad and after it, and step 6
-//   early      results of checks that finished before their ad started
+//   results    the checks that finished in this stream, {ad, result}: one
+//              that finishes before its ad starts is there when it does,
+//              and an ad played again shows the result it had
 //   panelOpen  whether the Content Credentials panel shows once the check
 //              is done. Open for every ad, so it shows by itself; the CR
 //              icon closes and reopens it, but not while the check runs
@@ -62,7 +64,7 @@ export const DIFFERS = "Differs";
 export const COULDNT_CHECK = "Couldn't check";
 
 export const START = Object.freeze({
-  phase: "programme", ad: null, ids: [], signature: null, manifest: null, problems: [], last: null, early: [],
+  phase: "programme", ad: null, ids: [], signature: null, manifest: null, problems: [], last: null, results: [],
   panelOpen: true,
 });
 
@@ -260,20 +262,23 @@ function checked(state, result) {
 
 const NO_AD = { ad: null, ids: [], signature: null, manifest: null, problems: [] };
 
+const resultOf = (state, ad) => state.results.find((e) => e.ad === ad);
+
+// The first time or again (adreader.js gives an ad again when it plays again)
 function onAdStarted(state, { ad }) {
-  const early = state.early.find((e) => e.ad === ad);
-  const playing = { ...state, ...NO_AD, phase: "checking", ad, ids: rows(ad), last: null, panelOpen: true,
-                    early: state.early.filter((e) => e !== early) };
+  const done = resultOf(state, ad);
+  const playing = { ...state, ...NO_AD, phase: "checking", ad, ids: rows(ad), last: null, panelOpen: true };
   if (ad.error) return { ...playing, phase: UNREADABLE.verdict, ids: [], last: UNREADABLE };
-  return early ? checked(playing, early.result) : playing;
+  return done ? checked(playing, done.result) : playing;
 }
 
-// A result for an ad that is not playing is kept for when it starts: checks
-// start when the IDs are read, ahead of the ad. The result of an ad that
-// already ended is kept too and never used: adreader.js gives each ad once.
+// Each result is kept for the stream: checks start when the IDs are read,
+// ahead of the ad, and an ad played again is not checked again. An ad has
+// one result: a second changes nothing.
 function onCheckFinished(state, { ad, result }) {
-  if (state.ad !== ad) return { ...state, early: [...state.early, { ad, result }] };
-  return state.phase === "checking" ? checked(state, result) : state;
+  if (resultOf(state, ad)) return state;
+  const kept = { ...state, results: [...state.results, { ad, result }] };
+  return state.ad === ad && state.phase === "checking" ? checked(kept, result) : kept;
 }
 
 const onAdEnded = (state) => (state.ad ? { ...state, ...NO_AD, phase: "adEnded" } : state);
