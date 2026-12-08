@@ -398,8 +398,10 @@ the ad is). On SSAI an ad with no position in the video (a playlist without
 
 The page has its own control bar instead of the browser's, so that the
 viewer can't tell the two paths apart by it: a play or pause button, the
-position, a seek bar and the duration. The video starts muted, as before,
-and the bar has no volume or full-screen button (the design has none).
+position, a seek bar, the duration and a mute button. The video starts with
+sound, and stays muted or not as the viewer left it from one scenario to the
+next. The bar has no volume slider or full-screen button (the design has
+none).
 
 The bar is the programme's, and while an ad plays it is the ad's: the clock
 counts from 0 to the ad's duration and the played part is orange. On the
