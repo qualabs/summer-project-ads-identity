@@ -58,6 +58,13 @@ of the page stay as they are. Back and forward move between the scenarios
 visited, and a link opened in a new tab opens that scenario. With no
 parameters the page opens on SSAI with the legitimate ad, or on SGAI when there
 is no `streams.json`. An option whose scenario has no stream can't be picked.
+
+The options are written in `index.html` too, so the selectors are on the page
+from its first paint, on a reload as well: the page's script draws them only
+after it has loaded its modules and fetched `streams.json`. Until then a small
+inline script marks the option the URL asks for (the first one of each
+selector with no parameters). A unit test keeps the written options equal to
+the ones `scenarios.js` gives.
 `?src=<url>` still loads any other stream; then no option is marked. A link
 from when the page had two ads still works: `?ad=legit` opens the legitimate
 ad and `?ad=tampered` opens "Swapped HAND ID", the one that shows an ID that
