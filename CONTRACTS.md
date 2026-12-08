@@ -282,9 +282,9 @@ for the SGAI playlists). **No URL travels in the stream**, and contracts 1 to
 3 don't change:
 
 - Whoever can change the HAND IDs on the way can also change a URL next to
-  them, and point it at a manifest signed with their own certificate. While
-  the player accepts an untrusted certificate (the c2patool test one, until
-  #111), that would pass. A URL the player builds can't be redirected.
+  them, and point it at a manifest signed with their own certificate. The
+  player trusts only the Qualabs demo root CA (#111), so that manifest
+  fails the signature; a URL the player builds can't be redirected either.
 - A URL in the payload would have to go through the bridge output, the VAST
   and both playlist writers, and need a scheme agreed like `urn:hand-id:*`.
   SVTA2053 lists identifiers, not locations.
@@ -305,9 +305,12 @@ manifest, and pass.
 **Verifying it in the browser.** c2pa-js (`@contentauth/c2pa-web`) reads a
 detached manifest (`Reader.fromBlob` on the `.c2pa`): tested with 0.17.1, the
 claim signature validates, the HAND IDs come out and an edited manifest is
-caught. The signature passes when the claim signature is valid and every
-assertion's hash matches; `signingCredential.untrusted` is accepted until
-#111, and `assertion.bmffHash.mismatch` always (see above).
+caught. The signature passes when the claim signature is valid, the signer's
+certificate chains to the Qualabs demo root CA, the player's only trust
+anchor (`signingCredential.trusted`, #111), and every assertion's hash
+matches; `assertion.bmffHash.mismatch` is accepted (see above). Any other
+signer, the c2patool test certificate too, fails as
+`signingCredential.untrusted`.
 
 What the player shows, per ad:
 
