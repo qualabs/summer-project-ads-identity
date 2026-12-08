@@ -248,3 +248,40 @@ test("without a listener for the ad's end the guard works as before", () => {
   video.playTo(20.1);
   assert.equal(guard.breaks[0].played, true);
 });
+
+// An ad already played can be seen again: a seek back into it is allowed,
+// and the page shows the ad again. Its end is said again too.
+test("an ad played again says it ended when playback runs through its end again", () => {
+  const { video, ended, texts } = guarded(AD);
+  video.playTo(7.9);
+  video.playTo(19.9);
+  video.playTo(20.1);
+  video.currentTime = 10;
+  video.playTo(19.9);
+  video.playTo(20.1);
+  assert.deepEqual(ended, [20.1, 20.1]);
+  // seeking already worked: no second "Ad played"
+  assert.equal(texts().filter((t) => t === "Ad played: seeking works again").length, 1);
+});
+
+test("an ad played again says it ended when the viewer seeks out of it", () => {
+  const { video, ended } = guarded(AD);
+  video.playTo(7.9);
+  video.playTo(19.9);
+  video.playTo(20.1);
+  video.currentTime = 10;
+  video.currentTime = 25;
+  assert.equal(video.currentTime, 25);
+  assert.deepEqual(ended, [20.1, 25]);
+});
+
+test("a seek within an ad played again, or around the programme, does not say it ended", () => {
+  const { video, ended } = guarded(AD);
+  video.playTo(7.9);
+  video.playTo(19.9);
+  video.playTo(20.1);
+  video.currentTime = 25;
+  video.currentTime = 10;
+  video.currentTime = 15;
+  assert.deepEqual(ended, [20.1]);
+});

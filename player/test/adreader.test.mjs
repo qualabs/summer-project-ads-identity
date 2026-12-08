@@ -185,13 +185,15 @@ test("onRead is optional", () => {
   assert.equal(ads.length, 1);
 });
 
-test("two breaks with the same ad are two ads; the same break again is not", () => {
+test("two breaks with the same ad are two ads; the same break again is the same ad, shown again", () => {
   const { r, ads } = reader();
   for (const scope of ["asset|break-1|a", "asset|break-2|a", "asset|break-1|a"]) {
     r.read(playlist(dateRange()), "interstitial asset (SGAI)", scope);
     r.assetStarted(scope);
   }
-  assert.equal(ads.length, 2);
+  assert.equal(ads.length, 3);
+  assert.notEqual(ads[1], ads[0]);
+  assert.equal(ads[2], ads[0]);
 });
 
 test("an unreadable payload is still an ad: reported with its error and no IDs", () => {
@@ -262,4 +264,86 @@ test("an onAd that throws on one ad does not cost the page the others", () => {
   // and neither ad is given again
   r.playbackAt(null);
   assert.deepEqual(ads, ["ad-2"]);
+});
+
+// An ad played a second time (a seek back into it) is shown again: the same
+// object, so the page has its checks already. Each start is a line of the
+// events.
+test("an interstitial asset started again shows its ad again", () => {
+  const { r, ads, read, events } = reader();
+  const scope = "asset|break-1|a";
+  r.read(playlist(dateRange()), "interstitial asset (SGAI)", scope);
+  r.assetStarted(scope);
+  // hls.js creates the asset's player again: its playlist arrives again
+  r.read(playlist(dateRange()), "interstitial asset (SGAI)", scope);
+  r.assetStarted(scope);
+  assert.equal(ads.length, 2);
+  assert.equal(ads[1], ads[0]);
+  assert.equal(read.length, 1);
+  assert.equal(events.filter(([t]) => t.startsWith("Ad playing")).length, 2);
+});
+
+test("an interstitial asset started again before its playlist arrives again shows its ad again", () => {
+  const { r, ads } = reader();
+  const scope = "asset|break-1|a";
+  r.read(playlist(dateRange()), "interstitial asset (SGAI)", scope);
+  r.assetStarted(scope);
+  r.assetStarted(scope);
+  r.read(playlist(dateRange()), "interstitial asset (SGAI)", scope);
+  assert.equal(ads.length, 2);
+});
+
+test("an asset whose ad was never shown has nothing to show again", () => {
+  const { r, ads } = reader();
+  r.assetStarted("asset|break-1|a");
+  r.assetStarted("asset|break-1|a");
+  assert.deepEqual(ads, []);
+});
+
+test("playback back inside a main playlist's ad shows it again, once per time in", () => {
+  // the ad is 8-20 s
+  const { r, ads, events } = reader();
+  r.read(playlist(dateRange()), "main playlist", MAIN);
+  for (const t of [8, 12, 19]) r.playbackAt(AT(t));
+  assert.equal(ads.length, 1);
+  r.playbackAt(AT(20));
+  r.playbackAt(AT(25));
+  assert.equal(ads.length, 1);
+  // a seek back into it
+  r.playbackAt(AT(10));
+  r.playbackAt(AT(15));
+  assert.equal(ads.length, 2);
+  assert.equal(ads[1], ads[0]);
+  assert.equal(events.filter(([t]) => t.startsWith("Ad playing")).length, 2);
+});
+
+test("an ad shown after a seek past it is shown again when playback comes back to it", () => {
+  const { r, ads } = reader();
+  r.read(playlist(dateRange()), "main playlist", MAIN);
+  r.playbackAt(AT(30));
+  assert.equal(ads.length, 1);
+  r.playbackAt(AT(9));
+  assert.equal(ads.length, 2);
+});
+
+test("a main playlist's ad with no date or no duration is shown once", () => {
+  for (const over of [{ startDate: undefined }, { duration: undefined }]) {
+    const { r, ads } = reader();
+    r.read(playlist(dateRange(over)), "main playlist", MAIN);
+    for (const t of [8, 25, 10]) r.playbackAt(AT(t));
+    assert.equal(ads.length, 1);
+  }
+});
+
+test("reset forgets the ads shown: none is shown again", () => {
+  const { r, ads } = reader();
+  r.read(playlist(dateRange()), "main playlist", MAIN);
+  r.read(playlist(dateRange()), "interstitial asset (SGAI)", "asset|break-1|a");
+  r.playbackAt(AT(8));
+  r.assetStarted("asset|break-1|a");
+  r.reset();
+  r.playbackAt(AT(25));
+  r.playbackAt(AT(10));
+  r.assetStarted("asset|break-1|a");
+  assert.equal(ads.length, 2);
 });

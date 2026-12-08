@@ -26,9 +26,11 @@ MediaTailor's payload has one identifier, the Ad-ID. The HAND IDs are inside
 its `custom_vast_data`, a payload of the same shape that the ad server put in
 the VAST: the player decodes it and adds its identifiers to the list.
 
-Each ad is reported once: per DATERANGE `ID` and `START-DATE`, in the main
+Each ad is read once: per DATERANGE `ID` and `START-DATE`, in the main
 playlist or in one interstitial asset. Not per playlist URL, since a
 multi-variant stream (MediaTailor's output) loads one playlist per rendition.
+It is shown each time it plays: an ad played again (a seek back into it) is
+given to the page again, the same ad.
 
 ## The page
 
@@ -96,8 +98,8 @@ from").
 - `player.js`: the hls.js wiring of the two paths. It hands each playlist
   hls.js loads to `adreader.js` and tells `seekguard.js` where the ads are
 - `adreader.js`: reads the ads of a playlist, each one once. It calls
-  `onRead(ad)` as soon as an ad is read and `onAd(ad)` (same object) when the
-  ad starts playing. It takes the playlist as plain objects, so it runs
+  `onRead(ad)` as soon as an ad is read and `onAd(ad)` (same object) each
+  time the ad starts playing. It takes the playlist as plain objects, so it runs
   without hls.js
 - `checks.js`: both checks for one ad, joined into the result per ID the page
   state takes (see "The result per ID"). No DOM
@@ -149,7 +151,7 @@ the state it gets back.
 
 | Event | Where it comes from | Phase after it |
 |---|---|---|
-| `adStarted(ad)` | `onAd(ad)` | `checking`; `notVerified` at once if the ad's IDs can't be read |
+| `adStarted(ad)` | `onAd(ad)` | `checking`; `notVerified` at once if the ad's IDs can't be read; the verdict at once if the ad's check already finished (it started early, or the ad is playing again) |
 | `checkFinished(ad, result)` | the checks of that ad | `verified`, `notVerified` or `couldntCheck` |
 | `adEnded()` | `onAdEnd()` of `createPlayer` | `adEnded` |
 | `panelToggled()` | a click on the CR icon, or Escape | the same; `panelOpen` flips once the ad's check is done |
@@ -355,6 +357,12 @@ milestone says "Last ad: …". When the next ad starts it all waits again. An
 ad that ended before its check finished leaves it grey, saying so ("Last
 ad: it ended before its check finished.", "Not checked").
 
+**An ad played again** (a seek back into it, on either path) shows what it
+showed the first time: the chips, the CR icon and the same verdict, with the
+panel open by itself as for every ad. It is not checked again: the state keeps
+each ad's result for the stream. The Events list (`?debug=1`) has an "Ad
+playing" line for each time it starts, and one "Checks" line.
+
 Where this is not the design or the ticket:
 
 - **"Signed", not "3 IDs", until a check finishes.** The ticket has the
@@ -531,7 +539,9 @@ viewer can move inside the ad and not out of it. As there, a seek to just
 before the ad's end leaves the rest of it unseen: what neither path allows is
 reaching the content past the break without entering the ad.
 
-An ad has played once playback runs through its end. The Events list
+An ad has played once playback runs through its end. Played again, it ends
+again when playback runs through its end or the viewer seeks out of it: the
+page clears it as the first time. The Events list
 (`?debug=1`) shows each decision ("Seek out of the ad blocked", "Seek over the ad", "Ad
 played").
 

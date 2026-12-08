@@ -6,7 +6,9 @@
 // default), and an SSAI playlist has every ad from the start. Showing the IDs
 // then would put them on screen during the programme, so each ad is held and
 // passed to onAd(ad) when it starts playing. The checks don't wait: onRead(ad)
-// gets the same object as soon as the ad is read.
+// gets the same object as soon as the ad is read. An ad played again (a seek
+// back into it) is passed to onAd again, the same object: read once, shown
+// each time it plays.
 //
 // No hls.js and no DOM here: player.js hands over what hls.js loaded, as
 // plain objects. A playlist is {url, dateRanges}; a scope says which ad it
@@ -40,7 +42,12 @@ function isNew(s, scope, r) {
   return true;
 }
 
-function report(s, ad) {
+// The ad of `scope` starts playing: shown to the page, and remembered so it
+// can be shown again
+function report(s, scope, ad) {
+  const shown = s.shown.get(scope) || [];
+  if (!shown.includes(ad)) s.shown.set(scope, [...shown, ad]);
+  if (scope === MAIN) s.current = ad;
   s.onAd(ad);
   s.event(`Ad playing: HAND IDs from ${ad.path}`, "ad");
 }
@@ -50,7 +57,7 @@ function hold(s, scope, ad) {
   // and shown at once, so the checks started by onRead have no head start
   if (s.started.has(scope)) {
     s.event(`SVTA2053 read from ${ad.path}: the ad is already playing`);
-    report(s, ad);
+    report(s, scope, ad);
     return;
   }
   s.waiting.set(scope, [...(s.waiting.get(scope) || []), ad]);
@@ -71,26 +78,50 @@ function read(s, playlist, path, scope) {
 
 // Report every ad of the list. If the page's onAd throws on one, the others
 // are still reported, and the first error is thrown once they are.
-function reportAll(s, ads) {
+function reportAll(s, scope, ads) {
   const errors = [];
   for (const ad of ads) {
-    try { report(s, ad); } catch (e) { errors.push(e); }
+    try { report(s, scope, ad); } catch (e) { errors.push(e); }
   }
   if (errors.length) throw errors[0];
 }
 
 // Report the ads of a scope that are ready, keep the others waiting. An ad
-// leaves the waiting list before it is reported: it is given to the page once.
+// leaves the waiting list before it is reported: it starts once from there.
 function release(s, scope, ready) {
   const ads = s.waiting.get(scope) || [];
   const later = ads.filter((ad) => !ready(ad));
   if (later.length) s.waiting.set(scope, later); else s.waiting.delete(scope);
-  reportAll(s, ads.filter(ready));
+  reportAll(s, scope, ads.filter(ready));
+}
+
+// An interstitial asset started: its ads waiting start now. With none
+// waiting, the asset is playing again (hls.js plays the break again after a
+// seek back), and so are the ads it showed.
+function assetStarted(s, scope) {
+  s.started.add(scope);
+  if (s.waiting.has(scope)) release(s, scope, () => true);
+  else reportAll(s, scope, s.shown.get(scope) || []);
 }
 
 // An ad of the main playlist starts when playback reaches its START-DATE.
 // With no date to compare (no EXT-X-PROGRAM-DATE-TIME), as soon as it starts.
 const reached = (now) => (ad) => !now || !(ad.start instanceof Date) || now >= ad.start;
+
+// Whether playback at `now` is inside the main playlist's ad: from its
+// START-DATE for its DURATION. Without both, playback can't be placed in it.
+const inside = (now) => (ad) => ad.start instanceof Date && Number.isFinite(ad.duration)
+  && now >= ad.start && now < ad.start.getTime() + ad.duration * 1000;
+
+// Playback of the main playlist is at `now`. The ads that are reached start;
+// one already shown starts again when playback comes back into it.
+function playbackAt(s, now) {
+  if (s.waiting.has(MAIN)) release(s, MAIN, reached(now));
+  if (!(now instanceof Date)) return;
+  const at = (s.shown.get(MAIN) || []).find(inside(now)) ?? null;
+  if (at && at !== s.current) report(s, MAIN, at);
+  s.current = at;
+}
 
 // schemes: ids.json's svta2053.schemes. onRead(ad): an ad was read, before
 // it plays. onAd(ad): that same ad started playing. onEvent(text, kind): what
@@ -108,11 +139,13 @@ export function createAdReader({ schemes, onRead = () => {}, onAd, onEvent = () 
   const s = { schemes, onRead, onAd, event: onEvent, onMainAd,
               seen: new Set(),      // ads already read
               waiting: new Map(),   // scope -> ads read but not playing yet
-              started: new Set() }; // asset scopes already playing
+              started: new Set(),   // asset scopes already playing
+              shown: new Map(),     // scope -> ads given to onAd
+              current: null };      // the main playlist's ad playback is in
   return {
     read: (playlist, path, scope) => read(s, playlist, path, scope),
-    assetStarted(scope) { s.started.add(scope); release(s, scope, () => true); },
-    playbackAt(now) { if (s.waiting.has(MAIN)) release(s, MAIN, reached(now)); },
-    reset() { s.seen.clear(); s.waiting.clear(); s.started.clear(); },
+    assetStarted: (scope) => assetStarted(s, scope),
+    playbackAt: (now) => playbackAt(s, now),
+    reset() { s.seen.clear(); s.waiting.clear(); s.started.clear(); s.shown.clear(); s.current = null; },
   };
 }

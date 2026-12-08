@@ -46,7 +46,7 @@ const results = (s) => s.ids.map((row) => row.result);
 
 test("the page starts on programme content, with no ad and no result", () => {
   assert.deepEqual(START, {
-    phase: "programme", ad: null, ids: [], signature: null, manifest: null, problems: [], last: null, early: [],
+    phase: "programme", ad: null, ids: [], signature: null, manifest: null, problems: [], last: null, results: [],
     panelOpen: true,
   });
 });
@@ -419,10 +419,9 @@ test("a check that finished before the ad started shows its verdict as soon as t
   assert.equal(before.last, null);
   const s = next(before, adStarted(a));
   assert.equal(s.phase, "verified");
-  assert.deepEqual(s.early, []);
 });
 
-test("early results are kept per ad: each ad gets its own when it starts", () => {
+test("results are kept per ad: each ad gets its own when it starts", () => {
   const a = ad();
   const b = ad({ adId: "TEST0000001H" });
   const s = after(checkFinished(a, ALL_MATCH), checkFinished(b, ONE_DIFFERS), adStarted(b));
@@ -449,7 +448,7 @@ test("an ad whose IDs can't be read is not verified, with no IDs to list", () =>
   });
 });
 
-test("a new stream starts over: no ad, no last result, no early results", () => {
+test("a new stream starts over: no ad, no last result, no results kept", () => {
   const a = ad();
   const b = ad({ adId: "TEST0000001H" });
   const s = after(checkFinished(b, ALL_MATCH), adStarted(a), checkFinished(a, ONE_DIFFERS), reset());
@@ -459,7 +458,7 @@ test("a new stream starts over: no ad, no last result, no early results", () => 
 test("a check of the previous stream's ad that finishes after the new stream started shows nothing", () => {
   const old = ad();
   const s = after(adStarted(old), reset(), checkFinished(old, ONE_DIFFERS));
-  assert.deepEqual({ ...s, early: [] }, START);
+  assert.deepEqual({ ...s, results: [] }, START);
   // and the new stream's own ad, with the same IDs, is checked from scratch
   const fresh = ad();
   assert.equal(next(s, adStarted(fresh)).phase, "checking");
@@ -475,4 +474,31 @@ test("next gives a new state and leaves the one it was given as it was", () => {
 
 test("an event next does not know is refused", () => {
   assert.throws(() => next(START, { type: "paused" }), /unknown event: paused/);
+});
+
+// An ad played again (a seek back into it): adreader.js gives the same ad
+// again, and its check already finished. Shown as the first time, with the
+// same result: no new check, no "checking".
+test("an ad played again shows its verdict at once, with the panel open", () => {
+  const a = ad();
+  const first = after(adStarted(a), checkFinished(a, ALL_MATCH), panelToggled(), adEnded());
+  assert.equal(first.phase, "adEnded");
+  const s = next(first, adStarted(a));
+  assert.equal(s.phase, "verified");
+  assert.equal(s.ad, a);
+  assert.equal(s.panelOpen, true);
+  assert.deepEqual(s.last, after(adStarted(a), checkFinished(a, ALL_MATCH)).last);
+});
+
+test("an ad whose check finished before it started shows the same verdict when played again", () => {
+  const a = ad();
+  const s = after(checkFinished(a, ONE_DIFFERS), adStarted(a), adEnded(), adStarted(a));
+  assert.equal(s.phase, "notVerified");
+});
+
+test("an ad played again whose check is still running is checking until it finishes", () => {
+  const a = ad();
+  const s = after(adStarted(a), adEnded(), adStarted(a));
+  assert.equal(s.phase, "checking");
+  assert.equal(next(s, checkFinished(a, ALL_MATCH)).phase, "verified");
 });
