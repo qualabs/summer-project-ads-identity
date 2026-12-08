@@ -14,8 +14,9 @@ const HAND = { type01: T01, type02: T02, type04: T04 };
 const AD = { adId: "QLAB0000001H", hand: HAND };
 const code = (c) => ({ code: c });
 
-// What the signed ad's manifest gives: valid signature, test certificate, and
-// a video hash that can't match without the video.
+// What the signed ad's manifest gives: valid signature, a certificate from
+// the demo CA the player trusts, and a video hash that can't match without
+// the video.
 const store = ({ success, failure, assertion } = {}) => ({
   active_manifest: "urn:c2pa:1",
   manifests: {
@@ -31,8 +32,9 @@ const store = ({ success, failure, assertion } = {}) => ({
   },
   validation_results: {
     activeManifest: {
-      success: (success ?? ["claimSignature.insideValidity", "claimSignature.validated", "assertion.hashedURI.match"]).map(code),
-      failure: (failure ?? ["signingCredential.untrusted", "assertion.bmffHash.mismatch"]).map(code),
+      success: (success ?? ["claimSignature.insideValidity", "claimSignature.validated",
+                            "signingCredential.trusted", "assertion.hashedURI.match"]).map(code),
+      failure: (failure ?? ["assertion.bmffHash.mismatch"]).map(code),
     },
   },
 });
@@ -59,8 +61,23 @@ test("the manifest's URL comes from the Ad-ID, under the pipeline's output", () 
   assert.equal(manifestUrl("..", "a/b"), "../c2pa/a%2Fb.c2pa");
 });
 
-test("judgeSignature: the signed ad's manifest passes (test certificate, no video)", () => {
+test("judgeSignature: the signed ad's manifest passes (trusted certificate, no video)", () => {
   assert.deepEqual(judgeSignature(store()), { ok: true, problems: [] });
+});
+
+test("judgeSignature: a certificate the player doesn't trust fails (#111)", () => {
+  // The c2patool test certificate, or one of whoever changed the IDs
+  const r = judgeSignature(store({
+    success: ["claimSignature.validated", "assertion.hashedURI.match"],
+    failure: ["signingCredential.untrusted", "assertion.bmffHash.mismatch"],
+  }));
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.problems, ["signingCredential.untrusted"]);
+});
+
+test("judgeSignature: no trusted signer fails, even with no failure", () => {
+  const r = judgeSignature(store({ success: ["claimSignature.validated"], failure: [] }));
+  assert.deepEqual(r, { ok: false, problems: ["no signingCredential.trusted"] });
 });
 
 test("judgeSignature: any other failure fails, and says which", () => {

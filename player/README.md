@@ -430,10 +430,13 @@ contract 4):
 
 1. **The signature**, with c2pa-js (`@contentauth/c2pa-web` 0.17.1, loaded
    from jsdelivr the first time a manifest is read). It passes when the claim
-   signature validates (`claimSignature.validated`) and nothing fails but two
-   expected codes: `signingCredential.untrusted` (the c2patool test
-   certificate, until #111) and `assertion.bmffHash.mismatch` (the hash is of
-   the mezzanine, and the player only has the detached manifest).
+   signature validates (`claimSignature.validated`), the signer's certificate
+   chains to the Qualabs demo root CA (`signingCredential.trusted`, #111) and
+   nothing fails but one expected code: `assertion.bmffHash.mismatch` (the
+   hash is of the mezzanine, and the player only has the detached manifest).
+   The root CA is the only trust anchor (`trustanchors.js`): a manifest
+   signed with any other certificate, the c2patool test one too, fails as
+   `signingCredential.untrusted`.
 2. **The IDs**: the Type 01, 02 and 04 of the manifest's
    `org.hand-id.identity` assertion are the ones the stream carried, no more
    and no fewer. Only if the signature passed; otherwise "not compared".

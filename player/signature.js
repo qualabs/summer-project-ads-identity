@@ -5,9 +5,10 @@
 // at <base>/c2pa/<Ad-ID>.c2pa (CONTRACTS.md contract 4). The URL is built here
 // from the Ad-ID, never read from the stream, so whoever changes the IDs on
 // the way can't point the player at a manifest of their own. Two steps:
-//   1. the signature: the claim signature validates and every assertion's
-//      hash matches. Two failures are expected and accepted:
-//        signingCredential.untrusted  the c2patool test certificate (#111)
+//   1. the signature: the claim signature validates, the signer's
+//      certificate chains to a CA the player trusts (trustanchors.js, #111:
+//      signingCredential.trusted) and every assertion's hash matches. One
+//      failure is expected and accepted:
 //        assertion.bmffHash.mismatch  the hash is of the mezzanine, and the
 //                                     player only has a detached manifest
 //   2. the comparison: the HAND IDs of the manifest's org.hand-id.identity
@@ -18,11 +19,14 @@
 // No DOM here. c2pa-web (the C2PA SDK for the browser) is loaded only when a
 // manifest is read; the tests pass a stand-in for it.
 
+import { TRUST_ANCHORS } from "./trustanchors.js";
+
 export const C2PA_WEB_VERSION = "0.17.1";
 const C2PA_WEB = `https://cdn.jsdelivr.net/npm/@contentauth/c2pa-web@${C2PA_WEB_VERSION}`;
 export const HAND_ASSERTION = "org.hand-id.identity";
 export const SIGNED = "claimSignature.validated";
-export const ACCEPTED_FAILURES = ["signingCredential.untrusted", "assertion.bmffHash.mismatch"];
+export const TRUSTED = "signingCredential.trusted";
+export const ACCEPTED_FAILURES = ["assertion.bmffHash.mismatch"];
 // The assertion's field for each HAND type, as the producer signs it
 const FIELDS = { type01: "humanIdentity", type02: "licensedHumanLikeness", type04: "productionEntity" };
 const NAME = { type01: "Type 01", type02: "Type 02", type04: "Type 04" };
@@ -47,7 +51,7 @@ function codes(store) {
 export function judgeSignature(store) {
   const { success, failure } = codes(store);
   const problems = failure.filter((c) => !ACCEPTED_FAILURES.includes(c));
-  if (!success.includes(SIGNED) && !problems.length) problems.push(`no ${SIGNED}`);
+  if (!problems.length) for (const need of [SIGNED, TRUSTED]) if (!success.includes(need)) problems.push(`no ${need}`);
   return { ok: problems.length === 0, problems };
 }
 
@@ -64,7 +68,7 @@ export function signedHand(store) {
 
 // What the page's panel shows of the manifest: "Signed by", "Issued on" and
 // "App or device used". Each value or null when the manifest doesn't have it:
-// the test certificate's signature carries no time (no timestamp authority).
+// the signature carries no time (signed with no timestamp authority).
 export function manifestInfo(store) {
   const active = store?.manifests?.[store?.active_manifest];
   if (!active) return { signer: null, issuedOn: null, app: null };
@@ -91,20 +95,23 @@ export function compareWithManifest(hand, signed) {
   return { ok: problems.length === 0, problems };
 }
 
-// c2pa-web, loaded once, when the first manifest is read.
+// c2pa-web, loaded once, when the first manifest is read. The Context holds
+// the trust settings: verify the signer against our trust anchors only.
 let sdk;
 function loadSdk() {
   sdk ??= import(`${C2PA_WEB}/+esm`).then(async (m) => ({
     m,
     c2pa: await m.createC2pa({ wasmSrc: `${C2PA_WEB}/dist/resources/c2pa_bg.wasm` }),
+    context: new m.Context({ verify: { verifyTrust: true }, trust: { trustAnchors: TRUST_ANCHORS } }),
   }));
   return sdk;
 }
 
 // The manifest store of a detached .c2pa, as c2pa-web reads it.
 export async function readStore(bytes) {
-  const { m, c2pa } = await loadSdk();
-  const reader = await m.Reader.fromBlob(c2pa, "application/c2pa", new Blob([bytes], { type: "application/c2pa" }));
+  const { m, c2pa, context } = await loadSdk();
+  const blob = new Blob([bytes], { type: "application/c2pa" });
+  const reader = await m.Reader.fromBlob(c2pa, "application/c2pa", blob, context);
   if (!reader) throw new Error("no C2PA manifest in the file");
   try {
     return await reader.manifestStore();
