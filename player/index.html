@@ -21,13 +21,35 @@
     <div class="selectors">
       <div class="selector">
         <span class="label" id="path-label">Ad path</span>
-        <nav class="segmented" id="path" aria-labelledby="path-label"></nav>
+        <nav class="segmented" id="path" aria-labelledby="path-label">
+          <a href="?path=ssai&amp;scenario=legit">SSAI</a>
+          <a href="?path=sgai&amp;scenario=legit">SGAI</a>
+        </nav>
       </div>
       <div class="selector">
         <span class="label" id="scenario-label">Scenario</span>
-        <nav class="segmented" id="scenario" aria-labelledby="scenario-label"></nav>
+        <nav class="segmented" id="scenario" aria-labelledby="scenario-label">
+          <a href="?path=ssai&amp;scenario=legit">Legitimate ad</a>
+          <a href="?path=ssai&amp;scenario=nonexistent">Non-existent HAND ID</a>
+          <a href="?path=ssai&amp;scenario=swapped">Swapped HAND ID</a>
+        </nav>
       </div>
     </div>
+    <!-- The selectors' options are in the page itself, so they are there from
+         the first paint, on a reload too: the module below draws them again
+         (scenarios.js) only once it has loaded and fetched streams.json. Until
+         then this marks the option the URL asks for, or the first one. -->
+    <script>
+      {
+        const asked = new URLSearchParams(location.search);
+        for (const name of ["path", "scenario"]) {
+          const options = [...document.getElementById(name).children];
+          const key = (a) => new URLSearchParams(a.search).get(name);
+          const current = asked.get(name) ?? (asked.has("src") ? null : key(options[0]));
+          for (const a of options) a.setAttribute("aria-current", String(key(a) === current));
+        }
+      }
+    </script>
   </header>
 
   <main class="screen">

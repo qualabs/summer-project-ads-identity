@@ -4,6 +4,7 @@
 //   node --test player/test/*.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { pickScenario, scenarioSources, selectors } from "../scenarios.js";
 
 const STREAMS = { ssai: { legit: "https://mt.example/legit.m3u8", tampered: "https://mt.example/tampered.m3u8" } };
@@ -104,4 +105,21 @@ test("on a ?src= stream no option is current and each leads to a default scenari
   assert.deepEqual(path.map((o) => o.href), ["?path=ssai&scenario=legit", "?path=sgai&scenario=legit"]);
   assert.deepEqual(scenario.map((o) => o.href),
                    ["?path=ssai&scenario=legit", "?path=ssai&scenario=nonexistent", "?path=ssai&scenario=swapped"]);
+});
+
+// index.html has the options written in it, so the selectors are on the page
+// before this module runs (and on every reload). They must be the ones the
+// module draws.
+test("the options written in index.html are the ones selectors() gives", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const written = (id) => {
+    const nav = html.match(new RegExp(`<nav[^>]*id="${id}"[^>]*>([\\s\\S]*?)</nav>`))[1];
+    return [...nav.matchAll(/<a href="([^"]*)">([^<]*)<\/a>/g)]
+      .map(([, href, label]) => ({ label, href: href.replaceAll("&amp;", "&") }));
+  };
+  const sources = scenarioSources(STREAMS, "..");
+  const drawn = selectors(pick("src=test/sgai.m3u8", sources), sources);
+  const linkOf = ({ label, href }) => ({ label, href });
+  assert.deepEqual(written("path"), drawn.path.map(linkOf));
+  assert.deepEqual(written("scenario"), drawn.scenario.map(linkOf));
 });
