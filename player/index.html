@@ -398,7 +398,7 @@ function onAd(ad) {
 // (SSAI) or hls.js (SGAI) decides whether the ad can be left.
 function showControls(video, player) {
   const now = () => ({ time: video.currentTime, duration: video.duration, breaks: player.breaks,
-                       interstitial: player.interstitial(), cues: player.cues() });
+                       interstitial: player.interstitial(), replaced: player.replaced() });
   // The ad's clock in its chip follows the bar
   videoNow = () => {
     const v = now();

@@ -7,6 +7,9 @@
 //         video's without the ads; the ad's is the time since its start.
 //   SGAI: hls.js plays the ad as an interstitial in the same video element,
 //         which is then the ad's alone: its time and duration are the bar.
+//         The programme's video may keep what the ad replaces (the break's
+//         filler, X-RESUME-OFFSET): it is never played, so the programme's
+//         clock leaves it out as it leaves out a stitched ad.
 // So the same moment gives the same bar on both paths.
 //
 // No DOM and no hls.js here. A video v is its numbers:
@@ -14,7 +17,8 @@
 //   breaks          SSAI: the ads in the video, [{start, end}] in its seconds
 //                   (the seek guard's breaks)
 //   interstitial    SGAI: an interstitial has the video
-//   cues            SGAI: where the interstitials are, seconds of the programme
+//   replaced        SGAI: what each interstitial replaces, [{start, end}] in
+//                   the video's seconds; start = end when it replaces nothing
 //
 // Which seeks are allowed is not decided here: a seek goes to the video, and
 // the seek guard (SSAI) or hls.js (SGAI) has the last word.
@@ -26,12 +30,18 @@ const known = (seconds) => (Number.isFinite(seconds) ? seconds : 0);
 
 const AD_BAR = (position, duration) => ({ mode: "ad", position, duration, marks: [] });
 
-// The seconds of ads the video has played through by time t
-const adsBefore = (breaks, t) => total(breaks.filter((b) => b.end <= t));
+// The seconds of the video before time t that are not programme. Inside a
+// range (SGAI, a seek into the filler before the ad starts) the programme
+// waits at the range's start.
+const outBefore = (out, t) =>
+  out.reduce((sum, b) => sum + Math.max(0, Math.min(b.end, t) - b.start), 0);
 
 // Where on the programme's bar each ad is, from 0 to 1
-function marks(points, duration) {
-  return points.filter((p) => p >= 0 && p <= duration && duration > 0).map((p) => p / duration);
+function marks(out, duration) {
+  return sorted(out)
+    .map((b) => b.start - outBefore(out, b.start))
+    .filter((p) => p >= 0 && p <= duration && duration > 0)
+    .map((p) => p / duration);
 }
 
 // The bar for the video v:
@@ -39,18 +49,19 @@ function marks(points, duration) {
 //   position  seconds into the programme, or into the ad
 //   duration  seconds of the programme without its ads, or of the ad
 //   marks     where the ads are on the programme's bar, each from 0 to 1
-export function timeline({ time, duration, breaks = [], interstitial = false, cues = [] }) {
+export function timeline({ time, duration, breaks = [], interstitial = false, replaced = [] }) {
   if (interstitial) return AD_BAR(time, known(duration));
   const ad = breaks.find((b) => time >= b.start && time < b.end);
   if (ad) return AD_BAR(time - ad.start, length(ad));
 
-  const programme = Math.max(0, known(duration) - total(breaks));
-  const stitched = sorted(breaks).map((b) => b.start - adsBefore(breaks, b.start));
+  // What the video has that the programme does not
+  const out = [...breaks, ...replaced];
+  const programme = Math.max(0, known(duration) - total(out));
   return {
     mode: "programme",
-    position: Math.max(0, time - adsBefore(breaks, time)),
+    position: Math.max(0, time - outBefore(out, time)),
     duration: programme,
-    marks: marks([...stitched, ...cues], programme),
+    marks: marks(out, programme),
   };
 }
 
@@ -58,18 +69,18 @@ export function timeline({ time, duration, breaks = [], interstitial = false, cu
 const AD_END_MARGIN = 0.25; // seconds
 
 // The second of the programme `position`, as a second of the video: each ad
-// at or before that point is added back.
-function inVideo(breaks, position) {
-  return sorted(breaks).reduce((t, b) => (t >= b.start ? t + length(b) : t), position);
+// (SSAI) or replaced stretch (SGAI) at or before that point is added back.
+function inVideo(out, position) {
+  return sorted(out).reduce((t, b) => (t >= b.start ? t + length(b) : t), position);
 }
 
 // The viewer asked for `position` on the bar that timeline(v) gives: the
 // video's currentTime to seek to.
-export function seekTarget({ time, breaks = [], interstitial = false }, position) {
+export function seekTarget({ time, breaks = [], interstitial = false, replaced = [] }, position) {
   if (interstitial) return position;
   const ad = breaks.find((b) => time >= b.start && time < b.end);
   if (ad) return Math.min(ad.start + position, ad.end - AD_END_MARGIN);
-  return inVideo(breaks, position);
+  return inVideo([...breaks, ...replaced], position);
 }
 
 // Seconds as the clock shows them: m:ss

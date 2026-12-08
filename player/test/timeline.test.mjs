@@ -14,9 +14,17 @@ const AD = { start: 8, end: 20, played: false };
 const ssai = (time, over = {}) => ({ time, duration: 28, breaks: [AD], ...over });
 
 // SGAI, the shape of test/sgai.m3u8: a 16 s programme with an interstitial
-// at 8 s. During it the video is the ad: its own clock, its own duration.
-const sgai = (time) => ({ time, duration: 16, cues: [8] });
-const sgaiAd = (time) => ({ time, duration: 12, cues: [8], interstitial: true });
+// at 8 s that replaces nothing of it (X-RESUME-OFFSET=0). During it the
+// video is the ad: its own clock, its own duration.
+const AT_8 = { start: 8, end: 8 };
+const sgai = (time) => ({ time, duration: 16, replaced: [AT_8] });
+const sgaiAd = (time) => ({ time, duration: 12, replaced: [AT_8], interstitial: true });
+
+// SGAI, the shape of the deployed stream: the video keeps the break's filler
+// (8-20), which the interstitial replaces (X-RESUME-OFFSET = its duration).
+// 28 s of video, 16 s of programme: the same numbers as the SSAI video.
+const FILLER = { start: 8, end: 20 };
+const sgaiFiller = (time) => ({ time, duration: 28, replaced: [FILLER] });
 
 test("SSAI before the ad: the programme's clock, and its duration without the ad", () => {
   assert.deepEqual(timeline(ssai(2)), { mode: "programme", position: 2, duration: 16, marks: [0.5] });
@@ -61,6 +69,35 @@ test("the viewer can't tell the paths apart: the same moments give the same bar"
   assert.deepEqual(timeline(ssai(25)), timeline(sgai(13)));
 });
 
+test("SGAI with the break's filler in the video: the bar leaves it out, as SSAI leaves out the ad", () => {
+  assert.deepEqual(timeline(sgaiFiller(2)), { mode: "programme", position: 2, duration: 16, marks: [0.5] });
+  assert.deepEqual(timeline(sgaiFiller(2)), timeline(ssai(2)));
+});
+
+test("SGAI after the ad: the programme's clock goes on from where the break started", () => {
+  assert.equal(timeline(sgaiFiller(20)).position, 8);
+  assert.deepEqual(timeline(sgaiFiller(25)), timeline(ssai(25)));
+  assert.equal(timeline(sgaiFiller(28)).position, 16);
+});
+
+test("SGAI inside the filler before the interstitial has the video: the programme's bar waits at the break", () => {
+  // A seek into the break: hls.js starts the ad a moment later
+  assert.deepEqual(timeline(sgaiFiller(14)), { mode: "programme", position: 8, duration: 16, marks: [0.5] });
+});
+
+test("SGAI with two interstitials: each filler is taken out, and each is marked", () => {
+  const two = { duration: 40, replaced: [{ start: 22, end: 30 }, { start: 5, end: 15 }] };
+  assert.deepEqual(timeline({ ...two, time: 3 }), { mode: "programme", position: 3, duration: 22, marks: [5 / 22, 12 / 22] });
+  assert.equal(timeline({ ...two, time: 35 }).position, 17);
+});
+
+test("SGAI seek on the programme's bar past the break: the filler's length is added back", () => {
+  assert.equal(seekTarget(sgaiFiller(2), 5), 5);
+  assert.equal(seekTarget(sgaiFiller(2), 13), 25);
+  // To the very point of the break: after the filler. hls.js then plays the ad first (JUMP)
+  assert.equal(seekTarget(sgaiFiller(2), 8), 20);
+});
+
 test("no ads: the bar is the video's", () => {
   assert.deepEqual(timeline({ time: 4, duration: 10 }), { mode: "programme", position: 4, duration: 10, marks: [] });
 });
@@ -78,7 +115,7 @@ test("a playlist that is all ad: the bar is the ad's from start to end", () => {
 });
 
 test("a mark outside the programme is left out", () => {
-  assert.deepEqual(timeline({ time: 0, duration: 16, cues: [8, 40, -1] }).marks, [0.5]);
+  assert.deepEqual(timeline({ time: 0, duration: 16, replaced: [{ start: 8, end: 8 }, { start: 40, end: 40 }, { start: -1, end: -1 }] }).marks, [0.5]);
 });
 
 test("SSAI seek on the programme's bar, before the ad: the same second of the video", () => {
@@ -126,15 +163,15 @@ test("the clock is minutes and seconds", () => {
 });
 
 test("an ad at the programme's first or last instant is marked at the bar's ends", () => {
-  assert.deepEqual(timeline({ time: 0, duration: 16, cues: [0, 16] }).marks, [0, 1]);
+  assert.deepEqual(timeline({ time: 0, duration: 16, replaced: [{ start: 0, end: 0 }, { start: 16, end: 16 }] }).marks, [0, 1]);
 });
 
 test("marks are placed on a programme shorter than a second too", () => {
-  assert.deepEqual(timeline({ time: 0, duration: 0.5, cues: [0.25] }).marks, [0.5]);
+  assert.deepEqual(timeline({ time: 0, duration: 0.5, replaced: [{ start: 0.25, end: 0.25 }] }).marks, [0.5]);
 });
 
 test("a programme with no duration yet has no marks", () => {
-  assert.deepEqual(timeline({ time: 0, duration: NaN, cues: [0] }).marks, []);
+  assert.deepEqual(timeline({ time: 0, duration: NaN, replaced: [{ start: 0, end: 0 }] }).marks, []);
 });
 
 test("SSAI seek at the ad's first instant is on the ad's bar, at its end on the programme's", () => {

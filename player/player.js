@@ -72,6 +72,10 @@ function watchCues(video, event) {
   video.textTracks.addEventListener("addtrack", (e) => hook(e.track));
 }
 
+// hls.js gives no resume offset (NaN) when the playlist has none: then the
+// interstitial replaces nothing
+const replacedBy = (e) => ({ start: e.startTime, end: e.startTime + (Number.isFinite(e.resumeOffset) ? Math.max(0, e.resumeOffset) : 0) });
+
 export function createPlayer(video, { schemes, onRead, onAd, onAdEnd = () => {}, onEvent = () => {}, onFatal = () => {} }) {
   // SSAI: the ads of the main playlist can't be seeked over
   const guard = guardSeeks(video, onEvent, onAdEnd);
@@ -135,7 +139,9 @@ export function createPlayer(video, { schemes, onRead, onAd, onAdEnd = () => {},
     breaks: guard.breaks,
     // An SGAI interstitial has the video
     interstitial: () => interstitial,
-    // Where the SGAI interstitials are, in seconds of the programme
-    cues: () => (hls?.interstitialsManager?.events ?? []).map((e) => e.startTime),
+    // What each SGAI interstitial replaces of the programme's video, in its
+    // seconds: from the break's start to where playback resumes
+    // (X-RESUME-OFFSET). Never played, so the control bar leaves it out.
+    replaced: () => (hls?.interstitialsManager?.events ?? []).map(replacedBy),
   };
 }
