@@ -339,8 +339,9 @@ The card under the player says what happened to the IDs on the way.
   SGAI, as the selector says) and Checked in the player. Each is teal with a
   check, red with a cross, or grey with a clock.
 - **"How it works"** opens the six steps behind them (closed when the page
-  loads): signed ad, bridge, ad server, MediaTailor or vast-2-sgai, playlist
-  signal, player. Each has what carries the IDs there (`hand_ids.json`,
+  loads, and again when the path or the scenario changes): signed ad,
+  bridge, ad server, MediaTailor or vast-2-sgai, playlist signal, player.
+  Each has what carries the IDs there (`hand_ids.json`,
   `EXT-X-DATERANGE`, …) and a chip with its state.
 
 What follows the state:

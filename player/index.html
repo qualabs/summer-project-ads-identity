@@ -354,12 +354,12 @@ function drawJourney(s) {
   $("steps").replaceChildren(...view.steps.map(drawStep));
 }
 
-$("steps-toggle").addEventListener("click", () => {
-  const open = $("steps").hidden;
+function openSteps(open) {
   $("steps").hidden = !open;
   $("steps-toggle").setAttribute("aria-expanded", String(open));
   $("steps-toggle").textContent = open ? "Hide the details" : "How it works";
-});
+}
+$("steps-toggle").addEventListener("click", () => openSteps($("steps").hidden));
 
 // The CR icon closes and reopens the panel; so does Escape, from the icon or
 // from inside the panel, and the focus goes back to the icon.
@@ -505,6 +505,8 @@ function show(picked) {
   window.__ads = [];
   cameAsInterstitial = false;
   shown = { phase: null, last: null };
+  // The steps close: the ones left open were the other scenario's
+  openSteps(false);
   dispatch(reset());
 }
 const fromUrl = () => pickScenario(new URLSearchParams(location.search), sources);
