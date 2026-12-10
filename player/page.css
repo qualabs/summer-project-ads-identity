@@ -145,7 +145,7 @@ h1 em { font-style: italic; font-weight: 600; color: var(--teal-600); }
   left: 0;
   right: 0;
   bottom: 0;
-  padding: var(--space-1) var(--space-4) 6px var(--space-2);
+  padding: var(--space-1) var(--space-2) 6px var(--space-2);
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -170,7 +170,9 @@ h1 em { font-style: italic; font-weight: 600; color: var(--teal-600); }
 .controls button:focus-visible,
 .controls input:focus-visible { outline: 2px solid var(--white); outline-offset: 2px; }
 .controls[data-playing="true"] .when-paused,
-.controls[data-playing="false"] .when-playing { display: none; }
+.controls[data-playing="false"] .when-playing,
+.controls[data-muted="true"] .when-sound,
+.controls[data-muted="false"] .when-muted { display: none; }
 .controls .time { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
 
 /* The seek bar: the track, what has played and the ads are drawn; the range

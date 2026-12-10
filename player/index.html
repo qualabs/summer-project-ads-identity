@@ -53,7 +53,7 @@
   </header>
 
   <main class="screen">
-    <video id="video" muted playsinline></video>
+    <video id="video" playsinline></video>
     <!-- While a stream loads: only the player waits, the page stays -->
     <div class="loader" id="loader" role="status" hidden><span class="visually-hidden">Loading the stream</span></div>
     <p class="notice label" id="notice" hidden></p>
@@ -123,6 +123,10 @@
         <input type="range" id="seek" min="0" max="0" step="1" value="0" aria-label="Seek">
       </div>
       <span class="time" id="duration">0:00</span>
+      <button type="button" id="mute" aria-label="Mute">
+        <svg class="when-sound" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"></path><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"></path></svg>
+        <svg class="when-muted" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"></path><path d="M17 9.5l5 5M22 9.5l-5 5"></path></svg>
+      </button>
     </div>
   </main>
 
@@ -350,12 +354,12 @@ function drawJourney(s) {
   $("steps").replaceChildren(...view.steps.map(drawStep));
 }
 
-$("steps-toggle").addEventListener("click", () => {
-  const open = $("steps").hidden;
+function openSteps(open) {
   $("steps").hidden = !open;
   $("steps-toggle").setAttribute("aria-expanded", String(open));
   $("steps-toggle").textContent = open ? "Hide the details" : "How it works";
-});
+}
+$("steps-toggle").addEventListener("click", () => openSteps($("steps").hidden));
 
 // The CR icon closes and reopens the panel; so does Escape, from the icon or
 // from inside the panel, and the focus goes back to the icon.
@@ -452,6 +456,15 @@ function showControls(video, player) {
   $("play").addEventListener("click", toggle);
   video.addEventListener("click", toggle);
   $("seek").addEventListener("input", () => { video.currentTime = seekTarget(now(), Number($("seek").value)); });
+  // The sound: on when the page loads, and it stays as the viewer left it
+  // from one scenario to the next (the video element is the same)
+  const showSound = () => {
+    $("controls").dataset.muted = String(video.muted);
+    $("mute").setAttribute("aria-label", video.muted ? "Unmute" : "Mute");
+  };
+  $("mute").addEventListener("click", () => { video.muted = !video.muted; });
+  video.addEventListener("volumechange", showSound);
+  showSound();
   for (const type of ["timeupdate", "durationchange", "play", "pause", "seeking", "seeked", "ended", "emptied"]) {
     video.addEventListener(type, render);
   }
@@ -492,6 +505,8 @@ function show(picked) {
   window.__ads = [];
   cameAsInterstitial = false;
   shown = { phase: null, last: null };
+  // The steps close: the ones left open were the other scenario's
+  openSteps(false);
   dispatch(reset());
 }
 const fromUrl = () => pickScenario(new URLSearchParams(location.search), sources);
