@@ -88,6 +88,12 @@ URL, for MediaTailor and vast-2-sgai to call. It shares `answer()` with
 `s3://bucket/prefix`) and `AD_MEDIA_BASE` from the environment.
 [infra/](../infra/) creates it and sets both.
 
+It creates the S3 reader (imports `boto3`, makes the client) when the module
+loads, in the Lambda's init phase, not in the first request: in the request
+it made a cold `/vast` too slow for MediaTailor (see "What we found"). Its
+log has one `timing:` line for the reader at init and one per request for
+the answer, in milliseconds.
+
 ## Tests
 
 ```bash
@@ -132,6 +138,23 @@ python -m unittest discover adserver
   `"tracking": [{"type": "impression", "urls": [""]}]` instead of `[]`. The
   player ignores it (it is a version 2 payload) and hls.js fires no beacons;
   a player that does would request an empty URL.
+- **A cold start made MediaTailor leave the break empty** (#170). MediaTailor
+  gives up on the ad server after about 3 s (`ERROR_ADS_TIMEOUT`), and the
+  first `/vast` after the Lambda had been idle took about 3 s. Measured on a
+  temporary copy of the Lambda (11 December 2026, 256 MB, `?ad=legit`, four
+  forced cold starts each, times from the Lambda's own `REPORT` line):
+
+  | | Init | First request | Of which, creating the S3 reader | Total |
+  |---|---|---|---|---|
+  | Reader made in the first request | 0.16 s | 2.7–2.9 s | 2.5–2.75 s | ~3.0 s |
+  | Reader made at module load | 0.51–0.55 s | 0.15–0.17 s | (0.35–0.38 s, in init) | ~0.7 s |
+
+  Most of the time was importing `boto3` and making its client. In the init
+  phase the same work takes a seventh of the time, likely because the init
+  gets more CPU than a 256 MB request (we did not check why). A warm request takes 20–50 ms either
+  way. So no more memory and no provisioned concurrency are needed for now.
+  Not yet checked: MediaTailor against the deployed fix, and SGAI, whose
+  vast-2-sgai may have a timeout of its own.
 
 ## Limitations and next steps
 

@@ -6,6 +6,7 @@ Tests for the ad server. HAND IDs here are placeholders, never real ones.
 
 import base64
 import contextlib
+import importlib
 import io
 import json
 import os
@@ -361,21 +362,38 @@ class Lambda(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         (Path(tmp.name) / "hand_ids.json").write_text(json.dumps(hand_ids()), encoding="utf-8")
         self.addCleanup(setattr, lambda_handler, "_read_hand_ids", None)
-        with mock.patch.dict(os.environ, {"BRIDGE_OUTPUT": tmp.name, "AD_MEDIA_BASE": "https://cdn.test/ad"}):
+        with mock.patch.dict(os.environ, {"BRIDGE_OUTPUT": tmp.name, "AD_MEDIA_BASE": "https://cdn.test/ad"}), \
+                contextlib.redirect_stdout(io.StringIO()):
             response = lambda_handler.handler(self.event("/vast"), None)
         self.assertEqual(len(list(ET.fromstring(response["body"]).iter("HandId"))), 3)
 
-    def test_handler_logs_where_the_time_went(self):
-        # A cold request took ~3 s, past MediaTailor's timeout (#170): the log
-        # says how much was getting the reader ready and how much answering.
+    def load_in_lambda(self, out):
+        """Import the module again as the Lambda runtime does: settings in the environment."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.addCleanup(setattr, lambda_handler, "_read_hand_ids", None)
+        env = mock.patch.dict(os.environ, {"BRIDGE_OUTPUT": tmp.name, "AD_MEDIA_BASE": "https://cdn.test/ad"})
+        env.start()
+        self.addCleanup(env.stop)
+        with contextlib.redirect_stdout(out):
+            importlib.reload(lambda_handler)
+
+    def test_the_reader_is_ready_at_module_load(self):
+        # Creating the S3 reader (import boto3, make the client) took ~2.6 s of
+        # a cold first request, past MediaTailor's ~3 s timeout (#170). Done at
+        # module load, it runs in the Lambda's init phase instead.
         out = io.StringIO()
-        with mock.patch.dict(os.environ, {"BRIDGE_OUTPUT": tmp.name, "AD_MEDIA_BASE": "https://cdn.test/ad"}), \
-                contextlib.redirect_stdout(out):
+        self.load_in_lambda(out)
+        self.assertIsNotNone(lambda_handler._read_hand_ids)
+        self.assertRegex(out.getvalue(), r"(?m)^timing: reader \d+ ms$")
+
+    def test_each_request_logs_its_answer_time(self):
+        self.load_in_lambda(io.StringIO())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
             lambda_handler.handler(self.event("/vast"), None)
-        self.assertRegex(out.getvalue().splitlines()[-1], r"^timing: reader \d+ ms, answer \d+ ms$")
+        self.assertNotIn("reader", out.getvalue())  # already ready
+        self.assertRegex(out.getvalue().splitlines()[-1], r"^timing: answer \d+ ms$")
 
 
 

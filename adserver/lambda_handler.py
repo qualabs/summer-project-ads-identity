@@ -42,13 +42,27 @@ def _ms(start, end):
     return round((end - start) * 1000)
 
 
-def handler(event, context):
+def _reader():
+    """The bridge output reader, created once per execution environment."""
     global _read_hand_ids
-    started = time.perf_counter()
-    if _read_hand_ids is None:  # once per execution environment, not per request
+    if _read_hand_ids is None:
+        started = time.perf_counter()
         _read_hand_ids = source.reader(os.environ["BRIDGE_OUTPUT"])
-    ready = time.perf_counter()
-    response = respond(event, _read_hand_ids, os.environ["AD_MEDIA_BASE"])
+        print(f"timing: reader {_ms(started, time.perf_counter())} ms")
+    return _read_hand_ids
+
+
+def handler(event, context):
+    read_hand_ids = _reader()
+    started = time.perf_counter()
+    response = respond(event, read_hand_ids, os.environ["AD_MEDIA_BASE"])
     # MediaTailor gives up after ~3 s: say where a slow answer spent its time.
-    print(f"timing: reader {_ms(started, ready)} ms, answer {_ms(ready, time.perf_counter())} ms")
+    print(f"timing: answer {_ms(started, time.perf_counter())} ms")
     return response
+
+
+# Create the reader now, in the Lambda's init phase, not in the first request.
+# For s3:// that is importing boto3 and making its client: ~2.6 s of a cold
+# first request at 256 MB, past MediaTailor's ~3 s timeout (#170).
+if "BRIDGE_OUTPUT" in os.environ:
+    _reader()
