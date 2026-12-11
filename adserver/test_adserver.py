@@ -365,6 +365,18 @@ class Lambda(unittest.TestCase):
             response = lambda_handler.handler(self.event("/vast"), None)
         self.assertEqual(len(list(ET.fromstring(response["body"]).iter("HandId"))), 3)
 
+    def test_handler_logs_where_the_time_went(self):
+        # A cold request took ~3 s, past MediaTailor's timeout (#170): the log
+        # says how much was getting the reader ready and how much answering.
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(setattr, lambda_handler, "_read_hand_ids", None)
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"BRIDGE_OUTPUT": tmp.name, "AD_MEDIA_BASE": "https://cdn.test/ad"}), \
+                contextlib.redirect_stdout(out):
+            lambda_handler.handler(self.event("/vast"), None)
+        self.assertRegex(out.getvalue().splitlines()[-1], r"^timing: reader \d+ ms, answer \d+ ms$")
+
 
 
 class Served(unittest.TestCase):

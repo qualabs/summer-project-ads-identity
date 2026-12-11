@@ -16,6 +16,7 @@ sets them):
 
 import os
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -37,8 +38,17 @@ def respond(event, read_hand_ids, media_base):
                                 event.get("rawQueryString", "")))
 
 
+def _ms(start, end):
+    return round((end - start) * 1000)
+
+
 def handler(event, context):
     global _read_hand_ids
+    started = time.perf_counter()
     if _read_hand_ids is None:  # once per execution environment, not per request
         _read_hand_ids = source.reader(os.environ["BRIDGE_OUTPUT"])
-    return respond(event, _read_hand_ids, os.environ["AD_MEDIA_BASE"])
+    ready = time.perf_counter()
+    response = respond(event, _read_hand_ids, os.environ["AD_MEDIA_BASE"])
+    # MediaTailor gives up after ~3 s: say where a slow answer spent its time.
+    print(f"timing: reader {_ms(started, ready)} ms, answer {_ms(ready, time.perf_counter())} ms")
+    return response
