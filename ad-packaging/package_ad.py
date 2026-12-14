@@ -7,10 +7,15 @@ place (out/ad/ by default):
   legit/index.m3u8     the ad's own playlist with the SVTA2053
                        EXT-X-DATERANGE written from the bridge output
                        (svta2053.json), as CONTRACTS.md contract 3 says
+                       Every segment also carries that same payload as an
+                       ID3 TXXX frame (id3ts.py), so the IDs travel in the
+                       video as well as in the playlist.
   legit/ad.mp4         the same encode as one MP4 (what MediaTailor takes)
   tampered/index.m3u8  the same segments, but the DATERANGE carries one
                        changed HAND ID: what an attacker on the path would
-                       do. The player has to flag it.
+                       do. Its segments still carry the real IDs (only the
+                       text playlist is edited), so the player sees the two
+                       disagree, and has to flag it.
   tampered/ad.mp4      the same MP4
   default/             the legit ad again, for GET /vast without ?ad=
 
@@ -49,6 +54,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
 import bridge  # noqa: E402
+import id3ts  # noqa: E402
 import extract_hand  # noqa: E402
 import svta2053  # noqa: E402
 
@@ -80,6 +86,20 @@ def encode(src, out_dir):
         "-hls_segment_filename", str(out_dir / "seg_%03d.ts"),
         str(out_dir / "index.m3u8"),
     ], check=True)
+
+
+def tag_segments(folder, payload):
+    """
+    Every segment of folder/index.m3u8 gets payload (the base64 of the
+    playlist's X-AD-CREATIVE-SIGNALING) as an ID3 TXXX frame. Returns how
+    many.
+    """
+    folder = Path(folder)
+    segments = [l.strip() for l in (folder / "index.m3u8").read_text().splitlines()
+                if l.strip() and not l.startswith("#")]
+    for name in segments:
+        id3ts.insert_file(folder / name, payload)
+    return len(segments)
 
 
 def manifest_path(c2pa_dir, ad_id):
@@ -187,6 +207,9 @@ def package(args, ids, out, hand_ids, attrs, manifest):
     line = svta2053.daterange_line(EVENT_ID, PDT, attrs["DURATION"],
                                    attrs[svta2053.ATTRIBUTE], attrs["CLASS"])
     (legit / "index.m3u8").write_text(with_daterange(raw, line))
+    #    and the same payload inside every segment, which the tampered and
+    #    default playlists point at too
+    tag_segments(legit, attrs[svta2053.ATTRIBUTE])
 
     # 4. Tampered: same segments, one HAND ID changed in the payload (and,
     #    at the end, in out/bridge/tampered/hand_ids.json: write_bridge_output)
@@ -218,6 +241,8 @@ def package(args, ids, out, hand_ids, attrs, manifest):
                      "in": ["tampered/index.m3u8 (SGAI)",
                             "the bridge output's tampered/hand_ids.json, so the VAST (SSAI)"]},
         "default": {"same_as": "legit"},
+        "segments": {"carry": "the legit payload, as an ID3 TXXX frame named " + id3ts.DESCRIPTION,
+                     "used_by": ["legit", "tampered", "default"]},
         "manifest": manifest.name,
     }, indent=2) + "\n", encoding="utf-8")
     return hand, original

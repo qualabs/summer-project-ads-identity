@@ -12,7 +12,9 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import id3ts  # noqa: E402
 import package_ad  # noqa: E402
+from test_id3ts import PAYLOAD, tiny_ts  # noqa: E402
 
 FFMPEG_PLAYLIST = """#EXTM3U
 #EXT-X-VERSION:3
@@ -158,6 +160,26 @@ class WriteBridgeOutput(unittest.TestCase):
             self.assertEqual(sorted(p.relative_to(bridge_dir).as_posix() for p in bridge_dir.rglob("*.json")),
                              ["hand_ids.json", "legit/hand_ids.json", "svta2053.json", "tampered/hand_ids.json"])
         self.assertEqual(hand_ids["hand"], self.HAND)  # the legit IDs are not touched
+
+
+class TagSegments(unittest.TestCase):
+    def test_every_segment_of_the_playlist_carries_the_payload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "index.m3u8").write_text(FFMPEG_PLAYLIST)
+            for name in ("seg_000.ts", "seg_001.ts"):
+                (folder / name).write_bytes(tiny_ts())
+            self.assertEqual(package_ad.tag_segments(folder, PAYLOAD), 2)
+            for name in ("seg_000.ts", "seg_001.ts"):
+                self.assertEqual(id3ts.read((folder / name).read_bytes()), [PAYLOAD])
+
+    def test_a_missing_segment_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "index.m3u8").write_text(FFMPEG_PLAYLIST)
+            (folder / "seg_000.ts").write_bytes(tiny_ts())
+            with self.assertRaises(FileNotFoundError):
+                package_ad.tag_segments(folder, PAYLOAD)
 
 
 if __name__ == "__main__":
