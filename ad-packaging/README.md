@@ -20,12 +20,13 @@ playlists over the same segments:
 | `default/index.m3u8` + `ad.mp4` | The legit ad again (playlist over `../legit/seg_*.ts`), for the ad server's default name |
 | `ad.json` | What went into each playlist |
 
-And one file outside `out/ad/`, for the player's signature check (CONTRACTS.md
-contract 4):
+And two files outside `out/ad/`, for the player's signature check and the
+watermark (CONTRACTS.md contract 4):
 
 | Output | What |
 |---|---|
 | `out/c2pa/<Ad-ID>.c2pa` (`--c2pa-out`) | The mezzanine's C2PA manifest store, byte for byte, as a detached manifest. `c2patool <mezzanine> --ingredient` writes it as `manifest_data.c2pa`; nothing is re-signed |
+| `out/c2pa/watermark/<id>.c2pa` | The same file again, under the watermark ID, only when the manifest has our soft binding (see "The watermark in the picture") |
 
 One manifest per Ad-ID, not per version: the tampered ad has the legit ad's
 Ad-ID and video, so the player checks it against the manifest the producer
@@ -80,6 +81,66 @@ python ad-packaging/emsg.py out/ad/legit/ad.mp4 out/ad/id3test/ad.mp4 <base64 pa
 python ad-packaging/id3ts.py <segment MediaTailor stitched>   # what is left of it
 ```
 
+## The watermark in the picture (#167)
+
+The IDs above travel as text: in the playlist, in the VAST, in ID3. All of it
+is gone once the video is re-encoded or re-uploaded. The watermark puts a
+key into the pixels instead, and the signed manifest says which key is its
+own (CONTRACTS.md contract 4, "By the watermark"):
+
+1. **The producer** writes a random 24-bit ID into the luma of every frame of
+   the unsigned mezzanine, then signs it with a manifest that has two more
+   things: a `c2pa.watermarked` action, and a `c2pa.soft-binding` assertion
+   with the ID (`sign_mezzanine.py`).
+2. **Packaging** (`package_ad.py`) sees the soft binding and writes the
+   manifest a second time, as `out/c2pa/watermark/<id>.c2pa`: the repository,
+   indexed by the ID.
+3. **A reader** (`recover.py`) reads the ID from the frames of any copy,
+   gets `watermark/<id>.c2pa`, checks its signature, checks that its soft
+   binding names the same ID (a wrong entry in the repository fails here),
+   and reads the HAND IDs.
+
+| File | What |
+|---|---|
+| `watermark.mjs` | The watermark: pure functions on one frame's luma, no ffmpeg (the player could use the reader as it is) |
+| `wmtool.mjs` | It on video files, through ffmpeg: `embed`, and `read` from a file, a playlist or segments (inside a stitcher's black bars too) |
+| `softbinding.py` | The ID in the manifest (`alg` `org.qualabs.luma-wm.1`, the ID's 3 bytes in base64) and in the repository |
+| `sign_mezzanine.py` | The producer's step: watermark, then `c2patool` with the two additions |
+| `recover.py` | From a copy of the ad back to its manifest and HAND IDs |
+
+How the watermark works (`watermark.mjs` has the details): the frame is a
+grid of 64 × 64 cells, proportional to its size. A key decides a +1/-1
+pattern per cell and deals the cells into 64 slots, scattered over the
+frame; each of the 32 bits (the ID and a CRC-8) is in two slots. Reading is
+blind: each cell's mean luma minus its neighbours', times the pattern, added
+up per slot over every frame. Writing adds, in 3 passes, what each slot is
+missing, up to 6 luma levels, scaled by the texture around each pixel (0.35
+to 1.6 times), and doesn't touch black, blown-out white or flat areas. A
+picture with nothing to read (black, flat) gives no ID; any unmarked video
+can still read as some ID by chance, once in 256 (the CRC has 8 bits), and
+`recover.py` then finds no manifest for it.
+
+It started from a PoC of 17 November, and changed where the ad showed it
+wasn't enough: the slots are scattered (a block of the PoC on a letterbox bar
+carried nothing), the texture is measured on blocks up to 4 times finer than
+the cells (the PoC lifted letterbox black and smudged white), and the
+checksum is a CRC-8 (the PoC's XOR of the bytes let one segment of the ad
+read as another ID).
+
+**Not secure.** The key is in this repository: anyone can read the ID, or
+write another one. The ID is only a lookup key. The signature proves that the
+manifest it leads to is genuine and names that ID, not that the video is the
+one that was signed: a copy with another ad's ID written into it leads to
+that ad's manifest, and an edited copy that keeps the watermark still leads
+to the original's. What it adds is a way back to the signed manifest once the
+metadata is gone; the security is still the signature, as before.
+
+**Not C2PA-conformant in three ways** (the soft binding assertion of C2PA 2.2):
+`value` is written as a text string, not bytes (c2patool 0.27 writes it
+from the manifest JSON as text); the assertion has no `pad`; and the
+`alg` is ours, not one from the C2PA soft binding algorithm list. c2patool,
+the bridge and the player's c2pa-web read the manifest as valid.
+
 ## Where the files have to be
 
 Nothing here calls the ad server: MediaTailor (SSAI) and vast-2-sgai (SGAI)
@@ -116,8 +177,9 @@ Nothing servable is left behind, so the ad server answers an empty VAST:
 
 In both cases it removes the bridge output, the packaged folders and the
 manifest. It only removes what it writes (`legit/`, `tampered/`, `default/`,
-`ad.json`, the bridge's JSON files and this Ad-ID's `.c2pa`), never the whole
-`--out` folder.
+`ad.json`, the bridge's JSON files, this Ad-ID's `.c2pa` and its copy under
+the watermark ID), never the whole `--out` folder. A manifest with a
+malformed soft binding of ours stops it too: nothing packaged.
 
 ## How to run
 
@@ -129,10 +191,26 @@ python ad-packaging/package_ad.py media_src/signed_ad.mp4
 python ad-packaging/package_ad.py media_src/signed_ad.mp4 --tamper type02
 ```
 
-Tests (no mezzanine, c2patool or ffmpeg needed):
+With the watermark, the producer's step comes first (needs `node` too). The
+producer's manifest JSON has the real HAND IDs and the path of the signing
+key: both stay outside the repository, and the script refuses them inside it.
+
+```bash
+python ad-packaging/sign_mezzanine.py media_src/unsigned.mp4 <producer manifest.json> media_src/signed_ad.mp4
+python ad-packaging/package_ad.py media_src/signed_ad.mp4
+python ad-packaging/recover.py out/ad/legit/index.m3u8          # from our segments
+python ad-packaging/recover.py copy.mp4 --repo https://<CloudFront>/c2pa   # any copy, against the deployed repository
+node ad-packaging/wmtool.mjs read copy.mp4                     # only the ID
+```
+
+Writing it took about 8 minutes for the 78 s of 4K ad.
+
+Tests (no mezzanine, c2patool or ffmpeg needed; the watermark's three ffmpeg
+tests are skipped without it):
 
 ```bash
 python -m unittest discover ad-packaging
+node --test ad-packaging/test/*.test.mjs
 ```
 
 Check what a playlist carries:
@@ -186,5 +264,52 @@ python pipeline/svta2053.py <base64 of X-AD-CREATIVE-SIGNALING>
   done. It transcodes the ad and writes no
   metadata of the creative. On SSAI the IDs reach the player only through
   the VAST and the `EXT-X-DATERANGE` MediaTailor writes (contract 3).
+- **The watermark survives our packaging and lower re-encodes, read over the
+  whole ad** (14 December 2026, the 4K mezzanine, 78 s, 1874 frames, before
+  MediaTailor). The ID comes back from segments made with packaging's encode
+  (720p, x264 CRF 21, 4 s) and from copies of them at 480p CRF 26, 360p CRF
+  30 and VP9 at 400 kbps, and from a 20 s excerpt. Its strength there is
+  0.79, 0.70, 0.61 and 0.62; the same ad without the watermark gives no ID
+  and 0.15. It does not survive a crop (1280 × 720 to 1024 × 576: the grid no
+  longer lines up), as in the PoC.
+- **It survives MediaTailor (SSAI)** (14 December 2026, the same ad as
+  `wmtest`, with a test Ad-ID, on the deployed demo; removed afterwards).
+  MediaTailor transcodes the ad and puts the 1280 × 720 picture into the
+  1726 × 720 content stream, with black bars on both sides. From its 39
+  stitched segments, `recover.py` reads the ID (strength 0.82), gets
+  `watermark/<id>.c2pa` from CloudFront, checks the signature and returns
+  the HAND IDs. The whole stitched frame gives no ID (the bars move the
+  grid), so `wmtool.mjs read` then tries the lit area (`"area":
+  "1280x720+222+0"`). The same break with the ad without the watermark
+  gives no ID.
+- **MediaTailor keeps a transcode per creative.** With the demo ad's
+  `Creative id` (its Ad-ID) and another MP4 URL, the first session already
+  had the ad, and it was MediaTailor's earlier transcode of the demo ad
+  without the watermark (42.6 dB against it, 38.8 against ours). With a new
+  Ad-ID, the first session had no ad and one a minute later had ours. A
+  watermarked version of the demo ad would need a new Ad-ID to reach SSAI.
+- **Not from one 4 s segment.** Read one segment at a time, 5 of the 20
+  segments give the ID, and none a wrong one. The PoC, and a first version
+  that measured the texture per cell, gave 12 of 20 (the PoC one of them a
+  wrong ID), but they wrote more strongly: that first version left grey
+  smudges on white and blotches on a dark panel, visible at 4K (38.2 dB). A
+  reader has to add up the whole ad.
+- **What it costs the picture.** The watermark alone: PSNR 41.8 dB on the
+  luma of the 4K mezzanine, no pixel changed by more than 10 levels. The
+  packaged 720p, against the original scaled to 720p: 38.4 dB with the
+  watermark, 41.4 dB without. By eye, the 720p frames at 0:01, 0:22 and 0:54
+  can't be told apart from the ones without it; zoomed in on the 4K, side by
+  side with the original, a faint mottling shows on smooth skin.
+- `wmtool.mjs` keeps the mezzanine's colour tags with `setparams`, which
+  only labels the frames. The same tags as output options (`-color_range`,
+  `-colorspace`...) made ffmpeg convert the untagged raw frames, and every
+  pixel changed (31 dB): the ffmpeg test checks that the encode costs no more
+  than the watermark. It also keeps the frames one for one (it checks the
+  count) and the pixel aspect, and refuses a rotated source or one whose
+  frames last different times: the raw frames carry neither.
+- The soft binding doesn't change what the bridge and the player see: on a
+  clip signed with it by our own certificate authority, c2patool says Trusted with
+  no failures, the bridge reads the HAND IDs, and the player's signature check
+  (c2pa-web 0.17.1) passes with only `assertion.bmffHash.mismatch`.
 - Segments are MPEG-TS, 4 s, 720p. Per-segment C2PA would need fMP4/CMAF; the
   agreed signature proof is a remote manifest (contract 4), so TS is enough.

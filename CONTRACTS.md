@@ -17,7 +17,7 @@ it), but its open points are still to be agreed.
 | 1 | Bridge output | `pipeline/bridge.py` | ad server, ad packaging | Frozen (matches the code) |
 | 2 | VAST | ad server | MediaTailor, vast-2-sgai | Frozen (matches the code) |
 | 3 | Playlist signal | ad packaging (SGAI), MediaTailor (SSAI) | player | Frozen (matches the code); "In the segments" Proposed (#166, built; to be agreed) |
-| 4 | Signature proof | ad packaging | player | Proposed (built; to be agreed) |
+| 4 | Signature proof | ad packaging | player | Proposed (built; to be agreed); "By the watermark" Proposed (#167, built; to be agreed) |
 
 The HAND IDs in the examples are placeholders (`10.23/AAAA-…`). Real IDs come
 only from the C2PA manifest of the mezzanine, never from this file.
@@ -367,3 +367,47 @@ What the player shows, per ad:
 
 No Ad-ID, or a manifest that doesn't load: "couldn't check", not ✗. A
 signature that fails: the comparison is "not compared".
+
+### By the watermark
+
+Proposed (#167): built, to be agreed by both path owners. It adds a second
+way to find the same manifest, from the picture instead of the Ad-ID. Nothing
+above changes, and the player doesn't use it yet.
+
+**In the picture.** The producer writes a 24-bit watermark ID into the luma
+of every frame of the mezzanine before signing it (`ad-packaging/watermark.mjs`,
+`sign_mezzanine.py`). The ID is a random key, not the Ad-ID. It survives
+the packaging re-encode; `ad-packaging/README.md` says what else it survives.
+
+**In the manifest.** The signed manifest says which ID is its own, so a wrong
+entry in the repository is caught:
+
+```json
+{ "label": "c2pa.soft-binding",
+  "data": { "alg": "org.qualabs.luma-wm.1",
+            "blocks": [ { "scope": {}, "value": "P6nB" } ] } }
+```
+
+`value` is the ID's 3 bytes in base64 (`3fa9c1` → `P6nB`). The actions
+assertion also gets `c2pa.watermarked`. Where this departs from C2PA 2.2:
+`value` is a text string, not bytes; there is no `pad`; and the `alg` is
+ours, not one from the C2PA soft binding algorithm list.
+
+**Where it is.** The same file as `<Ad-ID>.c2pa`, under the ID (6 lowercase
+hex digits):
+
+```
+out/c2pa/watermark/<id>.c2pa          locally
+<CloudFront>/c2pa/watermark/<id>.c2pa     deployed (infra/upload.sh)
+```
+
+Only when the manifest has the soft binding: without it, ad packaging writes
+nothing more.
+
+**How a reader uses it** (`ad-packaging/recover.py`): read the ID from the
+frames (inside the black bars a stitcher added, if the whole frame gives
+none: MediaTailor adds them), get `watermark/<id>.c2pa`, check the signature as above (accepting
+`assertion.bmffHash.mismatch`), check that its soft binding names the same
+ID, then read its HAND IDs. **Limitation:** as with the Ad-ID, this doesn't
+prove the frames are the signed video. The key is public, so a copy can carry
+another ad's ID, and an edited copy keeps the original's.

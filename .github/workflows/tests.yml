@@ -58,6 +58,11 @@ jobs:
       - name: Ad packaging
         run: python -m unittest discover ad-packaging
 
+      # The luma watermark (ad-packaging/watermark.mjs), and once through
+      # ffmpeg
+      - name: Ad watermark
+        run: node --test ad-packaging/test/*.test.mjs
+
       - name: Content stream
         run: python -m unittest discover content
 

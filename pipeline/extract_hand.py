@@ -30,16 +30,28 @@ class NotTrusted(Exception):
     pass
 
 
-def extract(path):
+def read_store(path):
+    """c2patool's report of a file's manifest store: a video, or a detached .c2pa."""
     try:
         out = subprocess.run(["c2patool", str(path)], capture_output=True, text=True, check=True).stdout
-        store = json.loads(out)
+        return json.loads(out)
     except (subprocess.CalledProcessError, json.JSONDecodeError):
         raise NotTrusted("the file has no C2PA manifest (was it already transcoded?)")
 
+
+def extract(path):
+    return extract_from(read_store(path))
+
+
+def extract_from(store, tolerated=TOLERATED):
+    """
+    Steps 2 and 3 on a store already read. tolerated: the failure codes that
+    don't make it untrusted (a detached manifest read without its video also
+    has the video's hash to tolerate).
+    """
     failures = [f["code"] for f in store.get("validation_results", {})
                 .get("activeManifest", {}).get("failure", [])]
-    serious = [c for c in failures if c not in TOLERATED]
+    serious = [c for c in failures if c not in tolerated]
     if serious:
         raise NotTrusted("invalid manifest: " + ", ".join(serious))
 
