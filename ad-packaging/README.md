@@ -13,8 +13,9 @@ playlists over the same segments:
 | Output (`out/ad/`) | `EXT-X-DATERANGE` |
 |---|---|
 | `legit/index.m3u8` + `seg_*.ts` | SVTA2053, copied from the bridge's `svta2053.json` (`daterange_attributes` + `ID` + `START-DATE`), as in CONTRACTS.md contract 3 |
+| `legit/seg_*.ts` | Every segment also carries the same payload as an ID3 `TXXX` frame (`id3ts.py`): the IDs travel in the video as well as in the playlist (#166) |
 | `legit/ad.mp4` | The same encode as one MP4, for MediaTailor (SSAI) |
-| `tampered/index.m3u8` (points to `../legit/seg_*.ts`) | Same, with one HAND ID changed (`--tamper`, default `type04`): what someone on the path would do |
+| `tampered/index.m3u8` (points to `../legit/seg_*.ts`) | Same, with one HAND ID changed (`--tamper`, default `type04`): what someone on the path would do. Its segments still carry the real IDs: only the text playlist is edited, so the player sees the two disagree |
 | `tampered/ad.mp4` | The same MP4 (a hard link, or a copy where links don't work) |
 | `default/index.m3u8` + `ad.mp4` | The legit ad again (playlist over `../legit/seg_*.ts`), for the ad server's default name |
 | `ad.json` | What went into each playlist |
@@ -44,6 +45,34 @@ tampered ad reaches the SSAI path (CONTRACTS.md, "The tampered ad"):
 |---|---|---|
 | SGAI | the ad's own playlist | `out/ad/tampered/index.m3u8` |
 | SSAI | the VAST, copied by MediaTailor | `out/bridge/tampered/hand_ids.json` |
+
+## The IDs inside the segments
+
+`id3ts.py` puts the payload into an MPEG-TS segment as Apple's timed ID3
+metadata: an ID3v2.4 `TXXX` frame whose description is
+`X-AD-CREATIVE-SIGNALING` and whose value is the same base64 as the
+playlist's attribute, in a PES of its own on PID `0x0102`, declared in the
+PMT (stream type `0x15`, the `ID3 ` metadata descriptor) and timed with the
+segment's first video PTS. The video and audio packets are copied as they
+are. The whole payload takes several TS packets: the first PoC (#47) fit
+one bare ID in one. `package_ad.py` runs it on every `legit/seg_*.ts`.
+
+```bash
+python ad-packaging/id3ts.py out/ad/legit/seg_000.ts   # the payloads a segment carries
+ffprobe -v error -show_entries stream=codec_name -of csv=p=0 out/ad/legit/seg_000.ts   # h264, aac, timed_id3
+```
+
+`emsg.py` is the SSAI experiment (see "What we found"): MediaTailor takes
+the MP4, ffmpeg can't put timed ID3 in one, and the standard place is an
+`emsg` box in a fragmented MP4 (AOM, ID3 in CMAF:
+`https://aomedia.org/emsg/ID3`, the message is the same ID3 tag). It
+remuxes the MP4 without re-encoding and writes one before every fragment.
+It is not part of `package_ad.py`.
+
+```bash
+python ad-packaging/emsg.py out/ad/legit/ad.mp4 out/ad/id3test/ad.mp4 <base64 payload>
+python ad-packaging/id3ts.py <segment MediaTailor stitched>   # what is left of it
+```
 
 ## Where the files have to be
 
@@ -135,5 +164,21 @@ python pipeline/svta2053.py <base64 of X-AD-CREATIVE-SIGNALING>
 - `EXT-X-PROGRAM-DATE-TIME` is fixed (`2026-01-01T00:00:00.000Z`), and
   `START-DATE` is the same instant: in SGAI the DATERANGE is relative to the
   ad's own playlist.
+- **The IDs in the segments reach the player on SGAI** (14 December 2026,
+  locally, the packaged ad in the player): all 20 segments carry the payload
+  (`ffprobe`: `h264`, `aac`, `timed_id3`), hls.js hands the frame over on
+  `FRAG_PARSING_METADATA`, and on the tampered ad the player shows the real
+  Type 04 "In the segments" under the changed one.
+- **They don't survive MediaTailor (SSAI).** ffmpeg writes a broken file when
+  asked to copy the `timed_id3` stream into an MP4 or MOV, so the
+  progressive `ad.mp4` has no place for them. With the payload as ID3 in
+  `emsg` boxes of a fragmented MP4 (`emsg.py`, 43 boxes, uploaded as the ad
+  `id3test` on 14 December 2026), MediaTailor stitched the ad as MPEG-TS
+  segments with only PAT, PMT, H.264 and AAC: no ID3 stream, no `emsg`, no
+  payload in any of the 39 segments (78 s), in a session opened right after
+  the upload and in a new one three minutes later, once the transcode was
+  done. It transcodes the ad and writes no
+  metadata of the creative. On SSAI the IDs reach the player only through
+  the VAST and the `EXT-X-DATERANGE` MediaTailor writes (contract 3).
 - Segments are MPEG-TS, 4 s, 720p. Per-segment C2PA would need fMP4/CMAF; the
   agreed signature proof is a remote manifest (contract 4), so TS is enough.

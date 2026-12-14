@@ -16,7 +16,7 @@ it), but its open points are still to be agreed.
 |---|----------|------------|---------|--------|
 | 1 | Bridge output | `pipeline/bridge.py` | ad server, ad packaging | Frozen (matches the code) |
 | 2 | VAST | ad server | MediaTailor, vast-2-sgai | Frozen (matches the code) |
-| 3 | Playlist signal | ad packaging (SGAI), MediaTailor (SSAI) | player | Frozen (matches the code) |
+| 3 | Playlist signal | ad packaging (SGAI), MediaTailor (SSAI) | player | Frozen (matches the code); "In the segments" Proposed (#166, built; to be agreed) |
 | 4 | Signature proof | ad packaging | player | Proposed (built; to be agreed) |
 
 The HAND IDs in the examples are placeholders (`10.23/AAAA-…`). Real IDs come
@@ -172,12 +172,16 @@ build) and showing no tampering on SSAI.
 
 On both paths the player flags the changed ID when it compares the IDs with
 the signed manifest (contract 4): the tampered ad has the legit ad's Ad-ID,
-so it is checked against the legit ad's manifest.
+so it is checked against the legit ad's manifest. On SGAI it also sees the
+playlist disagree with the ad's segments, which carry the legit IDs
+(contract 3, "In the segments").
 
 ## 3. Playlist signal
 
 The player reads the HAND IDs from one place in both paths: the SVTA2053
-`EXT-X-DATERANGE` of the ad.
+`EXT-X-DATERANGE` of the ad. Where the path keeps them, the ad's segments
+carry the same payload too, and the player compares the two (see "In the
+segments" below).
 
 ```
 #EXT-X-DATERANGE:ID="ad-1",CLASS="urn:svta:advertising-wg:ad-creative-signaling",START-DATE="2026-01-01T00:00:00.000Z",DURATION=30.000,X-AD-CREATIVE-SIGNALING="eyJ2ZXJzaW9uIjoxLCJpZGVudGlmaWVycyI6W3sic2NoZW1lIjoidXJuOnNtcHRlOnVsOjA2MEUyQjM0LjAxMDQwMTAxLjAxMjAwOTAwLjAwMDAwMDAwIiwidmFsdWUiOiJRTEFCMDAwMDAwMUgifSx7InNjaGVtZSI6InVybjpoYW5kLWlkOnR5cGUwMSIsInZhbHVlIjoiMTAuMjMvQUFBQS1BQUFBLUFBQUEtQUFBQS0wMDAxIn0seyJzY2hlbWUiOiJ1cm46aGFuZC1pZDp0eXBlMDIiLCJ2YWx1ZSI6IjEwLjIzL0FBQUEtQUFBQS1BQUFBLUFBQUEtMDAwMiJ9LHsic2NoZW1lIjoidXJuOmhhbmQtaWQ6dHlwZTA0IiwidmFsdWUiOiIxMC4yMy9BQUFBLUFBQUEtQUFBQS1BQUFBLTAwMDQifSx7InNjaGVtZSI6InVybjplaWRyIiwidmFsdWUiOiIxMC41MjQwLzA3QjUtODM3Mi1DNEEwLTAyNUItQkRFMC0zIn1dfQ=="
@@ -243,6 +247,40 @@ Rules:
   interstitial, so the player page reads the `EXT-X-DATERANGE` from there.
 - vast-2-sgai's asset list has its own `X-AD-CREATIVE-SIGNALING` (version 2,
   tracking only). It is not this signal: the player never reads HAND IDs from it.
+
+### In the segments
+
+Proposed (#166): built, to be agreed by both path owners. It adds a second
+carrier; the `EXT-X-DATERANGE` above does not change.
+
+**What.** The same base64 payload as the ad's `X-AD-CREATIVE-SIGNALING`, in
+every MPEG-TS segment of the ad, as Apple's timed ID3 metadata:
+
+- an ID3v2.4 tag with one `TXXX` frame, UTF-8, whose description is
+  `X-AD-CREATIVE-SIGNALING` and whose value is the payload;
+- in a PES of its own (`private_stream_1`) on PID `0x0102`, declared in the
+  PMT as stream type `0x15` with the `ID3 ` metadata descriptor;
+- timed with the segment's first video PTS.
+
+**Who writes it.** SGAI: ad packaging (`ad-packaging/id3ts.py`), on the ad's
+own segments, from the same `svta2053.json` as the playlist. The tampered
+ad's playlist points at the legit segments, so its segments carry the real
+IDs and only its playlist the changed one. SSAI: nobody. MediaTailor
+transcodes the ad's MP4 and its stitched segments carry no metadata of the
+creative; ID3 in `emsg` boxes of a fragmented MP4 was tried and dropped
+(`ad-packaging/README.md`, "What we found").
+
+**How the player uses it.**
+
+- The `EXT-X-DATERANGE` stays the source of the IDs the player shows and
+  checks against the manifest and the HAND registry.
+- The segments' IDs are compared with it per type (by `scheme`, as above).
+  An ID the segments carry that is not the playlist's, a type the playlist
+  has and the segments don't, or one the segments have and the playlist
+  doesn't, is a disagreement: the ad is not verified.
+- Segments with no payload are not a failure (the SSAI path). A payload in
+  the segments that doesn't decode is reported as a problem, not a failure.
+- The first segment of an ad that carries the payload is the one read.
 
 ## 4. Signature proof
 
