@@ -187,18 +187,28 @@ def _first_pts(pkts, pid):
 
 
 def _pes_packets(pes):
-    """A PES split into TS packets on ID3_PID; the last one stuffed."""
-    out = []
-    for cc, i in enumerate(range(0, len(pes), PKT - 4)):
-        chunk = pes[i:i + PKT - 4]
+    """
+    A PES split into TS packets on ID3_PID; the last one stuffed. The
+    continuity counter starts at 0 in every segment, so the first packet sets
+    the discontinuity_indicator: a demuxer reading the segments back to back
+    must not drop it as a lost packet.
+    """
+    out, i, cc = [], 0, 0
+    while i < len(pes):
+        first = i == 0
+        chunk = pes[i:i + PKT - 4 - (2 if first else 0)]
         stuff = PKT - 4 - len(chunk)
-        if stuff:
-            af = bytes([stuff - 1]) + ((b"\x00" + b"\xFF" * (stuff - 2)) if stuff > 1 else b"")
-            flags = 0x30
+        if stuff == 1:
+            af = b"\x00"
+        elif stuff:
+            af = bytes([stuff - 1, 0x80 if first else 0x00]) + b"\xFF" * (stuff - 2)
         else:
-            af, flags = b"", 0x10
-        pusi = 0x40 if i == 0 else 0
+            af = b""
+        flags = 0x30 if af else 0x10
+        pusi = 0x40 if first else 0
         out.append(bytes([0x47, pusi | ID3_PID >> 8, ID3_PID & 0xFF, flags | (cc & 0x0F)]) + af + chunk)
+        i += len(chunk)
+        cc += 1
     return out
 
 
@@ -215,6 +225,8 @@ def insert(data, payload):
     streams, _ = pmt_streams(pmts[0])
     if any(t == ID3_STREAM_TYPE for t, _ in streams):
         raise ValueError("the segment already has an ID3 stream")
+    if any(pid == ID3_PID for _, pid in streams) or any(pid_of(p) == ID3_PID for p in pkts):
+        raise ValueError(f"PID {ID3_PID:#06x} is already used in the segment")
     video = next((pid for t, pid in streams if t in VIDEO_STREAM_TYPES), None)
     if video is None:
         raise ValueError("no video stream in the PMT")

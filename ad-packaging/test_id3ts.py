@@ -50,11 +50,11 @@ def section(table_id, body):
     return b"\x00" + sec + id3ts.crc32_mpeg(sec).to_bytes(4, "big")
 
 
-def tiny_ts(pts=900000):
-    """PAT, PMT with one H.264 stream, and one video packet starting a PES at pts."""
+def tiny_ts(pts=900000, extra=b""):
+    """PAT, PMT with one H.264 stream (and extra stream entries), and one video packet starting a PES at pts."""
     pat = section(0x00, b"\x00\x01\xC1\x00\x00" + b"\x00\x01" + bytes([0xE0 | PMT_PID >> 8, PMT_PID & 0xFF]))
     pmt = section(0x02, b"\x00\x01\xC1\x00\x00" + bytes([0xE0 | VIDEO_PID >> 8, VIDEO_PID & 0xFF, 0xF0, 0x00])
-                  + bytes([0x1B, 0xE0 | VIDEO_PID >> 8, VIDEO_PID & 0xFF, 0xF0, 0x00]))
+                  + bytes([0x1B, 0xE0 | VIDEO_PID >> 8, VIDEO_PID & 0xFF, 0xF0, 0x00]) + extra)
     pes = b"\x00\x00\x01\xE0\x00\x00\x84\x80\x05" + id3ts.pts_bytes(pts) + b"\x00\x00\x00\x01\x09\xF0"
     return packet(0, pat, pusi=True) + packet(PMT_PID, pmt, pusi=True) + packet(VIDEO_PID, pes, pusi=True)
 
@@ -98,6 +98,23 @@ class InsertIntoSegment(unittest.TestCase):
         self.assertIn((0x15, id3ts.ID3_PID), streams)
         self.assertIn((0x1B, VIDEO_PID), streams)
         self.assertTrue(crc_ok)
+
+    def test_first_packet_marks_a_discontinuity(self):
+        # Its continuity counter starts again in every segment: a strict
+        # demuxer reading them back to back must not drop that packet
+        out = id3ts.insert(tiny_ts(), PAYLOAD)
+        pkts = [out[i:i + id3ts.PKT] for i in range(0, len(out), id3ts.PKT)]
+        ours = [p for p in pkts if id3ts.pid_of(p) == id3ts.ID3_PID]
+        self.assertTrue(ours[0][3] & 0x20)        # adaptation field present
+        self.assertTrue(ours[0][5] & 0x80)        # discontinuity_indicator
+        self.assertFalse(any(p[3] & 0x20 and p[5] & 0x80 for p in ours[1:]))
+
+    def test_a_pid_already_in_use_is_refused(self):
+        # ffmpeg numbers streams 0x100, 0x101, 0x102...: a third one (a
+        # second AAC here) takes the PID the ID3 stream would use
+        third = bytes([0x0F, 0xE0 | id3ts.ID3_PID >> 8, id3ts.ID3_PID & 0xFF, 0xF0, 0x00])
+        with self.assertRaises(ValueError):
+            id3ts.insert(tiny_ts(extra=third), PAYLOAD)
 
     def test_twice_is_refused(self):
         with self.assertRaises(ValueError):

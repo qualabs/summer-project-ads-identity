@@ -55,7 +55,11 @@ playlist's attribute, in a PES of its own on PID `0x0102`, declared in the
 PMT (stream type `0x15`, the `ID3 ` metadata descriptor) and timed with the
 segment's first video PTS. The video and audio packets are copied as they
 are. The whole payload takes several TS packets: the first PoC (#47) fit
-one bare ID in one. `package_ad.py` runs it on every `legit/seg_*.ts`.
+one bare ID in one. Their continuity counter starts at 0 in each segment, so
+the first sets the `discontinuity_indicator`: a demuxer reading the segments
+back to back doesn't drop it. A segment that already uses PID `0x0102` (a
+third stream, as ffmpeg numbers them) is refused. `package_ad.py` runs it on
+every `legit/seg_*.ts`.
 
 ```bash
 python ad-packaging/id3ts.py out/ad/legit/seg_000.ts   # the payloads a segment carries
@@ -66,7 +70,9 @@ ffprobe -v error -show_entries stream=codec_name -of csv=p=0 out/ad/legit/seg_00
 the MP4, ffmpeg can't put timed ID3 in one, and the standard place is an
 `emsg` box in a fragmented MP4 (AOM, ID3 in CMAF:
 `https://aomedia.org/emsg/ID3`, the message is the same ID3 tag). It
-remuxes the MP4 without re-encoding and writes one before every fragment.
+remuxes the MP4 without re-encoding and writes one before every fragment,
+at that fragment's video decode time (`tfdt`). It writes no `mfra` index,
+whose absolute offsets the inserted boxes would make wrong.
 It is not part of `package_ad.py`.
 
 ```bash

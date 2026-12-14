@@ -150,7 +150,11 @@ def write(src, dst, payload):
     with tempfile.TemporaryDirectory() as tmp:
         frag = Path(tmp) / "frag.mp4"
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-map", "0", "-c", "copy",
-                        "-movflags", "frag_keyframe+empty_moov+default_base_moof", str(frag)], check=True)
+                        # +skip_trailer: no mfra index, whose absolute moof
+                        # offsets the inserted emsg boxes would make wrong
+                        "-movflags", "frag_keyframe+empty_moov+default_base_moof+skip_trailer", str(frag)],
+                       check=True)
+        Path(dst).parent.mkdir(parents=True, exist_ok=True)
         Path(dst).write_bytes(with_emsg(frag.read_bytes(), payload))
 
 

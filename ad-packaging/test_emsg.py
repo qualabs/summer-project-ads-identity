@@ -77,6 +77,23 @@ class RealMp4(unittest.TestCase):
         self.assertEqual(times, sorted(times))
         self.assertEqual(len(set(times)), len(times))
 
+    def test_each_emsg_time_is_its_fragments_video_decode_time(self):
+        emsg.write(self.src, self.out, PAYLOAD)
+        data = self.out.read_bytes()
+        track, _ = emsg._video_track(data)
+        tfdts = [emsg._decode_time(data, o, s, track) for n, o, s in emsg.boxes(data) if n == "moof"]
+        self.assertEqual([t for t, _ in emsg.read(data)], tfdts)
+
+    def test_no_index_with_stale_offsets(self):
+        # mfra/tfra hold absolute moof offsets, which the inserted emsg shift
+        emsg.write(self.src, self.out, PAYLOAD)
+        self.assertNotIn("mfra", [n for n, _, _ in emsg.boxes(self.out.read_bytes())])
+
+    def test_the_destination_folder_is_created(self):
+        dst = self.tmp / "id3test" / "ad.mp4"
+        emsg.write(self.src, dst, PAYLOAD)
+        self.assertTrue(dst.is_file())
+
     def test_the_media_still_plays(self):
         emsg.write(self.src, self.out, PAYLOAD)
 
