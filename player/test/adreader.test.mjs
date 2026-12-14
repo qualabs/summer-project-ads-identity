@@ -347,3 +347,72 @@ test("reset forgets the ads shown: none is shown again", () => {
   r.assetStarted("asset|break-1|a");
   assert.equal(ads.length, 2);
 });
+
+// --- The IDs inside the segments (id3.js): readSegments(samples, scope, at)
+
+const syncsafe = (n) => [(n >> 21) & 0x7f, (n >> 14) & 0x7f, (n >> 7) & 0x7f, n & 0x7f];
+const bytes = (s) => [...new TextEncoder().encode(s)];
+function id3Sample(value) {
+  const body = [3, ...bytes(ATTRIBUTE), 0, ...bytes(value)];
+  const frame = [...bytes("TXXX"), ...syncsafe(body.length), 0, 0, ...body];
+  return { pts: 0, data: new Uint8Array([...bytes("ID3"), 4, 0, 0, ...syncsafe(frame.length), ...frame]) };
+}
+const OTHER = payload([
+  { scheme: SCHEMES.ad_id, value: "TEST0000000H" },
+  { scheme: SCHEMES.type01, value: "10.23/AAAA-AAAA-AAAA-AAAA-0001" },
+  { scheme: SCHEMES.type02, value: "10.23/AAAA-AAAA-AAAA-AAAA-FFFF" },
+]);
+
+function segmentReader() {
+  const segs = [];
+  const r = createAdReader({ schemes: SCHEMES, onRead: () => {}, onAd: () => {}, onSegments: (ad) => segs.push(ad) });
+  return { r, segs };
+}
+
+test("SGAI: the segments' IDs go to the ad of the same asset", () => {
+  const { r, segs } = segmentReader();
+  r.read(playlist(dateRange()), "interstitial asset (SGAI)", "asset|b1|a1");
+  r.readSegments([id3Sample(OTHER)], "asset|b1|a1", null);
+  assert.equal(segs.length, 1);
+  assert.deepEqual(segs[0].segments.hand,
+    { type01: "10.23/AAAA-AAAA-AAAA-AAAA-0001", type02: "10.23/AAAA-AAAA-AAAA-AAAA-FFFF" });
+  // the playlist's IDs stay as they were
+  assert.equal(segs[0].hand.type02, "10.23/AAAA-AAAA-AAAA-AAAA-0002");
+});
+
+test("the segments' IDs are read once per ad: the next segments change nothing", () => {
+  const { r, segs } = segmentReader();
+  r.read(playlist(dateRange()), "interstitial asset (SGAI)", "asset|b1|a1");
+  r.readSegments([id3Sample(IDS)], "asset|b1|a1", null);
+  r.readSegments([id3Sample(OTHER)], "asset|b1|a1", null);
+  assert.equal(segs.length, 1);
+  assert.equal(segs[0].segments.hand.type02, "10.23/AAAA-AAAA-AAAA-AAAA-0002");
+});
+
+test("SSAI: the segments' IDs go to the main playlist's ad whose dates hold the fragment", () => {
+  const { r, segs } = segmentReader();
+  r.read(playlist(dateRange(), dateRange({ id: "ad-2", startDate: AT(40), attr: { [ATTRIBUTE]: OTHER } })),
+         "main playlist", MAIN);
+  r.readSegments([id3Sample(OTHER)], MAIN, AT(44));
+  assert.equal(segs.length, 1);
+  assert.equal(segs[0].id, "ad-2");
+  // a fragment of the programme, outside every ad, is nobody's
+  r.readSegments([id3Sample(IDS)], MAIN, AT(30));
+  assert.equal(segs.length, 1);
+});
+
+test("segments without our payload, or before their ad is read, give nothing", () => {
+  const { r, segs } = segmentReader();
+  r.readSegments([id3Sample(IDS)], "asset|b1|a1", null);
+  r.read(playlist(dateRange()), "interstitial asset (SGAI)", "asset|b1|a1");
+  r.readSegments([], "asset|b1|a1", null);
+  assert.deepEqual(segs, []);
+});
+
+test("a new stream forgets the segments' ads", () => {
+  const { r, segs } = segmentReader();
+  r.read(playlist(dateRange()), "interstitial asset (SGAI)", "asset|b1|a1");
+  r.reset();
+  r.readSegments([id3Sample(IDS)], "asset|b1|a1", null);
+  assert.deepEqual(segs, []);
+});

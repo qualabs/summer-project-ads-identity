@@ -15,10 +15,13 @@
 //              "adEnded"       back to the programme after an ad
 //   ad         the ad that is playing, as adreader.js gave it to onAd, or null
 //   ids        its HAND IDs, one row per type the stream or the manifest
-//              has: {type, label, id, result, signed}. result is null while
-//              the check runs, then MATCH, NOT_IN_HAND, DIFFERS or
-//              COULDNT_CHECK; signed is the signed ID of a row that differs,
-//              when the check knows it
+//              has: {type, label, id, result, signed, segment}. result is
+//              null while the check runs, then MATCH, NOT_IN_HAND, DIFFERS
+//              or COULDNT_CHECK; signed is the signed ID of a row that
+//              differs, when the check knows it; segment is the ID the ad's
+//              segments carry when it is not the playlist's (NOT_IN_SEGMENTS
+//              if they carry none of that type), null when they agree or
+//              no segment carried IDs
 //   signature  the manifest's signature: "valid", "invalid" or "unknown";
 //              null until the check finishes
 //   manifest   {signer, issuedOn, app} of the manifest, each a value or null
@@ -55,6 +58,11 @@
 //   permission  "ok" | "failed" | "unknown"
 //   problems    [reason, …]
 //   manifest    {signer, issuedOn, app}
+// The ad's segments may carry the IDs too (ad.segments, from adreader.js):
+// one that disagrees with the playlist's ID is a DIFFERS row and the ad is
+// not verified. Segments with no IDs are not a failure: through MediaTailor
+// (SSAI) they may not survive. Unreadable ones are a problem, not a failure.
+//
 // The state is worked out from these facts only, never from the name of the
 // demo scenario.
 
@@ -62,6 +70,7 @@ export const MATCH = "Match";
 export const NOT_IN_HAND = "Not in HAND";
 export const DIFFERS = "Differs";
 export const COULDNT_CHECK = "Couldn't check";
+export const NOT_IN_SEGMENTS = "Not in the segments";
 
 export const START = Object.freeze({
   phase: "programme", ad: null, ids: [], signature: null, manifest: null, problems: [], last: null, results: [],
@@ -75,12 +84,23 @@ export const checkFinished = (ad, result) => ({ type: "checkFinished", ad, resul
 export const adEnded = () => ({ type: "adEnded" });
 export const panelToggled = () => ({ type: "panelToggled" }); // a click on the CR icon
 export const reset = () => ({ type: "reset" }); // a new stream
+export const segmentsRead = (ad) => ({ type: "segmentsRead", ad }); // ad.segments was just read
 
 const label = (type) => `Type ${type.slice("type".length)}`;
 const types = (ad) => Object.keys(ad.hand ?? {});
 
-const rows = (ad) =>
-  types(ad).sort().map((type) => ({ type, label: label(type), id: ad.hand[type], result: null, signed: null }));
+// The ID the ad's segments carry for a type, when it is not the playlist's;
+// null when they agree, or no segment carried readable IDs
+function segmentOf(ad, type, id) {
+  const carried = ad.segments?.hand;
+  if (!carried) return null;
+  const segment = carried[type] ?? NOT_IN_SEGMENTS;
+  return segment === id ? null : segment;
+}
+
+const rows = (ad) => types(ad).sort().map((type) => ({
+  type, label: label(type), id: ad.hand[type], result: null, signed: null, segment: null,
+}));
 
 // --- From the result to the rows
 
@@ -91,26 +111,31 @@ const rows = (ad) =>
 function facts(ad, result) {
   const said = result.ids ?? {};
   const all = [...new Set([...types(ad), ...Object.keys(said)])].sort();
-  return all.map((type) => ({ signed: null, match: null, inHand: null, ...said[type], type, id: ad.hand?.[type] ?? null }));
+  return all.map((type) => {
+    const id = ad.hand?.[type] ?? null;
+    return { signed: null, match: null, inHand: null, ...said[type], type, id,
+             segment: id === null ? null : segmentOf(ad, type, id) };
+  });
 }
 
 // A known failure wins over a check that did not run.
-function rowResult({ match, inHand }) {
+function rowResult({ match, inHand, segment }) {
   if (inHand === false) return NOT_IN_HAND;
-  if (match === false) return DIFFERS;
+  if (match === false || segment !== null) return DIFFERS;
   return match && inHand ? MATCH : COULDNT_CHECK;
 }
 
 function row(fact) {
   const result = rowResult(fact);
-  return { type: fact.type, label: label(fact.type), id: fact.id, result, signed: result === DIFFERS ? fact.signed : null };
+  return { type: fact.type, label: label(fact.type), id: fact.id, result,
+           signed: result === DIFFERS && fact.match === false ? fact.signed : null, segment: fact.segment };
 }
 
 // --- From the result to the verdict
 
 const failed = (result, known) =>
   result.signature === "invalid" || result.permission === "failed"
-  || known.some((f) => f.match === false || f.inHand === false);
+  || known.some((f) => f.match === false || f.inHand === false || f.segment !== null);
 
 // Verified only when every check ran and passed: an ad with nothing to check
 // is not verified by default.
@@ -154,9 +179,10 @@ function change(changed) {
   return changed.every((f) => f.inHand === false) ? "toUnknown" : "changed";
 }
 
-// Did the IDs travel intact: what the comparison with the signed manifest says.
+// Did the IDs travel intact: what the comparison with the signed manifest
+// says, and whether the segments carry the playlist's IDs.
 function deliveryOf(known) {
-  const changed = known.filter((f) => f.match === false);
+  const changed = known.filter((f) => f.match === false || f.segment !== null);
   if (changed.length) return { state: "changed", ...CHANGES[change(changed)](changed.length) };
   if (!known.length || known.some((f) => f.match !== true)) {
     return { state: "unknown", sentence: "Whether the IDs travelled intact could not be checked.", chip: COULDNT_CHECK };
@@ -203,6 +229,16 @@ const CHECKS = {
               note: "ID not found in HAND", chip: NOT_VERIFIED },
     };
   },
+  segments: (checked) => {
+    const n = checked.filter((r) => r.segment !== null).length;
+    return {
+      banner: "The talent IDs in the playlist are not the ones in the ad's segments.",
+      sentence: `${ids(n)} in the playlist ${oneOr(n, "is not the one", "are not the ones")} in the segments: not verified.`,
+      after: `Last ad: ${ids(n)} in the playlist ${oneOr(n, "was not the one", "were not the ones")} in the segments. Not verified.`,
+      step: { text: "Reads the IDs from the playlist and from the segments, and compares them.",
+              note: "playlist ≠ segments", chip: NOT_VERIFIED },
+    };
+  },
   permission: () => ({
     banner: "The talent IDs are the signed ones, but HAND does not confirm the permission to use them.",
     sentence: "HAND does not confirm the permission: not verified.",
@@ -223,7 +259,8 @@ const CHECKS = {
 function reason(verdict, result, checked) {
   if (verdict !== "notVerified") return verdict;
   if (result.signature === "invalid") return "signature";
-  if (count(checked, DIFFERS)) return "differs";
+  if (checked.some((r) => r.result === DIFFERS && r.segment === null)) return "differs";
+  if (checked.some((r) => r.segment !== null)) return "segments";
   return count(checked, NOT_IN_HAND) ? "notInHand" : "permission";
 }
 
@@ -254,7 +291,9 @@ function checked(state, result) {
   const verdict = verdictOf(result, known);
   return {
     ...state, phase: verdict, ids: done,
-    signature: result.signature, manifest: result.manifest ?? null, problems: result.problems ?? [],
+    signature: result.signature, manifest: result.manifest ?? null,
+    problems: [...(result.problems ?? []),
+               ...(state.ad.segments?.error ? [`the IDs in the segments couldn't be read: ${state.ad.segments.error}`] : [])],
     last: outcome(verdict, known.length, result.signature, deliveryOf(known),
                   CHECKS[reason(verdict, result, done)](done, known)),
   };
@@ -281,6 +320,15 @@ function onCheckFinished(state, { ad, result }) {
   return state.ad === ad && state.phase === "checking" ? checked(kept, result) : kept;
 }
 
+// The ad's segments were read. The ad playing gets its rows again: worked
+// out with them if its check is done, or listed while it runs.
+function onSegmentsRead(state, { ad }) {
+  if (state.ad !== ad || ad.error) return state;
+  const done = resultOf(state, ad);
+  if (done) return checked(state, done.result);
+  return state.phase === "checking" ? { ...state, ids: rows(ad) } : state;
+}
+
 const onAdEnded = (state) => (state.ad ? { ...state, ...NO_AD, phase: "adEnded" } : state);
 
 // The CR icon is there only while an ad plays. While the check runs there
@@ -292,6 +340,7 @@ const HANDLERS = {
   adStarted: onAdStarted,
   checkFinished: onCheckFinished,
   adEnded: onAdEnded,
+  segmentsRead: onSegmentsRead,
   panelToggled: onPanelToggled,
   reset: () => START,
 };

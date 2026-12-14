@@ -10,11 +10,17 @@
 // back into it) is passed to onAd again, the same object: read once, shown
 // each time it plays.
 //
+// The IDs also travel inside the ad's segments (id3.js). readSegments gives
+// them to the ad they belong to, as ad.segments, and passes that ad to
+// onSegments(ad): once per ad, from its first segment that has them. The
+// playlist's IDs (ad.hand) stay as they were: the page compares the two.
+//
 // No hls.js and no DOM here: player.js hands over what hls.js loaded, as
 // plain objects. A playlist is {url, dateRanges}; a scope says which ad it
 // is: MAIN, the playlist the player loads (SSAI, or an ad's own playlist), or
 // one interstitial asset (SGAI).
 
+import { segmentIds } from "./id3.js";
 import { ATTRIBUTE, byScheme, decode, isSignal } from "./svta2053.js";
 
 export const MAIN = "main";
@@ -70,6 +76,7 @@ function read(s, playlist, path, scope) {
     // Before the payload is read: unreadable or not, it is an ad
     if (scope === MAIN) s.onMainAd(r);
     const ad = toAd(r, playlist, path, s.schemes);
+    s.ads.set(scope, [...(s.ads.get(scope) || []), ad]);
     // The checks start here, so their result is ready when the ad starts
     s.onRead(ad);
     hold(s, scope, ad);
@@ -123,20 +130,46 @@ function playbackAt(s, now) {
   s.current = at;
 }
 
+// The ad of `scope` a fragment belongs to. An interstitial asset is one ad.
+// The main playlist (SSAI) may have several: the one whose dates hold the
+// fragment's EXT-X-PROGRAM-DATE-TIME.
+function adOf(s, scope, at) {
+  const ads = s.ads.get(scope) || [];
+  if (scope !== MAIN) return ads[0];
+  return at instanceof Date ? ads.find(inside(at)) : undefined;
+}
+
+function readSegments(s, samples, scope, at) {
+  const ad = adOf(s, scope, at);
+  if (!ad || ad.segments) return;
+  const ids = segmentIds(samples, s.schemes);
+  if (!ids) return;
+  ad.segments = ids;
+  s.event(ids.error ? `IDs in the segments unreadable (${ad.path}): ${ids.error}`
+                    : `IDs read from the segments (${ad.path})`, ids.error ? "bad" : "ad");
+  s.onSegments(ad);
+}
+
 // schemes: ids.json's svta2053.schemes. onRead(ad): an ad was read, before
 // it plays. onAd(ad): that same ad started playing. onEvent(text, kind): what
 // happened, for the page's list. onMainAd(r): the main playlist has an ad at
-// DATERANGE r (the seek guard's business).
+// DATERANGE r (the seek guard's business). onSegments(ad): ad.segments was
+// just read from the ad's segments.
 // Returns
 //   read(playlist, path, scope)  a playlist arrived; path is the text shown
 //                                to the viewer for where the IDs came from
 //   assetStarted(scope)          hls.js started playing an interstitial asset
+//   readSegments(samples, scope, at)
+//                                hls.js parsed the metadata of a fragment
+//                                (FRAG_PARSING_METADATA); at is the
+//                                fragment's date (null when it has none)
 //   playbackAt(date)             where the main playlist's playback is
 //                                (hls.playingDate; null when it has none)
 //   reset()                      a new stream
 export function createAdReader({ schemes, onRead = () => {}, onAd, onEvent = () => {},
-                                 onMainAd = () => {} }) {
-  const s = { schemes, onRead, onAd, event: onEvent, onMainAd,
+                                 onMainAd = () => {}, onSegments = () => {} }) {
+  const s = { schemes, onRead, onAd, event: onEvent, onMainAd, onSegments,
+              ads: new Map(),       // scope -> every ad read
               seen: new Set(),      // ads already read
               waiting: new Map(),   // scope -> ads read but not playing yet
               started: new Set(),   // asset scopes already playing
@@ -145,7 +178,8 @@ export function createAdReader({ schemes, onRead = () => {}, onAd, onEvent = () 
   return {
     read: (playlist, path, scope) => read(s, playlist, path, scope),
     assetStarted: (scope) => assetStarted(s, scope),
+    readSegments: (samples, scope, at) => readSegments(s, samples, scope, at),
     playbackAt: (now) => playbackAt(s, now),
-    reset() { s.seen.clear(); s.waiting.clear(); s.started.clear(); s.shown.clear(); s.current = null; },
+    reset() { s.ads.clear(); s.seen.clear(); s.waiting.clear(); s.started.clear(); s.shown.clear(); s.current = null; },
   };
 }

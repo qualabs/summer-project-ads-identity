@@ -97,9 +97,9 @@ test("legitimate ad: a green banner, the manifest's values and three rows that m
     app: { text: "test tool 0.1", missing: false },
     signature: { text: "Valid", tone: "plain" },
     rows: [
-      { label: "Type 01", id: HAND.type01, href: `https://doi.org/${HAND.type01}`, result: "Match", tone: "ok", signed: null },
-      { label: "Type 02", id: HAND.type02, href: `https://doi.org/${HAND.type02}`, result: "Match", tone: "ok", signed: null },
-      { label: "Type 04", id: HAND.type04, href: `https://doi.org/${HAND.type04}`, result: "Match", tone: "ok", signed: null },
+      { label: "Type 01", id: HAND.type01, href: `https://doi.org/${HAND.type01}`, result: "Match", tone: "ok", signed: null, segment: null },
+      { label: "Type 02", id: HAND.type02, href: `https://doi.org/${HAND.type02}`, result: "Match", tone: "ok", signed: null, segment: null },
+      { label: "Type 04", id: HAND.type04, href: `https://doi.org/${HAND.type04}`, result: "Match", tone: "ok", signed: null, segment: null },
     ],
   });
 });
@@ -116,7 +116,7 @@ test("swapped HAND ID: a red banner, and the row says Differs with the signed ID
   assert.equal(banner.tone, "bad");
   assert.equal(banner.text, "A talent ID in this stream exists in HAND, but it is not the one the producer signed.");
   assert.deepEqual(rows[2], { label: "Type 04", id: HAND.type04, href: `https://doi.org/${HAND.type04}`,
-                              result: "Differs", tone: "bad", signed: SIGNED_04 });
+                              result: "Differs", tone: "bad", signed: SIGNED_04, segment: null });
 });
 
 test("a check that could not run: a neutral banner and neutral rows, neither green nor red", () => {
@@ -159,7 +159,7 @@ test("an ID the producer signed that the stream does not carry: a row with no li
   const { type04, ...two } = HAND;
   const r = result({ type04: { id: null, signed: SIGNED_04, match: false, inHand: null } });
   const row = draw(checked(r, ad({ hand: two }))).panel.rows[2];
-  assert.deepEqual(row, { label: "Type 04", id: "Not in the stream", href: null, result: "Differs", tone: "bad", signed: SIGNED_04 });
+  assert.deepEqual(row, { label: "Type 04", id: "Not in the stream", href: null, result: "Differs", tone: "bad", signed: SIGNED_04, segment: null });
 });
 
 test("an ad whose IDs can't be read: not verified, with a red banner and no rows", () => {
@@ -169,4 +169,12 @@ test("an ad whose IDs can't be read: not verified, with a red banner and no rows
   assert.deepEqual(view.panel.banner, { tone: "bad", text: "The talent IDs of this ad could not be read." });
   assert.deepEqual(view.panel.rows, []);
   assert.deepEqual(view.panel.signature, { text: "Couldn't check", tone: "neutral" });
+});
+
+test("a row whose segments carry another ID shows it on a line of its own", () => {
+  const a = ad({ segments: { hand: { ...HAND, type02: "10.23/AAAA-AAAA-AAAA-AAAA-FFFF" } } });
+  const { rows } = draw(checked(LEGIT, a)).panel;
+  assert.equal(rows[1].segment, "10.23/AAAA-AAAA-AAAA-AAAA-FFFF");
+  assert.equal(rows[1].tone, "bad");
+  assert.equal(rows[0].segment, null);
 });
