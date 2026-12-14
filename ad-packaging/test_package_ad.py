@@ -91,12 +91,45 @@ class ClearOutputs(unittest.TestCase):
             manifest = package_ad.manifest_path(c2pa, "QLAB0000001H")
             manifest.write_bytes(b"x")
             (c2pa / "QLAB0000002H.c2pa").write_bytes(b"another ad's")
+            wm_manifest = package_ad.softbinding.repo_path(c2pa, "3fa9c1")
+            wm_manifest.parent.mkdir()
+            wm_manifest.write_bytes(b"x")
+            (wm_manifest.parent / "0000ab.c2pa").write_bytes(b"another ad's")
 
-            package_ad.clear_outputs(bridge_dir, out, manifest)
+            package_ad.clear_outputs(bridge_dir, out, manifest, wm_manifest)
 
             self.assertEqual(sorted(p.name for p in out.iterdir()), ["mezzanine.mp4", "other"])
             self.assertEqual(list(bridge_dir.rglob("*.json")), [])
-            self.assertEqual([p.name for p in c2pa.iterdir()], ["QLAB0000002H.c2pa"])
+            self.assertEqual(sorted(p.name for p in c2pa.iterdir()), ["QLAB0000002H.c2pa", "watermark"])
+            self.assertEqual([p.name for p in wm_manifest.parent.iterdir()], ["0000ab.c2pa"])
+
+
+class TheLastRunsWatermarkCopy(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        tmp = Path(self.tmp.name)
+        self.out, self.bridge_dir, self.c2pa = tmp / "out", tmp / "bridge", tmp / "c2pa"
+        self.out.mkdir()
+        self.manifest = package_ad.manifest_path(self.c2pa, "QLAB0000001H")
+        self.old = package_ad.softbinding.repo_path(self.c2pa, "3fa9c1")
+        self.old.parent.mkdir(parents=True)
+        self.old.write_bytes(b"the last run's")
+        (self.out / "ad.json").write_text(json.dumps({"watermark": {"id": "3fa9c1", "manifest": "watermark/3fa9c1.c2pa"}}))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_is_removed_by_any_run_even_one_refused_before_reading_its_own(self):
+        package_ad.clear_outputs(self.bridge_dir, self.out, self.manifest)
+        self.assertFalse(self.old.exists())
+
+    def test_an_id_the_last_run_used_is_free_another_ads_is_taken(self):
+        self.assertFalse(package_ad.wm_taken(self.old, self.out, self.c2pa))
+        other = package_ad.softbinding.repo_path(self.c2pa, "0000ab")
+        self.assertFalse(package_ad.wm_taken(other, self.out, self.c2pa))   # nothing there
+        other.write_bytes(b"another ad's")
+        self.assertTrue(package_ad.wm_taken(other, self.out, self.c2pa))
+        self.assertFalse(package_ad.wm_taken(None, self.out, self.c2pa))
 
 
 class WriteManifest(unittest.TestCase):
@@ -182,33 +215,62 @@ class TagSegments(unittest.TestCase):
                 package_ad.tag_segments(folder, PAYLOAD)
 
 
+def fake_encode(src, out_dir):
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "ad.mp4").write_bytes(b"mp4")
+    (out_dir / "index.m3u8").write_text(FFMPEG_PLAYLIST)
+    for name in ("seg_000.ts", "seg_001.ts"):
+        (out_dir / name).write_bytes(tiny_ts())
+
+
+def fake_write_manifest(mezzanine, dst, run=None):
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_bytes(b"signed store")
+
+
+def run_package(out, c2pa_dir, wm=None):
+    """package() with the encode and c2patool replaced: no media, no tools."""
+    import types
+    from unittest import mock
+    ids = json.loads((Path(package_ad.ROOT) / "ids.json").read_text(encoding="utf-8"))
+    hand = {"type01": "10.23/AAAA-AAAA-AAAA-AAAA-0001", "type02": "10.23/AAAA-AAAA-AAAA-AAAA-0002",
+            "type04": "10.23/AAAA-AAAA-AAAA-AAAA-0004"}
+    hand_ids = {"hand": hand, "source": {"file": "signed_ad.mp4", "sha256": "x"}}
+    attrs = {"DURATION": 8.0, "CLASS": "urn:svta:advertising-wg:ad-creative-signaling",
+             package_ad.svta2053.ATTRIBUTE: PAYLOAD}
+    with mock.patch.object(package_ad, "encode", fake_encode), \
+            mock.patch.object(package_ad, "write_manifest", fake_write_manifest):
+        args = types.SimpleNamespace(mezzanine="signed_ad.mp4", tamper="type04", ad_id="QLAB0000001H")
+        package_ad.package(args, ids, out, hand_ids, attrs, c2pa_dir / "QLAB0000001H.c2pa", wm)
+
+
+class PackageWritesTheManifestUnderTheWatermark(unittest.TestCase):
+    def test_the_same_file_under_its_watermark_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out, c2pa = Path(tmp) / "ad", Path(tmp) / "c2pa"
+            wm = {"id": "3fa9c1", "manifest": package_ad.softbinding.repo_path(c2pa, "3fa9c1")}
+            run_package(out, c2pa, wm)
+            self.assertEqual((c2pa / "watermark" / "3fa9c1.c2pa").read_bytes(),
+                             (c2pa / "QLAB0000001H.c2pa").read_bytes())
+            ad = json.loads((out / "ad.json").read_text(encoding="utf-8"))
+            self.assertEqual(ad["watermark"], {"id": "3fa9c1", "manifest": "watermark/3fa9c1.c2pa"})
+
+    def test_nothing_more_without_a_watermark(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out, c2pa = Path(tmp) / "ad", Path(tmp) / "c2pa"
+            run_package(out, c2pa)
+            self.assertEqual([p.name for p in c2pa.iterdir()], ["QLAB0000001H.c2pa"])
+            self.assertIsNone(json.loads((out / "ad.json").read_text(encoding="utf-8"))["watermark"])
+
+
 class PackageTagsTheSegments(unittest.TestCase):
     """package() with the encode and c2patool replaced: no media, no tools."""
 
     def test_the_segments_carry_the_payload_of_the_legit_playlist(self):
-        import types
-        from unittest import mock
         legit_b64 = PAYLOAD
-
-        def fake_encode(src, out_dir):
-            out_dir.mkdir(parents=True, exist_ok=True)
-            (out_dir / "ad.mp4").write_bytes(b"mp4")
-            (out_dir / "index.m3u8").write_text(FFMPEG_PLAYLIST)
-            for name in ("seg_000.ts", "seg_001.ts"):
-                (out_dir / name).write_bytes(tiny_ts())
-
-        ids = json.loads((Path(package_ad.ROOT) / "ids.json").read_text(encoding="utf-8"))
-        hand = {"type01": "10.23/AAAA-AAAA-AAAA-AAAA-0001", "type02": "10.23/AAAA-AAAA-AAAA-AAAA-0002",
-                "type04": "10.23/AAAA-AAAA-AAAA-AAAA-0004"}
-        hand_ids = {"hand": hand, "source": {"file": "signed_ad.mp4", "sha256": "x"}}
-        attrs = {"DURATION": 8.0, "CLASS": "urn:svta:advertising-wg:ad-creative-signaling",
-                 package_ad.svta2053.ATTRIBUTE: legit_b64}
-        with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.object(package_ad, "encode", fake_encode), \
-                mock.patch.object(package_ad, "write_manifest", lambda *a, **k: None):
+        with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
-            args = types.SimpleNamespace(mezzanine="signed_ad.mp4", tamper="type04", ad_id="QLAB0000001H")
-            package_ad.package(args, ids, out, hand_ids, attrs, out / "QLAB0000001H.c2pa")
+            run_package(out, out)
             playlist = (out / "legit" / "index.m3u8").read_text()
             self.assertIn(f'X-AD-CREATIVE-SIGNALING="{legit_b64}"', playlist)
             for name in ("seg_000.ts", "seg_001.ts"):

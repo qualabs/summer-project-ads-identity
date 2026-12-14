@@ -25,6 +25,13 @@ check the signature and compare its HAND IDs with the stream's. One per
 Ad-ID, not per version: the tampered ad has the legit ad's Ad-ID, so the
 player checks it against the manifest the producer signed.
 
+When the mezzanine carries the luma watermark (wmtool.mjs, signed with
+sign_mezzanine.py), its manifest says which ID with a c2pa.soft-binding
+assertion, and the same file is also written under that ID
+(out/c2pa/watermark/<id>.c2pa, softbinding.py): the repository a reader of
+the watermark looks the manifest up in. Without that assertion, nothing more
+is written.
+
 That is the layout the ad server (adserver/) builds its MediaFile URLs from:
 <media-base>/<name>/ad.mp4 and <media-base>/<name>/index.m3u8, reading
 out/bridge/hand_ids.json for the default ad and out/bridge/<name>/hand_ids.json
@@ -56,6 +63,7 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 import bridge  # noqa: E402
 import id3ts  # noqa: E402
 import extract_hand  # noqa: E402
+import softbinding  # noqa: E402
 import svta2053  # noqa: E402
 
 # The ad playlist's own timeline. SVTA2053 needs EXT-X-PROGRAM-DATE-TIME, also
@@ -124,20 +132,41 @@ def write_manifest(mezzanine, dst, run=subprocess.run):
         shutil.copyfile(data, dst)
 
 
-def clear_outputs(bridge_dir, out, manifest=None):
+def previous_wm_manifest(out, c2pa_dir):
+    """The copy under a watermark ID that the last run recorded in ad.json, or None."""
+    try:
+        wm = json.loads((out / "ad.json").read_text(encoding="utf-8")).get("watermark")
+        return softbinding.repo_path(c2pa_dir, wm["id"]) if wm else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def wm_taken(wm_manifest, out, c2pa_dir):
+    """
+    Whether the watermark ID's place in the repository holds another ad's
+    manifest: something is there, and the last run (ad.json) didn't put it
+    there. Two ads with one ID would send a reader to the wrong HAND IDs.
+    """
+    return bool(wm_manifest) and wm_manifest.exists() and wm_manifest != previous_wm_manifest(out, c2pa_dir)
+
+
+def clear_outputs(bridge_dir, out, manifest=None, wm_manifest=None):
     """
     Nothing servable may be left behind: no bridge output, no packaging, no
-    manifest. Only what this script writes is removed, never the whole --out
-    folder.
+    manifest, nor its copy under the watermark ID (this run's, and the one
+    the last run recorded in ad.json). Only what this script writes is
+    removed, never the whole --out folder.
     """
+    previous = previous_wm_manifest(out, manifest.parent) if manifest else None
     bridge.clear(bridge_dir)
     for v in VERSIONS:
         bridge.clear(bridge_dir / v)
     for v in (*VERSIONS, DEFAULT):
         shutil.rmtree(out / v, ignore_errors=True)
     (out / "ad.json").unlink(missing_ok=True)
-    if manifest:
-        manifest.unlink(missing_ok=True)
+    for m in (manifest, wm_manifest, previous):
+        if m:
+            m.unlink(missing_ok=True)
 
 
 def link_or_copy(src, dst):
@@ -194,11 +223,18 @@ def tampered_id(value):
     return f"{prefix}-{flipped}"
 
 
-def package(args, ids, out, hand_ids, attrs, manifest):
-    """Encode and write every playlist and the manifest. Returns the tampered HAND IDs and the original value."""
+def package(args, ids, out, hand_ids, attrs, manifest, wm=None):
+    """
+    Encode and write every playlist and the manifest. wm: the watermark ID and
+    where its copy of the manifest goes, or None. Returns the tampered HAND
+    IDs and the original value.
+    """
     # 2. The manifest the bridge just verified, for the player (contract 4),
-    #    then encode once
+    #    and under the watermark ID, then encode once
     write_manifest(args.mezzanine, manifest)
+    if wm:
+        wm["manifest"].parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(manifest, wm["manifest"])
     legit = out / "legit"
     encode(args.mezzanine, legit)
     raw = (legit / "index.m3u8").read_text()
@@ -244,6 +280,7 @@ def package(args, ids, out, hand_ids, attrs, manifest):
         "segments": {"carry": "the legit payload, as an ID3 TXXX frame named " + id3ts.DESCRIPTION,
                      "used_by": ["legit", "tampered", "default"]},
         "manifest": manifest.name,
+        "watermark": {"id": wm["id"], "manifest": wm["manifest"].relative_to(manifest.parent).as_posix()} if wm else None,
     }, indent=2) + "\n", encoding="utf-8")
     return hand, original
 
@@ -278,13 +315,29 @@ def main():
     if not attrs.get("DURATION"):
         clear_outputs(bridge_dir, out, manifest)
         sys.exit("the bridge could not read the duration. Nothing packaged.")
+    # The watermark ID the manifest binds to, if any (softbinding.py)
+    try:
+        wm_id = softbinding.watermark_id(extract_hand.read_store(args.mezzanine))
+    except ValueError as e:
+        clear_outputs(bridge_dir, out, manifest)
+        sys.exit(f"the manifest's soft binding is malformed: {e}. Nothing packaged.")
+    except extract_hand.NotTrusted as e:
+        clear_outputs(bridge_dir, out, manifest)
+        print(f"⛔ {e}. Nothing packaged: this ad must not be served.")
+        sys.exit(2)
+    wm = {"id": wm_id, "manifest": softbinding.repo_path(args.c2pa_out, wm_id)} if wm_id else None
+    wm_manifest = wm["manifest"] if wm else None
+    if wm_taken(wm_manifest, out, manifest.parent):
+        clear_outputs(bridge_dir, out, manifest)
+        sys.exit(f"{wm_manifest} is already there, and not from the last run: another ad has watermark ID "
+                 f"{wm_id}. Sign this one again with another ID. Nothing packaged.")
 
     # Remove the previous run first: until the end, nothing is servable
-    clear_outputs(bridge_dir, out, manifest)
+    clear_outputs(bridge_dir, out, manifest, wm_manifest)
     try:
-        hand, original = package(args, ids, out, hand_ids, attrs, manifest)
+        hand, original = package(args, ids, out, hand_ids, attrs, manifest, wm)
     except BaseException:
-        clear_outputs(bridge_dir, out, manifest)
+        clear_outputs(bridge_dir, out, manifest, wm_manifest)
         print("⛔ Packaging failed. Nothing packaged: this ad must not be served.")
         raise
 
@@ -301,6 +354,8 @@ def main():
     print(f"→ {bridge_dir / 'tampered' / 'hand_ids.json'}  (the same change, for the VAST of ?ad=tampered)")
     print(f"→ {out / DEFAULT / 'index.m3u8'}  (the legit ad, for GET /vast without ?ad=)")
     print(f"→ {manifest}  (the signed manifest, for the player's signature check)")
+    if wm:
+        print(f"→ {wm['manifest']}  (the same manifest, under its watermark ID {wm['id']})")
 
 
 if __name__ == "__main__":

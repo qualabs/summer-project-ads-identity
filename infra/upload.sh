@@ -71,7 +71,8 @@ upload_media() {
   fi
 
   # The signed manifest of each ad, <Ad-ID>.c2pa: what the player checks the
-  # signature on (CONTRACTS.md contract 4)
+  # signature on (CONTRACTS.md contract 4). And, for a watermarked ad, the
+  # same file as watermark/<id>.c2pa ("*.c2pa" matches in subfolders too).
   if [ -d "$root/out/c2pa" ]; then
     echo "C2PA manifests  out/c2pa -> s3://$bucket/c2pa"
     sync "$root/out/c2pa" c2pa "*.c2pa" "application/c2pa"
