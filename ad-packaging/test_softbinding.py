@@ -180,6 +180,22 @@ class Recover(unittest.TestCase):
             recover.read_watermark(["copy.mp4"], run=broken)
         self.assertIn("ffmpeg exited with 69", str(e.exception))
 
+    def test_only_403_and_404_mean_no_manifest(self):
+        import urllib.error
+
+        def answers(code):
+            def urlopen(url, timeout=None):
+                raise urllib.error.HTTPError(url, code, "", {}, None)
+            return urlopen
+        with tempfile.TemporaryDirectory() as tmp:
+            dst = Path(tmp) / "m.c2pa"
+            for code in (403, 404):  # CloudFront in front of S3 answers 403 for a missing key
+                with self.assertRaisesRegex(recover.NotFound, f"no manifest for watermark 3fa9c1 .*{code}"):
+                    recover.fetch_manifest("https://example.cloudfront.net/c2pa", "3fa9c1", dst, urlopen=answers(code))
+            for code in (500, 503):
+                with self.assertRaisesRegex(recover.Failed, f"HTTP {code}"):
+                    recover.fetch_manifest("https://example.cloudfront.net/c2pa", "3fa9c1", dst, urlopen=answers(code))
+
 
 class SignMezzanine(unittest.TestCase):
     PRODUCER = {"alg": "es256", "sign_cert": "public/signer_chain.pem", "private_key": "private/signer.key",
@@ -239,25 +255,66 @@ class SignMezzanine(unittest.TestCase):
             def run(cmd, **kwargs):
                 calls.append([Path(c).name if i in (1, 2) and cmd[0] == "node" else c for i, c in enumerate(cmd)])
                 if cmd[0] == "c2patool":
-                    written.update(json.loads(Path(cmd[cmd.index("-m") + 1]).read_text(encoding="utf-8")))
+                    written.update(json.loads(cmd[cmd.index("-c") + 1]))
+                    written["cwd"] = kwargs.get("cwd")
                     Path(cmd[cmd.index("-o") + 1]).write_bytes(b"signed")
             r = sign_mezzanine.sign("u.mp4", manifest, signed, "3fa9c1", run=run,
                                     read_store=lambda p: store(ours()), roots={Path(tmp) / "repo"})
+            self.assertTrue(signed.exists())
         self.assertEqual(calls[0][0], "node")
         self.assertEqual(calls[0][1:4], ["wmtool.mjs", "embed", "u.mp4"])
         self.assertEqual(calls[0][-1], "3fa9c1")
         self.assertEqual(calls[1][0], "c2patool")
+        self.assertNotIn("-m", calls[1])
         self.assertEqual(written["assertions"][-1], softbinding.assertion("3fa9c1"))
+        # from the producer's folder, so its other relative paths (a thumbnail) still resolve
+        self.assertEqual(Path(written["cwd"]).resolve(), manifest.parent.resolve())
         self.assertEqual(r["watermark"], "3fa9c1")
         self.assertEqual(r["hand"]["type01"], HAND["humanIdentity"])
 
-    def test_a_signed_file_bound_to_another_id_fails(self):
+    @staticmethod
+    def writes_then(fail=None):
+        """A run that writes c2patool's output, then fails as fail says (or not)."""
+        def run(cmd, **kwargs):
+            if cmd[0] == "c2patool":
+                Path(cmd[cmd.index("-o") + 1]).write_bytes(b"half")
+            if fail and fail[0] == cmd[0]:
+                raise fail[1](cmd)
+        return run
+
+    def test_a_signed_file_bound_to_another_id_fails_and_is_removed(self):
         with tempfile.TemporaryDirectory() as tmp:
             manifest = self.producer_folder(tmp)
             with self.assertRaisesRegex(ValueError, "binds to 0000ab"):
-                sign_mezzanine.sign("u.mp4", manifest, Path(tmp) / "s.mp4", "3fa9c1", run=lambda *a, **k: None,
+                sign_mezzanine.sign("u.mp4", manifest, Path(tmp) / "s.mp4", "3fa9c1", run=self.writes_then(),
                                     read_store=lambda p: store(ours(softbinding.to_value("0000ab"))),
                                     roots={Path(tmp) / "repo"})
+            self.assertFalse((Path(tmp) / "s.mp4").exists())
+
+    def test_a_manifest_with_a_bom_is_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = self.producer_folder(tmp)
+            manifest.write_text(manifest.read_text(encoding="utf-8"), encoding="utf-8-sig")
+            r = sign_mezzanine.sign("u.mp4", manifest, Path(tmp) / "s.mp4", "3fa9c1", run=self.writes_then(),
+                                    read_store=lambda p: store(ours()), roots={Path(tmp) / "repo"})
+        self.assertEqual(r["watermark"], "3fa9c1")
+
+    def test_a_failing_tool_says_why_and_leaves_no_signed_file(self):
+        import subprocess
+        c2pa_error = lambda cmd: subprocess.CalledProcessError(  # noqa: E731
+            1, cmd, stderr="Error: could not sign\nCaused by:\n    resource not found: thumb.jpg\n")
+        wm_error = lambda cmd: subprocess.CalledProcessError(1, cmd)  # noqa: E731
+        cases = [(("c2patool", c2pa_error), "c2patool failed: resource not found: thumb.jpg"),
+                 (("node", wm_error), "wmtool.mjs embed failed: exit code 1"),
+                 (("node", lambda cmd: FileNotFoundError()), "node is not on the PATH")]
+        for fail, message in cases:
+            with self.subTest(message), tempfile.TemporaryDirectory() as tmp:
+                manifest = self.producer_folder(tmp)
+                with self.assertRaises(sign_mezzanine.Failed) as e:
+                    sign_mezzanine.sign("u.mp4", manifest, Path(tmp) / "s.mp4", "3fa9c1", run=self.writes_then(fail),
+                                        read_store=lambda p: store(ours()), roots={Path(tmp) / "repo"})
+                self.assertEqual(str(e.exception), message)
+                self.assertFalse((Path(tmp) / "s.mp4").exists())
 
     def test_never_overwrites(self):
         with tempfile.TemporaryDirectory() as tmp:

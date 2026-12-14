@@ -23,7 +23,7 @@ accepts; c2patool's own validation_state is "Invalid" for any failure, so it
 says Invalid for a manifest read without its video. Exit code 3 when there
 is no watermark (or no manifest for it), 2 when the manifest can't be
 trusted or is not this watermark's, 1 when the inputs can't be read or the
-repository can't be reached.
+repository can't be reached (or answers with an error other than 403/404).
 
 Needs node, ffmpeg, ffprobe and c2patool on the PATH.
 """
@@ -74,7 +74,10 @@ def fetch_manifest(repo, wm_id, dst, urlopen=urllib.request.urlopen):
             with urlopen(url, timeout=30) as r:
                 dst.write_bytes(r.read())
         except urllib.error.HTTPError as e:
-            raise NotFound(f"no manifest for watermark {wm_id} ({url}: {e.code})")
+            # CloudFront in front of S3 answers 403 for a key that isn't there
+            if e.code in (403, 404):
+                raise NotFound(f"no manifest for watermark {wm_id} ({url}: {e.code})")
+            raise Failed(f"couldn't fetch {url}: HTTP {e.code}")
         except (urllib.error.URLError, OSError) as e:
             raise Failed(f"couldn't fetch {url}: {getattr(e, 'reason', e)}")
         return url

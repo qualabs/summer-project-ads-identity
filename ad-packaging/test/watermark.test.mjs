@@ -1,6 +1,6 @@
 // node --test ad-packaging/test/*.test.mjs
-// The luma watermark on synthetic frames, and once through ffmpeg (skipped
-// without it).
+// The luma watermark on synthetic frames, and three tests through ffmpeg
+// (skipped without it).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";

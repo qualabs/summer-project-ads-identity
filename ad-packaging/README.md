@@ -20,12 +20,13 @@ playlists over the same segments:
 | `default/index.m3u8` + `ad.mp4` | The legit ad again (playlist over `../legit/seg_*.ts`), for the ad server's default name |
 | `ad.json` | What went into each playlist |
 
-And one file outside `out/ad/`, for the player's signature check (CONTRACTS.md
-contract 4):
+And two files outside `out/ad/`, for the player's signature check and the
+watermark (CONTRACTS.md contract 4):
 
 | Output | What |
 |---|---|
 | `out/c2pa/<Ad-ID>.c2pa` (`--c2pa-out`) | The mezzanine's C2PA manifest store, byte for byte, as a detached manifest. `c2patool <mezzanine> --ingredient` writes it as `manifest_data.c2pa`; nothing is re-signed |
+| `out/c2pa/watermark/<id>.c2pa` | The same file again, under the watermark ID, only when the manifest has our soft binding (see "The watermark in the picture") |
 
 One manifest per Ad-ID, not per version: the tampered ad has the legit ad's
 Ad-ID and video, so the player checks it against the manifest the producer
@@ -204,8 +205,8 @@ node ad-packaging/wmtool.mjs read copy.mp4                     # only the ID
 
 Writing it took about 8 minutes for the 78 s of 4K ad.
 
-Tests (no mezzanine, c2patool or ffmpeg needed; the watermark's one ffmpeg
-test is skipped without it):
+Tests (no mezzanine, c2patool or ffmpeg needed; the watermark's three ffmpeg
+tests are skipped without it):
 
 ```bash
 python -m unittest discover ad-packaging
