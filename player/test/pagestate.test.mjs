@@ -7,7 +7,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adEnded, adStarted, checkFinished, next, panelToggled, reset, START } from "../pagestate.js";
+import { adEnded, adStarted, checkFinished, next, panelToggled, reset, segmentsRead, START } from "../pagestate.js";
 
 const HAND = {
   type01: "10.23/AAAA-AAAA-AAAA-AAAA-0001",
@@ -57,9 +57,9 @@ test("an ad that starts is being checked: its IDs are listed with no result yet"
   assert.equal(s.phase, "checking");
   assert.equal(s.ad, a);
   assert.deepEqual(s.ids, [
-    { type: "type01", label: "Type 01", id: HAND.type01, result: null, signed: null },
-    { type: "type02", label: "Type 02", id: HAND.type02, result: null, signed: null },
-    { type: "type04", label: "Type 04", id: HAND.type04, result: null, signed: null },
+    { type: "type01", label: "Type 01", id: HAND.type01, result: null, signed: null, segment: null },
+    { type: "type02", label: "Type 02", id: HAND.type02, result: null, signed: null, segment: null },
+    { type: "type04", label: "Type 04", id: HAND.type04, result: null, signed: null, segment: null },
   ]);
   assert.equal(s.last, null);
 });
@@ -114,7 +114,7 @@ test("only a row that differs has the signed ID", () => {
 
 test("a differing ID whose signed value is not known has no signed ID", () => {
   const row = rowOf({ signed: null, match: false, inHand: true });
-  assert.deepEqual(row, { type: "type04", label: "Type 04", id: HAND.type04, result: "Differs", signed: null });
+  assert.deepEqual(row, { type: "type04", label: "Type 04", id: HAND.type04, result: "Differs", signed: null, segment: null });
 });
 
 test("a row's ID is the one the stream carried, whatever ID the result has for it", () => {
@@ -126,14 +126,14 @@ test("an ID the producer signed that the stream does not carry gets a row of its
   const { type04, ...two } = HAND;
   const r = result({ type04: { id: null, signed: SIGNED_04, match: false, inHand: null } });
   const s = checked(r, ad({ hand: two }));
-  assert.deepEqual(s.ids[2], { type: "type04", label: "Type 04", id: null, result: "Differs", signed: SIGNED_04 });
+  assert.deepEqual(s.ids[2], { type: "type04", label: "Type 04", id: null, result: "Differs", signed: SIGNED_04, segment: null });
   assert.equal(s.phase, "notVerified");
 });
 
 test("an ID of the ad the checks say nothing about could not be checked", () => {
   const { type04, ...two } = result().ids;
   const s = checked(result({}, { ids: two }));
-  assert.deepEqual(s.ids[2], { type: "type04", label: "Type 04", id: HAND.type04, result: "Couldn't check", signed: null });
+  assert.deepEqual(s.ids[2], { type: "type04", label: "Type 04", id: HAND.type04, result: "Couldn't check", signed: null, segment: null });
   assert.equal(s.phase, "couldntCheck");
 });
 
@@ -501,4 +501,125 @@ test("an ad played again whose check is still running is checking until it finis
   const s = after(adStarted(a), adEnded(), adStarted(a));
   assert.equal(s.phase, "checking");
   assert.equal(next(s, checkFinished(a, ALL_MATCH)).phase, "verified");
+});
+
+// --- The IDs inside the segments (ad.segments, from adreader.js)
+
+const CHANGED_04 = "10.23/AAAA-AAAA-AAAA-AAAA-0000";
+const inSegments = (hand = HAND) => ({ adId: "TEST0000000H", hand: { ...hand }, eidr: null });
+// The tampered ad: its playlist changed the Type 04, its segments are the legit ad's
+const tamperedAd = () => ad({ hand: { ...HAND, type04: CHANGED_04 }, segments: inSegments() });
+const TAMPERED = result({ type04: fact("type04", { id: CHANGED_04, signed: HAND.type04, match: false, inHand: false }) },
+                        { permission: "failed" });
+
+test("segments that carry the playlist's IDs change nothing: verified, no segment shown", () => {
+  const s = checked(LEGIT, ad({ segments: inSegments() }));
+  assert.equal(s.phase, "verified");
+  assert.ok(s.ids.every((r) => r.result === "Match" && r.segment === null));
+});
+
+test("no IDs in the segments (SSAI through MediaTailor) is not a failure", () => {
+  assert.equal(checked(LEGIT, ad()).phase, "verified");
+});
+
+test("the tampered ad: the row shows the ID its segments carry, the real one", () => {
+  const s = checked(TAMPERED, tamperedAd());
+  assert.equal(s.phase, "notVerified");
+  // "Not in HAND" wins, as without segments; the segments still show the real ID
+  assert.deepEqual(s.ids[2], { type: "type04", label: "Type 04", id: CHANGED_04, result: "Not in HAND",
+                               signed: null, segment: HAND.type04 });
+});
+
+test("only the segments disagree with the playlist: not verified, and the delivery changed an ID", () => {
+  const s = checked(LEGIT, ad({ segments: inSegments({ ...HAND, type02: "10.23/AAAA-AAAA-AAAA-AAAA-FFFF" }) }));
+  assert.equal(s.phase, "notVerified");
+  assert.equal(s.ids[1].result, "Differs");
+  assert.equal(s.ids[1].segment, "10.23/AAAA-AAAA-AAAA-AAAA-FFFF");
+  assert.equal(s.last.delivery.state, "changed");
+  assert.match(s.last.banner, /segments/);
+});
+
+test("an ID the playlist has and the segments don't is a disagreement", () => {
+  const { type04, ...two } = HAND;
+  const s = checked(LEGIT, ad({ segments: inSegments(two) }));
+  assert.equal(s.phase, "notVerified");
+  assert.equal(s.ids[2].segment, "Not in the segments");
+});
+
+test("segments that can't be read are a problem, not a failure", () => {
+  const s = checked(LEGIT, ad({ segments: { error: "not a version 1 payload" } }));
+  assert.equal(s.phase, "verified");
+  assert.ok(s.problems.some((p) => /segments/.test(p)));
+});
+
+test("the segments read after the check finished change the verdict of the ad playing", () => {
+  const a = ad({ hand: { ...HAND, type04: CHANGED_04 } });
+  const changedButSigned = result({ type04: fact("type04", { id: CHANGED_04, signed: CHANGED_04 }) });
+  let s = checked(changedButSigned, a);
+  assert.equal(s.phase, "verified");
+  a.segments = inSegments();
+  s = next(s, segmentsRead(a));
+  assert.equal(s.phase, "notVerified");
+  assert.equal(s.ids[2].segment, HAND.type04);
+});
+
+test("the segments read while the check runs show once it finishes", () => {
+  const a = ad();
+  let s = after(adStarted(a));
+  a.segments = inSegments({ ...HAND, type01: "10.23/AAAA-AAAA-AAAA-AAAA-FFFF" });
+  s = next(s, segmentsRead(a));
+  assert.equal(s.phase, "checking");
+  assert.ok(s.ids.every((r) => r.result === null));
+  s = next(s, checkFinished(a, LEGIT));
+  assert.equal(s.phase, "notVerified");
+});
+
+test("the segments of an ad that is not playing change nothing now", () => {
+  const playing = ad();
+  const other = ad({ segments: inSegments({ ...HAND, type01: "10.23/AAAA-AAAA-AAAA-AAAA-FFFF" }) });
+  const s = checked(LEGIT, playing);
+  assert.equal(next(s, segmentsRead(other)), s);
+});
+
+test("the tampered ad with its legit segments keeps the design's Not in HAND banner", () => {
+  const s = checked(TAMPERED, tamperedAd());
+  assert.equal(s.last.banner, "A talent ID in this ad does not exist in HAND, so it cannot be validated.");
+});
+
+test("a swap the segments also disagree with keeps the design's swapped banner", () => {
+  const swappedAd = ad({ hand: { ...HAND, type04: SIGNED_04 }, segments: inSegments() });
+  const swapped = result({ type04: fact("type04", { id: SIGNED_04, signed: HAND.type04, match: false }) });
+  const s = checked(swapped, swappedAd);
+  assert.equal(s.last.banner, "A talent ID in this stream exists in HAND, but it is not the one the producer signed.");
+});
+
+test("an ID the segments carry and the playlist doesn't is a row of its own that differs", () => {
+  const { type04, ...two } = HAND;
+  const noSignature = result({ type04: undefined }, { signature: "unknown" });
+  delete noSignature.ids.type04;
+  for (const t of ["type01", "type02"]) noSignature.ids[t] = fact(t, { match: null });
+  const s = checked(noSignature, ad({ hand: two, segments: inSegments() }));
+  assert.equal(s.phase, "notVerified");
+  assert.deepEqual(s.ids[2], { type: "type04", label: "Type 04", id: null, result: "Differs",
+                               signed: null, segment: HAND.type04 });
+});
+
+test("a swap plus a segment that disagrees on a signed ID: only the swap is counted as not signed", () => {
+  // Type 04 swapped in the playlist; the segments also disagree on Type 02,
+  // which is the signed one (review of #173)
+  const swappedAd = ad({ hand: { ...HAND, type04: SIGNED_04 },
+                         segments: inSegments({ ...HAND, type02: "10.23/AAAA-AAAA-AAAA-AAAA-FFFF" }) });
+  const s = checked(SWAPPED, swappedAd);
+  assert.deepEqual(results(s), ["Match", "Differs", "Differs"]);
+  assert.match(s.last.check.sentence, /^1 ID is not the one that was signed/);
+  assert.equal(s.last.delivery.sentence, "One ID was swapped on the way for another one that exists in HAND.");
+});
+
+test("an ID only the segments carry is not counted among the signed IDs", () => {
+  const { type04, ...two } = HAND;
+  const r = result();
+  delete r.ids.type04;
+  const s = checked(r, ad({ hand: two, segments: inSegments() }));
+  assert.equal(s.ids.length, 3);
+  assert.equal(s.last.count, 2);
 });

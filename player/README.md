@@ -26,6 +26,29 @@ MediaTailor's payload has one identifier, the Ad-ID. The HAND IDs are inside
 its `custom_vast_data`, a payload of the same shape that the ad server put in
 the VAST: the player decodes it and adds its identifiers to the list.
 
+### The IDs inside the segments
+
+The ad's segments carry the same payload too (#166, CONTRACTS.md contract
+3, "In the segments"): an ID3 `TXXX` frame named `X-AD-CREATIVE-SIGNALING`
+in every TS segment. hls.js demuxes it and fires `FRAG_PARSING_METADATA`
+with the frame; the player listens on the main player (SSAI) and on each
+interstitial asset's (SGAI). `id3.js` reads the frame and decodes it with
+`svta2053.js`, and `adreader.js` gives it to its ad as `ad.segments`: the
+asset's ad on SGAI, the main playlist's ad whose dates hold the fragment on
+SSAI (on SGAI too when an asset holds more than one, its first ad when the
+fragment has no date). Once per ad, from its first segment that has it;
+then `onSegments(ad)`.
+
+The DATERANGE stays the source of the IDs the page shows and checks. The
+segments' HAND IDs are compared with them, per HAND type (see "From the
+result to the page"; the Ad-ID and the EIDR are not compared): a disagreement is the tampered ad's case, where only the text
+playlist was edited and the video still carries the real IDs.
+
+| Path | IDs in the segments |
+|---|---|
+| SGAI | Yes: the ad's own TS segments, written by `ad-packaging/` |
+| SSAI | No: MediaTailor transcodes the ad and drops them (`ad-packaging/README.md`, "What we found"). The row compares nothing, and that is not a failure |
+
 Each ad is read once: per DATERANGE `ID` and `START-DATE`, in the main
 playlist or in one interstitial asset. Not per playlist URL, since a
 multi-variant stream (MediaTailor's output) loads one playlist per rendition.
@@ -194,16 +217,30 @@ scenario.
 
 ### From the result to the page
 
-**Each row** (`ids`: `{type, label, id, result, signed}`), first rule that
-applies. A known failure wins over a check that did not run:
+**Each row** (`ids`: `{type, label, id, result, signed, segment}`), first
+rule that applies. A known failure wins over a check that did not run:
 
 | `match` | `inHand` | Row |
 |---|---|---|
 | any | `false` | Not in HAND |
 | `false` | `true` or `null` | Differs, with the signed ID when the check knows it |
+| any | `true` or `null`, and the segments carry another ID | Differs |
 | `null` | `true` or `null` | Couldn't check |
 | `true` | `null` | Couldn't check |
 | `true` | `true` | Match |
+
+`segment` is the ID the ad's segments carry for that type when it is not
+the playlist's ("Not in the segments" if they carry none of that type), and
+null when they agree or no segment carried IDs. A type only the segments
+carry gets a row of its own, with no ID: "Differs". The panel shows it on a
+line of its own, "In the segments", whatever the row's result. Segments
+whose payload can't be read are a problem in `problems`, not a failure.
+Segments read after the check finished (`segmentsRead(ad)`) update the ad
+that is playing, on purpose: a verdict already shown (Verified, or Couldn't
+check) turns to Not verified if they disagree. It can happen on SGAI after a
+seek into the break, when the first fragment loads after the checks. A
+disagreement found late is still one, and the page never shows red before
+the checks finish.
 
 An ID the producer signed that the stream does not carry gets a row with no
 ID, "Differs" and the signed one. An ID of the ad the result says nothing
@@ -214,7 +251,7 @@ about is "Couldn't check".
 | Part | Values | Rule |
 |---|---|---|
 | `delivery.state` (milestone 2, steps 4 and 5) | `kept` | every `match` is true |
-| | `changed` | a `match` is false |
+| | `changed` | a `match` is false, or the segments carry another ID |
 | | `unknown` | neither: something was not compared |
 | `verdict`, also the phase (CR icon, banner, milestone 3, step 6) | `verified` | the signature is valid, every ID matches and is in HAND, and the permission is ok |
 | | `notVerified` | anything failed |
@@ -229,7 +266,9 @@ So the delivery and the check are two results: "Non-existent HAND ID" is
 (step 6: `text`, `note`, `chip`). Those of the three scenarios are the
 design's (#118, #119). Of several failures the sentences name the first one
 the checks meet: the signature, the comparison, the look-up in HAND, the
-permission.
+segments, the permission. The segments come after HAND so that the three
+scenarios keep the design's sentences when the segments disagree too (on
+SGAI the tampered ad's do).
 
 The state also passes on `signature`, `manifest` and `problems` for the
 panel, while the ad plays.

@@ -156,7 +156,7 @@
 <script type="module">
 import { journey } from "./journey.js";
 import { overlay } from "./overlay.js";
-import { adEnded, adStarted, checkFinished, next, panelToggled, reset, START } from "./pagestate.js";
+import { adEnded, adStarted, checkFinished, next, panelToggled, reset, segmentsRead, START } from "./pagestate.js";
 import { checkAd } from "./checks.js";
 import { createPlayer } from "./player.js";
 import { pickScenario, scenarioSources, selectors } from "./scenarios.js";
@@ -282,6 +282,12 @@ function drawRow(row) {
     const signed = el("div", "line signed");
     signed.append(el("span", "id", row.signed), el("span", "result", "Signed"));
     li.append(signed);
+  }
+  // The ID the ad's segments carry, when it is not the playlist's
+  if (row.segment) {
+    const segment = el("div", "line signed");
+    segment.append(el("span", "id", row.segment), el("span", "result", "In the segments"));
+    li.append(segment);
   }
   return li;
 }
@@ -480,6 +486,8 @@ const loading = (on) => { $("loader").hidden = !on; };
 $("video").addEventListener("loadeddata", () => loading(false));
 const player = createPlayer($("video"), {
   schemes: ids.svta2053.schemes, onRead, onAd, onAdEnd: () => dispatch(adEnded()), onEvent,
+  // The ad's segments carry IDs too: the page compares them with the playlist's
+  onSegments: (ad) => dispatch(segmentsRead(ad)),
   onFatal: () => loading(false),
 });
 showControls($("video"), player);

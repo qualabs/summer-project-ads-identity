@@ -12,7 +12,9 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import id3ts  # noqa: E402
 import package_ad  # noqa: E402
+from test_id3ts import PAYLOAD, tiny_ts  # noqa: E402
 
 FFMPEG_PLAYLIST = """#EXTM3U
 #EXT-X-VERSION:3
@@ -158,6 +160,63 @@ class WriteBridgeOutput(unittest.TestCase):
             self.assertEqual(sorted(p.relative_to(bridge_dir).as_posix() for p in bridge_dir.rglob("*.json")),
                              ["hand_ids.json", "legit/hand_ids.json", "svta2053.json", "tampered/hand_ids.json"])
         self.assertEqual(hand_ids["hand"], self.HAND)  # the legit IDs are not touched
+
+
+class TagSegments(unittest.TestCase):
+    def test_every_segment_of_the_playlist_carries_the_payload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "index.m3u8").write_text(FFMPEG_PLAYLIST)
+            for name in ("seg_000.ts", "seg_001.ts"):
+                (folder / name).write_bytes(tiny_ts())
+            self.assertEqual(package_ad.tag_segments(folder, PAYLOAD), 2)
+            for name in ("seg_000.ts", "seg_001.ts"):
+                self.assertEqual(id3ts.read((folder / name).read_bytes()), [PAYLOAD])
+
+    def test_a_missing_segment_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "index.m3u8").write_text(FFMPEG_PLAYLIST)
+            (folder / "seg_000.ts").write_bytes(tiny_ts())
+            with self.assertRaises(FileNotFoundError):
+                package_ad.tag_segments(folder, PAYLOAD)
+
+
+class PackageTagsTheSegments(unittest.TestCase):
+    """package() with the encode and c2patool replaced: no media, no tools."""
+
+    def test_the_segments_carry_the_payload_of_the_legit_playlist(self):
+        import types
+        from unittest import mock
+        legit_b64 = PAYLOAD
+
+        def fake_encode(src, out_dir):
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / "ad.mp4").write_bytes(b"mp4")
+            (out_dir / "index.m3u8").write_text(FFMPEG_PLAYLIST)
+            for name in ("seg_000.ts", "seg_001.ts"):
+                (out_dir / name).write_bytes(tiny_ts())
+
+        ids = json.loads((Path(package_ad.ROOT) / "ids.json").read_text(encoding="utf-8"))
+        hand = {"type01": "10.23/AAAA-AAAA-AAAA-AAAA-0001", "type02": "10.23/AAAA-AAAA-AAAA-AAAA-0002",
+                "type04": "10.23/AAAA-AAAA-AAAA-AAAA-0004"}
+        hand_ids = {"hand": hand, "source": {"file": "signed_ad.mp4", "sha256": "x"}}
+        attrs = {"DURATION": 8.0, "CLASS": "urn:svta:advertising-wg:ad-creative-signaling",
+                 package_ad.svta2053.ATTRIBUTE: legit_b64}
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(package_ad, "encode", fake_encode), \
+                mock.patch.object(package_ad, "write_manifest", lambda *a, **k: None):
+            out = Path(tmp)
+            args = types.SimpleNamespace(mezzanine="signed_ad.mp4", tamper="type04", ad_id="QLAB0000001H")
+            package_ad.package(args, ids, out, hand_ids, attrs, out / "QLAB0000001H.c2pa")
+            playlist = (out / "legit" / "index.m3u8").read_text()
+            self.assertIn(f'X-AD-CREATIVE-SIGNALING="{legit_b64}"', playlist)
+            for name in ("seg_000.ts", "seg_001.ts"):
+                self.assertEqual(id3ts.read((out / "legit" / name).read_bytes()), [legit_b64])
+            # the tampered playlist points at those same segments, with another payload
+            tampered = (out / "tampered" / "index.m3u8").read_text()
+            self.assertIn("../legit/seg_000.ts", tampered)
+            self.assertNotIn(f'X-AD-CREATIVE-SIGNALING="{legit_b64}"', tampered)
 
 
 if __name__ == "__main__":

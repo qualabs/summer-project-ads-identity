@@ -76,8 +76,10 @@ are in @CONTRACTS.md. They are common to the SSAI and SGAI paths.
 - Don't change a format in CONTRACTS.md unless the user asks for it.
 - If a change needs it, say so before making it, and update CONTRACTS.md in the
   same commit.
-- The player reads the HAND IDs only from the SVTA2053 `EXT-X-DATERANGE`,
-  whichever path the ad came through.
+- The player reads the HAND IDs from the SVTA2053 `EXT-X-DATERANGE`,
+  whichever path the ad came through. The ad's segments carry the same
+  payload as ID3 where the path keeps it (SGAI); the player compares the two
+  and flags a disagreement (contract 3, "In the segments").
 - The ad server builds the VAST from `hand_ids.json`. It never reads the video.
 - A missing bridge output means the ad must not be served, not that it is
   served without IDs.

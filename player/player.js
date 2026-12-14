@@ -15,6 +15,13 @@
 // interstitial ends (SGAI), or when playback runs through the end of the
 // ad's DATERANGE (SSAI, from the seek guard, which knows where the ad is).
 //
+// The IDs also travel inside the ad's segments (ad-packaging/id3ts.py): hls.js
+// hands each fragment's ID3 frames over on FRAG_PARSING_METADATA, from the
+// main player (SSAI) and from each interstitial asset's (SGAI), and
+// adreader.js gives them to their ad. onSegments(ad) says ad.segments was
+// read. On SSAI they are there only if MediaTailor keeps them
+// (ad-packaging/README.md).
+//
 // SSAI only: the ad is part of the video the player loads, so nothing in the
 // stream stops a seek over it. The player does (seekguard.js): the ad's
 // DATERANGE says where it is. In SGAI hls.js enforces X-RESTRICT="JUMP".
@@ -39,6 +46,7 @@ function readInterstitials(hls, reader, guard, event, onAdEnd) {
     event(`Interstitial asset player created for ${d.asset?.uri ?? "?"}`, "ad");
     d.player?.hls?.on(Hls.Events.LEVEL_LOADED, (_, { details }) =>
       reader.read(details, "interstitial asset (SGAI)", scope));
+    d.player?.hls?.on(Hls.Events.FRAG_PARSING_METADATA, (_, m) => readMetadata(reader, m, scope));
   });
   hls.on(Hls.Events.INTERSTITIAL_STARTED, () => { guard.setInterstitial(true); event("Interstitial started", "ad"); });
   // The ad of one asset is on screen: its IDs can be shown now
@@ -48,6 +56,12 @@ function readInterstitials(hls, reader, guard, event, onAdEnd) {
     event("Interstitial ended, back to content");
     onAdEnd();
   });
+}
+
+// The ID3 frames of one fragment, with the fragment's date if it has one
+const fragmentDate = (frag) => (Number.isFinite(frag?.programDateTime) ? new Date(frag.programDateTime) : null);
+function readMetadata(reader, { samples, frag }, scope) {
+  if (samples?.length) reader.readSegments(samples, scope, fragmentDate(frag));
 }
 
 // The cues of an ad's DATERANGE that playback has just reached
@@ -76,10 +90,11 @@ function watchCues(video, event) {
 // interstitial replaces nothing
 const replacedBy = (e) => ({ start: e.startTime, end: e.startTime + (Number.isFinite(e.resumeOffset) ? Math.max(0, e.resumeOffset) : 0) });
 
-export function createPlayer(video, { schemes, onRead, onAd, onAdEnd = () => {}, onEvent = () => {}, onFatal = () => {} }) {
+export function createPlayer(video, { schemes, onRead, onAd, onSegments = () => {}, onAdEnd = () => {},
+                                      onEvent = () => {}, onFatal = () => {} }) {
   // SSAI: the ads of the main playlist can't be seeked over
   const guard = guardSeeks(video, onEvent, onAdEnd);
-  const reader = createAdReader({ schemes, onRead, onAd, onEvent, onMainAd: guard.addBreak });
+  const reader = createAdReader({ schemes, onRead, onAd, onEvent, onSegments, onMainAd: guard.addBreak });
 
   // The page changes stream without reloading, so one player loads one
   // stream after another. Each stream gets an hls.js of its own: one that is
@@ -100,6 +115,7 @@ export function createPlayer(video, { schemes, onRead, onAd, onAdEnd = () => {},
 
     // SSAI (or an ad playlist loaded directly): the DATERANGE is in this playlist
     h.on(Hls.Events.LEVEL_LOADED, (_, { details }) => reader.read(details, "main playlist", MAIN));
+    h.on(Hls.Events.FRAG_PARSING_METADATA, (_, m) => readMetadata(reader, m, MAIN));
     readInterstitials(h, reader, guard, onEvent, onAdEnd);
     h.on(Hls.Events.ERROR, (_, d) => {
       if (!d.fatal) return;

@@ -55,9 +55,12 @@ HAND IDs come only from the C2PA manifest, never from the repository.
 
 ### Who reads what
 
-- The player takes the HAND IDs only from the SVTA2053 `EXT-X-DATERANGE`,
-  whichever path the ad came through. Reading them from the VAST, a JSON file,
-  a query string or a constant is **must fix**.
+- The player takes the HAND IDs it shows and checks only from the SVTA2053
+  `EXT-X-DATERANGE`, whichever path the ad came through. The ad's segments
+  may carry the same payload as ID3 (contract 3, "In the segments"): the
+  player compares them with the playlist's, it never shows or checks them in
+  their place. Reading the IDs from the VAST, a JSON file, a query string or
+  a constant is **must fix**.
 - The ad server builds the VAST from `hand_ids.json`. It never opens the
   video.
 - A missing bridge output means the ad is not served. Code that serves it

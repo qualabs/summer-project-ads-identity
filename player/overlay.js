@@ -73,10 +73,11 @@ function manifestValue(signature, value, format = (v) => v) {
 const rowTone = (result) => (result === MATCH ? "ok" : result === COULDNT_CHECK ? "neutral" : "bad");
 
 // Each ID is a link to its HAND record. An ID the producer signed that the
-// stream does not carry has none.
-const row = ({ label, id, result, signed }) => ({
+// stream does not carry has none. segment: the ID the ad's segments carry
+// when it is not the playlist's (pagestate.js), or null.
+const row = ({ label, id, result, signed, segment }) => ({
   label, id: id ?? "Not in the stream", href: id ? `https://doi.org/${id}` : null,
-  result, tone: rowTone(result), signed,
+  result, tone: rowTone(result), signed, segment,
 });
 
 function panel(state) {
