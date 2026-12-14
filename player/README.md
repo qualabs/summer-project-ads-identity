@@ -682,6 +682,30 @@ manifest with the test playlists' IDs and put it there (`c2patool <any mp4>
 node --test player/test/*.test.mjs
 ```
 
+The signer cases (#162) check what those unit tests can't: that the real
+c2pa-web still gives the codes they stand in for. Run them again when
+c2pa-web or the trust anchors change. `make_signer_cases.py` signs a 1 s clip
+once per signer and writes each detached manifest to `out/signer-cases/`;
+`test/signer-cases.html` reads them with `signature.js` and says, per case,
+whether the check agrees with what the case expects:
+
+```bash
+python player/test/make_signer_cases.py                       # another CA, copied names
+python player/test/make_signer_cases.py --ca <demo CA folder>  # also the producer and the expired ones
+python -m http.server 8090 --bind ::1
+```
+
+Open `http://localhost:8090/player/test/signer-cases.html`. The expired
+cases say "not expired yet" until about two minutes after the script ran;
+reload then. It needs `openssl`, `c2patool` and `ffmpeg`. Without `--ca` it
+needs no key of the demo CA. With it, the demo CA folder (outside the
+repository: the script refuses one inside it) gives the producer certificate
+and its key, and the intermediate CA issues one certificate valid for three
+minutes. Every key the script makes is deleted once its case is signed, and
+the CA's own keys are read in place, never copied. The time-stamped cases
+send a hash of the signature to DigiCert's public time stamp authority
+(`--tsa` for another, `--no-tsa` to skip them).
+
 `player.js` itself has none: it needs hls.js and a video. It is checked in
 the browser with the three test playlists above. Neither has the page's own
 script in `index.html`, which only draws what `scenarios.js`, `overlay.js`,
@@ -916,9 +940,11 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
 - **Signers the player must refuse** (#162, 14 December 2026). A 1 s clip
   with placeholder IDs, signed once per signer with c2patool 0.27.22; each
   detached manifest read in the browser by `signature.js` (c2pa-web 0.17.1,
-  `trustanchors.js` as the only anchor). The test certificates and their
-  keys were made for this and are not in the repository; the codes are in
-  `test/signature.test.mjs`.
+  `trustanchors.js` as the only anchor). `test/make_signer_cases.py` and
+  `test/signer-cases.html` make and read them again ("How to run"); the
+  codes are in `test/signature.test.mjs`. The script makes neither of the
+  last row's certificates: c2patool would not sign with them, and one valid
+  in 2030 from the demo CA is better not issued at all.
 
   | Signer | c2pa-web gives | The check |
   |---|---|---|
