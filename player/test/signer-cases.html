@@ -53,7 +53,9 @@
     if (cls) td.className = cls;
     return td;
   };
-  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  // The same codes, in any order
+  const sorted = (codes) => [...codes].sort().join("\n");
+  const same = (a, b) => sorted(a) === sorted(b);
   const time = (iso) => new Date(iso).toLocaleTimeString();
 
   // One case: what c2pa-web says, what the check makes of it, and whether
@@ -65,7 +67,8 @@
     const r = await checkSignature({ adId: c.name, hand: HAND }, { base: BASE, read });
     const codes = (store?.validation_results?.activeManifest?.failure ?? []).map((s) => s.code);
     const problems = r.signature?.problems ?? [];
-    const early = Boolean(c.readAfter) && Date.now() < Date.parse(c.readAfter);
+    // "Not expired yet" only for a manifest that was read: an error shows as one
+    const early = r.ok !== null && Boolean(c.readAfter) && Date.now() < Date.parse(c.readAfter);
     const idsOk = c.expect.length ? r.match?.ok === null : r.match?.ok === true;
     const agrees = r.ok !== null && same(problems, c.expect) && idsOk;
     const check = r.ok === null ? `Couldn't check: ${r.error}`

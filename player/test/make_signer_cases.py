@@ -23,10 +23,11 @@ uploaded):
   python player/test/make_signer_cases.py --ca <demo CA folder> --no-tsa
 
 The keys:
-- Every key it makes is deleted once its case is signed: work/ keeps only
-  certificates.
+- Every key it makes is deleted once its case is signed, and whatever is
+  left if a step fails or the run is stopped: work/ keeps only certificates.
 - The demo producer and intermediate keys are read where they are, in the CA
-  folder, and never copied. The CA folder must be outside the repository.
+  folder, and never copied. The CA folder must be outside the repository
+  (this checkout and, from a worktree, the main one).
 - From the demo intermediate CA it issues only the expired certificate:
   valid from a minute ago for three minutes, with a random serial (the CA's
   serial files are not touched). Nothing valid in the future is issued.
@@ -36,7 +37,8 @@ The keys:
 The time-stamped cases send a hash of the signature to the time stamp
 authority (--tsa, DigiCert's public one by default); --no-tsa skips them.
 
-Needs openssl (with -not_before/-not_after for --ca), c2patool and ffmpeg.
+Needs openssl (for --ca, one whose x509 has -not_before/-not_after: the
+script checks), c2patool and ffmpeg.
 """
 
 import argparse
@@ -89,8 +91,15 @@ UNTRUSTED = ["signingCredential.untrusted"]
 EXPIRED = ["signingCredential.untrusted", "signingCredential.expired"]
 
 
+def call(*args):
+    try:
+        return subprocess.run([str(a) for a in args], capture_output=True, text=True)
+    except FileNotFoundError:
+        sys.exit(f"{args[0]} is not on the PATH")
+
+
 def run(*args):
-    r = subprocess.run([str(a) for a in args], capture_output=True, text=True)
+    r = call(*args)
     if r.returncode:
         last = (r.stderr or r.stdout).strip().splitlines()[-1:] or ["no output"]
         sys.exit(f"{Path(str(args[0])).name} failed: {last[0]}")
@@ -168,20 +177,81 @@ def sign(name, clip, cert_chain, signer_key, tsa=None):
     print(f"{name}: signed")
 
 
+def checkouts():
+    """This checkout and, run from a worktree, the main one."""
+    roots = {ROOT}
+    try:
+        r = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           capture_output=True, text=True)
+    except FileNotFoundError:  # no git: this checkout is all there is to check
+        return roots
+    if r.returncode == 0 and r.stdout.strip():
+        roots.add(Path(r.stdout.strip()).resolve().parent)
+    return roots
+
+
 def demo_ca(folder):
     ca = folder.resolve()
-    if ca == ROOT or ROOT in ca.parents:
+    if any(ca == root or root in ca.parents for root in checkouts()):
         sys.exit("the CA folder is inside the repository: its keys must never be there")
     for f in ("public/signer_chain.pem", "public/intermediate.pem", "private/signer.key", "private/intermediate.key"):
         if not (ca / f).is_file():
             sys.exit(f"not a demo CA folder: no {f} in {ca}")
-    if "-not_after" not in run("openssl", "x509", "-help"):
-        sys.exit("this openssl has no -not_before/-not_after, needed for the expired certificate")
+    # The help is read whatever its exit code, so an openssl without these
+    # options gets this message, not "openssl failed"
+    help_ = call("openssl", "x509", "-help")
+    if "-not_after" not in help_.stdout + help_.stderr:
+        sys.exit("this openssl's x509 has no -not_before/-not_after, needed for the expired certificate")
     return ca
 
 
 def utc(t):
     return t.strftime("%Y%m%d%H%M%SZ")
+
+
+def make_cases(work, clip, ext, ca, tsa):
+    """Signs every case; returns the cases for cases.json and, with the demo
+    CA, when the expired ones can be read (None without it)."""
+    cases = []
+
+    def case(name, signer, expect, read_after=None):
+        cases.append({"name": name, "signer": signer, "expect": expect, "readAfter": read_after})
+
+    for name, base, prefix, signer in [
+        ("other-ca", OTHER, "Other Demo", "A chain from another CA"),
+        ("copied-names", DEMO, "Qualabs Demo", "Another CA with the demo CA's names, its own keys"),
+    ]:
+        d = work / name
+        sign(name, clip, *chain_of_own(d, base, prefix, ext))
+        drop_keys(d)
+        case(name, signer, UNTRUSTED)
+
+    if not ca:
+        return cases, None
+
+    producer = (ca / "public" / "signer_chain.pem", ca / "private" / "signer.key")
+    sign("producer", clip, *producer)
+    case("producer", "The demo producer certificate (control)", [])
+    if tsa:
+        sign("producer-timestamped", clip, *producer, tsa=tsa)
+        case("producer-timestamped", "The demo producer certificate, with a time stamp", [])
+
+    d = work / "expired"
+    d.mkdir(parents=True)
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    ends = now - timedelta(minutes=1) + EXPIRED_FOR
+    cert = issue(d, "signer", f"{DEMO}/CN=Qualabs Demo Producer (expires {ends:%H:%M} UTC)",
+                 ca / "public" / "intermediate.pem", ca / "private" / "intermediate.key", "signer", ext,
+                 ["-not_before", utc(now - timedelta(minutes=1)), "-not_after", utc(ends)])
+    expired = (chain(d, cert, ca / "public" / "intermediate.pem"), d / "signer.key")
+    read_after = (ends + timedelta(seconds=5)).isoformat().replace("+00:00", "Z")
+    sign("expired", clip, *expired)
+    case("expired", "From the demo intermediate CA for 3 minutes, read after it expired", EXPIRED, read_after)
+    if tsa:
+        sign("expired-timestamped", clip, *expired, tsa=tsa)
+        case("expired-timestamped", "The same expired certificate, with a time stamp", EXPIRED, read_after)
+    drop_keys(d)
+    return cases, read_after
 
 
 def main():
@@ -203,54 +273,20 @@ def main():
     run("ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=25",
         "-t", "1", "-pix_fmt", "yuv420p", clip)
 
-    cases = []
-
-    def case(name, signer, expect, read_after=None):
-        cases.append({"name": name, "signer": signer, "expect": expect, "readAfter": read_after})
-
-    for name, base, prefix, signer in [
-        ("other-ca", OTHER, "Other Demo", "A chain from another CA"),
-        ("copied-names", DEMO, "Qualabs Demo", "Another CA with the demo CA's names, its own keys"),
-    ]:
-        d = work / name
-        sign(name, clip, *chain_of_own(d, base, prefix, ext))
-        drop_keys(d)
-        case(name, signer, UNTRUSTED)
-
-    if ca:
-        producer = (ca / "public" / "signer_chain.pem", ca / "private" / "signer.key")
-        sign("producer", clip, *producer)
-        case("producer", "The demo producer certificate (control)", [])
-        if tsa:
-            sign("producer-timestamped", clip, *producer, tsa=tsa)
-            case("producer-timestamped", "The demo producer certificate, with a time stamp", [])
-
-        d = work / "expired"
-        d.mkdir(parents=True)
-        now = datetime.now(timezone.utc).replace(microsecond=0)
-        ends = now - timedelta(minutes=1) + EXPIRED_FOR
-        cert = issue(d, "signer", f"{DEMO}/CN=Qualabs Demo Producer (expires {ends:%H:%M} UTC)",
-                     ca / "public" / "intermediate.pem", ca / "private" / "intermediate.key", "signer", ext,
-                     ["-not_before", utc(now - timedelta(minutes=1)), "-not_after", utc(ends)])
-        expired = (chain(d, cert, ca / "public" / "intermediate.pem"), d / "signer.key")
-        read_after = (ends + timedelta(seconds=5)).isoformat().replace("+00:00", "Z")
-        sign("expired", clip, *expired)
-        case("expired", "From the demo intermediate CA for 3 minutes, read after it expired", EXPIRED, read_after)
-        if tsa:
-            sign("expired-timestamped", clip, *expired, tsa=tsa)
-            case("expired-timestamped", "The same expired certificate, with a time stamp", EXPIRED, read_after)
-        drop_keys(d)
-
-    left = list(work.rglob("*.key"))
-    if left:
-        sys.exit(f"keys left in {work}: {', '.join(str(k) for k in left)}")
+    try:
+        cases, read_after = make_cases(work, clip, ext, ca, tsa)
+    finally:
+        # Also when a step failed or the run was stopped: no key it made stays.
+        # The demo CA's own keys are never under work/.
+        for k in work.rglob("*.key"):
+            k.unlink()
     (OUT / "cases.json").write_text(json.dumps({
         "made": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
         "c2patool": run("c2patool", "--version").strip(),
         "cases": cases,
     }, indent=2))
     print(f"wrote {OUT / 'cases.json'} ({len(cases)} cases)")
-    if ca:
+    if read_after:
         print(f"read the expired cases after {read_after}")
 
 

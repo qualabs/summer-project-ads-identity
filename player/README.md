@@ -697,12 +697,15 @@ python -m http.server 8090 --bind ::1
 
 Open `http://localhost:8090/player/test/signer-cases.html`. The expired
 cases say "not expired yet" until about two minutes after the script ran;
-reload then. It needs `openssl`, `c2patool` and `ffmpeg`. Without `--ca` it
-needs no key of the demo CA. With it, the demo CA folder (outside the
-repository: the script refuses one inside it) gives the producer certificate
-and its key, and the intermediate CA issues one certificate valid for three
+reload then. It needs `openssl`, `c2patool` and `ffmpeg`; for `--ca`, an
+`openssl` whose `x509` has `-not_before` and `-not_after` (the script
+checks). Without `--ca` it needs no key of the demo CA. With it, the demo CA
+folder (outside the repository: the script refuses one inside this checkout
+or, from a worktree, the main one) gives the producer certificate and its
+key, and the intermediate CA issues one certificate valid for three
 minutes. Every key the script makes is deleted once its case is signed, and
-the CA's own keys are read in place, never copied. The time-stamped cases
+any left if a step fails or the run is stopped; the CA's own keys are read
+in place, never copied. The time-stamped cases
 send a hash of the signature to DigiCert's public time stamp authority
 (`--tsa` for another, `--no-tsa` to skip them).
 
