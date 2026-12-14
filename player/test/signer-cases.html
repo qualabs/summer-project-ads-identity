@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signer cases (#162)</title>
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 0; padding: 24px 16px; color: #1d2527; background: #fff; }
+  main { max-width: 1100px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 8px; }
+  p { max-width: 70ch; }
+  .wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; min-width: 760px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid #d6dfe1; }
+  th { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: #4b5a5e; }
+  code, .codes { font: 13px/1.4 ui-monospace, Consolas, monospace; }
+  .codes { white-space: pre-line; }
+  .yes { color: #0b6e54; font-weight: 600; }
+  .no { color: #b3261e; font-weight: 600; }
+  .wait { color: #7a5c00; font-weight: 600; }
+</style>
+<main>
+  <h1>Signer cases (#162)</h1>
+  <p>
+    Each case's detached manifest, written by <code>make_signer_cases.py</code> in
+    <code>out/signer-cases/</code>, read by the player's own <code>signature.js</code>:
+    c2pa-web, with <code>trustanchors.js</code> as the only trust anchor.
+    "Agrees" compares what the check said with what the case expects.
+  </p>
+  <p id="status">Reading…</p>
+  <div class="wrap">
+    <table id="table" hidden>
+      <thead>
+        <tr><th>Case</th><th>Signer</th><th>c2pa-web failures</th><th>The check</th><th>Expected</th><th>Agrees</th></tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+</main>
+<script type="module">
+  import { C2PA_WEB_VERSION, checkSignature, readStore } from "../signature.js";
+
+  // Served from the repository root: out/ is two levels up
+  const BASE = "../../out/signer-cases";
+  const HAND = {
+    type01: "10.23/AAAA-0000-0000-0000-0001",
+    type02: "10.23/AAAA-0000-0000-0000-0002",
+    type04: "10.23/AAAA-0000-0000-0000-0004",
+  };
+  const $ = (id) => document.getElementById(id);
+  const cell = (text, cls) => {
+    const td = document.createElement("td");
+    td.textContent = text;
+    if (cls) td.className = cls;
+    return td;
+  };
+  // The same codes, in any order
+  const sorted = (codes) => [...codes].sort().join("\n");
+  const same = (a, b) => sorted(a) === sorted(b);
+  const time = (iso) => new Date(iso).toLocaleTimeString();
+
+  // One case: what c2pa-web says, what the check makes of it, and whether
+  // that is what the case expects (its problems, and the IDs compared only
+  // when the signature passes)
+  async function readCase(c) {
+    let store = null;
+    const read = async (bytes) => (store = await readStore(bytes));
+    const r = await checkSignature({ adId: c.name, hand: HAND }, { base: BASE, read });
+    const codes = (store?.validation_results?.activeManifest?.failure ?? []).map((s) => s.code);
+    const problems = r.signature?.problems ?? [];
+    // "Not expired yet" only for a manifest that was read: an error shows as one
+    const early = r.ok !== null && Boolean(c.readAfter) && Date.now() < Date.parse(c.readAfter);
+    const idsOk = c.expect.length ? r.match?.ok === null : r.match?.ok === true;
+    const agrees = r.ok !== null && same(problems, c.expect) && idsOk;
+    const check = r.ok === null ? `Couldn't check: ${r.error}`
+      : r.signature.ok ? `Passes; IDs ${r.match.ok ? "match" : "differ"}`
+      : `Fails: ${problems.join(", ")}; IDs not compared`;
+    return { name: c.name, codes, problems, check, agrees, early, readAfter: c.readAfter,
+             expect: c.expect, signer: c.signer };
+  }
+
+  function row(c) {
+    const tr = document.createElement("tr");
+    const verdict = c.early ? [`Not expired yet: reload after ${time(c.readAfter)}`, "wait"]
+      : c.agrees ? ["Yes", "yes"] : ["No", "no"];
+    tr.append(
+      cell(c.name, "codes"), cell(c.signer), cell(c.codes.join("\n") || "none", "codes"), cell(c.check),
+      cell(c.expect.length ? `Fails: ${c.expect.join(", ")}` : "Passes; IDs match"), cell(...verdict),
+    );
+    return tr;
+  }
+
+  try {
+    const res = await fetch(`${BASE}/cases.json`, { cache: "no-store" });
+    if (!res.ok) throw new Error(`no ${BASE}/cases.json (${res.status}): run player/test/make_signer_cases.py`);
+    const { made, c2patool, cases } = await res.json();
+    const results = [];
+    for (const c of cases) results.push(await readCase(c));
+    $("rows").replaceChildren(...results.map(row));
+    $("table").hidden = false;
+    const ready = results.filter((r) => !r.early);
+    $("status").textContent = `c2pa-web ${C2PA_WEB_VERSION}; cases made ${made} with ${c2patool}. `
+      + `${ready.filter((r) => r.agrees).length} of ${ready.length} agree`
+      + (ready.length < results.length ? `, ${results.length - ready.length} not expired yet.` : ".");
+    window.results = { c2paWeb: C2PA_WEB_VERSION, now: new Date().toISOString(), results };
+  } catch (e) {
+    $("status").textContent = String(e.message ?? e);
+    window.results = { error: String(e) };
+  }
+</script>
+</html>

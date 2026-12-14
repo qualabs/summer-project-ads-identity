@@ -462,7 +462,10 @@ contract 4):
    hash is of the mezzanine, and the player only has the detached manifest).
    The root CA is the only trust anchor (`trustanchors.js`): a manifest
    signed with any other certificate, the c2patool test one too, fails as
-   `signingCredential.untrusted`.
+   `signingCredential.untrusted`. So does one signed with a certificate of
+   the demo CA that has expired, even with a time stamp:
+   `signingCredential.expired` and `signingCredential.untrusted` (#162,
+   "Signer certificates over time" below).
 2. **The IDs**: the Type 01, 02 and 04 of the manifest's
    `org.hand-id.identity` assertion are the ones the stream carried, no more
    and no fewer. Only if the signature passed; otherwise "not compared".
@@ -482,6 +485,34 @@ signature's time. The signature carries no time (signed with no timestamp
 authority), so "Issued on" is null for the signed ad today. It starts in
 `onRead`, like the permission check, and its result goes into the result per
 ID.
+
+### Signer certificates over time, and with many sources (#162)
+
+The demo has one signer and one trust anchor. What it would take beyond that,
+from what the signer tests showed ("What we found"):
+
+- **Expiry.** A manifest signed with a certificate that has expired fails in
+  c2pa-web 0.17.1, with or without a time stamp. The ad's manifest is signed
+  with the demo producer certificate, valid until 6 December 2028 (the
+  intermediate CA until 6 December 2031, the root until 4 December 2036).
+  Before that day it has to be signed again with a new producer certificate,
+  or the legitimate ad shows "Not valid". A producer with a catalogue of
+  signed ads signs all of them again at each renewal, unless the reader
+  accepts a time stamp from before the expiry, which c2pa-web 0.17.1 did not.
+- **Many sources.** The player trusts only the roots in `trustanchors.js`. A
+  distributor that receives ads from many producers needs the root of every
+  CA they sign with, and a new player release each time one is added or
+  removed, or a common trust list that all of them chain to.
+- **Revocation.** The demo CA's certificates name no CRL or OCSP responder,
+  and the player asks none: a leaked producer key signs manifests that pass
+  until its certificate expires.
+- **The keys.** The demo's producer and CA keys are plain key files. A
+  producer signing at volume would keep its key in an HSM or a cloud KMS,
+  and a CA that issues certificates to others needs a process for who gets
+  one.
+
+The panel says only "Not valid" when the signature fails: it does not tell an
+expired signer from one the player doesn't know.
 
 ## The result per ID
 
@@ -650,6 +681,33 @@ manifest with the test playlists' IDs and put it there (`c2patool <any mp4>
 ```bash
 node --test player/test/*.test.mjs
 ```
+
+The signer cases (#162) check what those unit tests can't: that the real
+c2pa-web still gives the codes they stand in for. Run them again when
+c2pa-web or the trust anchors change. `make_signer_cases.py` signs a 1 s clip
+once per signer and writes each detached manifest to `out/signer-cases/`;
+`test/signer-cases.html` reads them with `signature.js` and says, per case,
+whether the check agrees with what the case expects:
+
+```bash
+python player/test/make_signer_cases.py                       # another CA, copied names
+python player/test/make_signer_cases.py --ca <demo CA folder>  # also the producer and the expired ones
+python -m http.server 8090 --bind ::1
+```
+
+Open `http://localhost:8090/player/test/signer-cases.html`. The expired
+cases say "not expired yet" until about two minutes after the script ran;
+reload then. It needs `openssl`, `c2patool` and `ffmpeg`; for `--ca`, an
+`openssl` whose `x509` has `-not_before` and `-not_after` (the script
+checks). Without `--ca` it needs no key of the demo CA. With it, the demo CA
+folder (outside the repository: the script refuses one inside this checkout
+or, from a worktree, the main one) gives the producer certificate and its
+key, and the intermediate CA issues one certificate valid for three
+minutes. Every key the script makes is deleted once its case is signed, and
+any left if a step fails or the run is stopped; the CA's own keys are read
+in place, never copied. The time-stamped cases
+send a hash of the signature to DigiCert's public time stamp authority
+(`--tsa` for another, `--no-tsa` to skip them).
 
 `player.js` itself has none: it needs hls.js and a video. It is checked in
 the browser with the three test playlists above. Neither has the page's own
@@ -882,3 +940,29 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   real streams, legit and tampered, with the manifest published: the deployed
   ad playlist sends no CORS header to `localhost`, so SGAI doesn't play there,
   and the manifest isn't uploaded until `upload.sh media` runs.
+- **Signers the player must refuse** (#162, 14 December 2026). A 1 s clip
+  with placeholder IDs, signed once per signer with c2patool 0.27.22; each
+  detached manifest read in the browser by `signature.js` (c2pa-web 0.17.1,
+  `trustanchors.js` as the only anchor). `test/make_signer_cases.py` and
+  `test/signer-cases.html` make and read them again ("How to run"); the
+  codes are in `test/signature.test.mjs`. The script makes neither of the
+  last row's certificates: c2patool would not sign with them, and one valid
+  in 2030 from the demo CA is better not issued at all.
+
+  | Signer | c2pa-web gives | The check |
+  |---|---|---|
+  | The demo producer certificate (control) | `signingCredential.trusted`; only `assertion.bmffHash.mismatch` fails | Passes |
+  | A chain from another CA | `signingCredential.untrusted` | Fails, the IDs not compared |
+  | Another CA with the demo CA's names (O=Qualabs, the same CNs), other keys | `signingCredential.untrusted` | Fails. The manifest's issuer is "Qualabs", but the panel shows "Signature not valid" in its place (`overlay.js`) |
+  | Issued by the demo intermediate CA for three minutes, signed while valid, read after | `signingCredential.untrusted`, `signingCredential.expired` | Fails. Read before it expired, it passed |
+  | The same with an RFC 3161 time stamp (DigiCert's TSA) | `timeStamp.validated`, and still `untrusted` and `expired` | Fails |
+  | Valid only from 2030, or only in 2025 | Nothing: c2patool won't sign, "the certificate was not valid at time of signing" | Not tried |
+
+  c2patool reads the expired ones differently: it keeps
+  `signingCredential.trusted` and adds `signingCredential.expired`. Both
+  refuse them. **Not tried:** a certificate that is not valid yet when the
+  player reads it (it needs the reader's clock set back, or a tool that
+  signs without that check; changing `Date` in the page does not reach
+  c2pa-web), revocation (the demo CA publishes none), and the time stamp
+  authority in the trust list. The panel with these signers was not seen on
+  the page: the `overlay.js` behaviour is from its unit tests.
