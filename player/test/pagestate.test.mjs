@@ -603,3 +603,23 @@ test("an ID the segments carry and the playlist doesn't is a row of its own that
   assert.deepEqual(s.ids[2], { type: "type04", label: "Type 04", id: null, result: "Differs",
                                signed: null, segment: HAND.type04 });
 });
+
+test("a swap plus a segment that disagrees on a signed ID: only the swap is counted as not signed", () => {
+  // Type 04 swapped in the playlist; the segments also disagree on Type 02,
+  // which is the signed one (review of #173)
+  const swappedAd = ad({ hand: { ...HAND, type04: SIGNED_04 },
+                         segments: inSegments({ ...HAND, type02: "10.23/AAAA-AAAA-AAAA-AAAA-FFFF" }) });
+  const s = checked(SWAPPED, swappedAd);
+  assert.deepEqual(results(s), ["Match", "Differs", "Differs"]);
+  assert.match(s.last.check.sentence, /^1 ID is not the one that was signed/);
+  assert.equal(s.last.delivery.sentence, "One ID was swapped on the way for another one that exists in HAND.");
+});
+
+test("an ID only the segments carry is not counted among the signed IDs", () => {
+  const { type04, ...two } = HAND;
+  const r = result();
+  delete r.ids.type04;
+  const s = checked(r, ad({ hand: two, segments: inSegments() }));
+  assert.equal(s.ids.length, 3);
+  assert.equal(s.last.count, 2);
+});

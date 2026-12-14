@@ -35,12 +35,13 @@ with the frame; the player listens on the main player (SSAI) and on each
 interstitial asset's (SGAI). `id3.js` reads the frame and decodes it with
 `svta2053.js`, and `adreader.js` gives it to its ad as `ad.segments`: the
 asset's ad on SGAI, the main playlist's ad whose dates hold the fragment on
-SSAI. Once per ad, from its first segment that has it; then
-`onSegments(ad)`.
+SSAI (on SGAI too when an asset holds more than one, its first ad when the
+fragment has no date). Once per ad, from its first segment that has it;
+then `onSegments(ad)`.
 
 The DATERANGE stays the source of the IDs the page shows and checks. The
-segments' IDs are compared with them, per type (see "From the result to the
-page"): a disagreement is the tampered ad's case, where only the text
+segments' HAND IDs are compared with them, per HAND type (see "From the
+result to the page"; the Ad-ID and the EIDR are not compared): a disagreement is the tampered ad's case, where only the text
 playlist was edited and the video still carries the real IDs.
 
 | Path | IDs in the segments |
@@ -235,7 +236,11 @@ carry gets a row of its own, with no ID: "Differs". The panel shows it on a
 line of its own, "In the segments", whatever the row's result. Segments
 whose payload can't be read are a problem in `problems`, not a failure.
 Segments read after the check finished (`segmentsRead(ad)`) update the ad
-that is playing.
+that is playing, on purpose: a verdict already shown (Verified, or Couldn't
+check) turns to Not verified if they disagree. It can happen on SGAI after a
+seek into the break, when the first fragment loads after the checks. A
+disagreement found late is still one, and the page never shows red before
+the checks finish.
 
 An ID the producer signed that the stream does not carry gets a row with no
 ID, "Differs" and the signed one. An ID of the ad the result says nothing

@@ -130,13 +130,14 @@ function playbackAt(s, now) {
   s.current = at;
 }
 
-// The ad of `scope` a fragment belongs to. An interstitial asset is one ad.
-// The main playlist (SSAI) may have several: the one whose dates hold the
-// fragment's EXT-X-PROGRAM-DATE-TIME.
+// The ad of `scope` a fragment belongs to: the one whose dates hold the
+// fragment's EXT-X-PROGRAM-DATE-TIME. An interstitial asset is one ad
+// (contract 3), so a fragment with no date there goes to its first ad; in
+// the main playlist (SSAI) it is nobody's.
 function adOf(s, scope, at) {
   const ads = s.ads.get(scope) || [];
-  if (scope !== MAIN) return ads[0];
-  return at instanceof Date ? ads.find(inside(at)) : undefined;
+  const dated = at instanceof Date ? ads.find(inside(at)) : undefined;
+  return scope === MAIN ? dated : dated ?? ads[0];
 }
 
 function readSegments(s, samples, scope, at) {

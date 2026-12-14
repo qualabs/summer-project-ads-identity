@@ -416,3 +416,11 @@ test("a new stream forgets the segments' ads", () => {
   r.readSegments([id3Sample(IDS)], "asset|b1|a1", null);
   assert.deepEqual(segs, []);
 });
+
+test("SGAI: an asset with two ads gives the segments to the one whose dates hold the fragment", () => {
+  const { r, segs } = segmentReader();
+  r.read(playlist(dateRange(), dateRange({ id: "ad-2", startDate: AT(40), attr: { [ATTRIBUTE]: OTHER } })),
+         "interstitial asset (SGAI)", "asset|b1|a1");
+  r.readSegments([id3Sample(OTHER)], "asset|b1|a1", AT(44));
+  assert.equal(segs[0].id, "ad-2");
+});

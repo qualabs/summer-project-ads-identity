@@ -116,7 +116,8 @@ function facts(ad, result) {
   const all = [...new Set([...types(ad), ...Object.keys(said), ...carried])].sort();
   return all.map((type) => {
     const id = ad.hand?.[type] ?? null;
-    return { signed: null, match: null, inHand: null, ...said[type], type, id, segment: segmentOf(ad, type, id) };
+    return { signed: null, match: null, inHand: null, ...said[type], type, id, segment: segmentOf(ad, type, id),
+             onlyInSegments: id === null && !(type in said) };
   });
 }
 
@@ -182,9 +183,12 @@ function change(changed) {
 }
 
 // Did the IDs travel intact: what the comparison with the signed manifest
-// says, and whether the segments carry the playlist's IDs.
+// says, and whether the segments carry the playlist's IDs. The IDs counted
+// as changed are those the manifest says are not signed; only when there is
+// none, those the segments disagree on.
 function deliveryOf(known) {
-  const changed = known.filter((f) => f.match === false || f.segment !== null);
+  const notSigned = known.filter((f) => f.match === false);
+  const changed = notSigned.length ? notSigned : known.filter((f) => f.segment !== null);
   if (changed.length) return { state: "changed", ...CHANGES[change(changed)](changed.length) };
   if (!known.length || known.some((f) => f.match !== true)) {
     return { state: "unknown", sentence: "Whether the IDs travelled intact could not be checked.", chip: COULDNT_CHECK };
@@ -211,7 +215,9 @@ const CHECKS = {
     step: { text: COMPARES, note: "signature not valid", chip: NOT_VERIFIED },
   }),
   differs: (checked, known) => {
-    const n = count(checked, DIFFERS);
+    // Only the IDs that are not the signed ones: a row can also differ
+    // because of the segments alone
+    const n = known.filter((f) => f.match === false && f.inHand !== false).length;
     const inHand = known.filter((f) => f.match === false).every((f) => f.inHand === true);
     return {
       banner: inHand ? "A talent ID in this stream exists in HAND, but it is not the one the producer signed."
@@ -298,7 +304,7 @@ function checked(state, result) {
     signature: result.signature, manifest: result.manifest ?? null,
     problems: [...(result.problems ?? []),
                ...(state.ad.segments?.error ? [`the IDs in the segments couldn't be read: ${state.ad.segments.error}`] : [])],
-    last: outcome(verdict, known.length, result.signature, deliveryOf(known),
+    last: outcome(verdict, known.filter((f) => !f.onlyInSegments).length, result.signature, deliveryOf(known),
                   CHECKS[reason(verdict, result, done, known)](done, known)),
   };
 }

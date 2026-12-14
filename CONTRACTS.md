@@ -274,13 +274,20 @@ creative; ID3 in `emsg` boxes of a fragmented MP4 was tried and dropped
 
 - The `EXT-X-DATERANGE` stays the source of the IDs the player shows and
   checks against the manifest and the HAND registry.
-- The segments' IDs are compared with it per type (by `scheme`, as above).
+- The segments' HAND IDs are compared with it per HAND type (by `scheme`,
+  as above). The Ad-ID and the EIDR in the segments are not compared: the
+  Ad-ID picks the manifest the playlist's IDs are checked against, and the
+  EIDR identifies the content.
   An ID the segments carry that is not the playlist's, a type the playlist
   has and the segments don't, or one the segments have and the playlist
   doesn't, is a disagreement: the ad is not verified.
 - Segments with no payload are not a failure (the SSAI path). A payload in
   the segments that doesn't decode is reported as a problem, not a failure.
-- The first segment of an ad that carries the payload is the one read.
+- The first segment of an ad that carries the payload is the one read. An
+  interstitial asset holds one ad; a fragment goes to the ad whose dates
+  hold its `EXT-X-PROGRAM-DATE-TIME`.
+- Segments read after the ad's checks finished still count: a verdict
+  already shown can turn to "not verified" when they disagree.
 
 ## 4. Signature proof
 
