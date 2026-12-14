@@ -216,3 +216,48 @@ test("checkSignature: a bad signature still gives what the manifest says, not co
   assert.deepEqual(r.signed, HAND);
   assert.equal(r.match.ok, null);
 });
+
+// Signers the player must refuse (#162): the codes c2pa-web 0.17.1 gave in the
+// browser (14 December 2026) for detached manifests signed with c2patool
+// 0.27.22, read by this module with trustanchors.js as the only anchor. The
+// expired certificate was issued by the demo intermediate CA for three
+// minutes, signed while it was valid and read after (player README, "What we
+// found").
+const HASHED = ["assertion.hashedURI.match", "assertion.hashedURI.match", "assertion.hashedURI.match"];
+const UNTRUSTED = {
+  success: ["claimSignature.insideValidity", "claimSignature.validated", ...HASHED],
+  failure: ["signingCredential.untrusted", "assertion.bmffHash.mismatch"],
+  problems: ["signingCredential.untrusted"],
+};
+const EXPIRED = {
+  failure: ["signingCredential.untrusted", "signingCredential.expired", "assertion.bmffHash.mismatch"],
+  problems: ["signingCredential.untrusted", "signingCredential.expired"],
+};
+const READ_BY_C2PA_WEB = {
+  "a signer from another CA": UNTRUSTED,
+  "another CA with the demo CA's names": UNTRUSTED,
+  "an expired signer certificate": { ...EXPIRED, success: HASHED },
+  "an expired signer certificate with a time stamp": { ...EXPIRED, success: ["timeStamp.validated", ...HASHED] },
+};
+
+for (const [signer, { success, failure, problems }] of Object.entries(READ_BY_C2PA_WEB)) {
+  test(`judgeSignature: ${signer} fails, as c2pa-web read it (#162)`, () => {
+    assert.deepEqual(judgeSignature(store({ success, failure })), { ok: false, problems });
+  });
+}
+
+test("judgeSignature: a time stamp on the demo producer's signature still passes (#162)", () => {
+  const success = ["timeStamp.validated", "signingCredential.trusted", "claimSignature.insideValidity",
+                   "claimSignature.validated", ...HASHED];
+  assert.deepEqual(judgeSignature(store({ success })), { ok: true, problems: [] });
+});
+
+test("checkSignature: a signer that copies the demo CA's names is refused, and its IDs are not compared (#162)", async () => {
+  const { success, failure } = READ_BY_C2PA_WEB["another CA with the demo CA's names"];
+  const s = withDetails(store({ success, failure }), { signature_info: { issuer: "Qualabs" } });
+  const r = await checkSignature(AD, { base: "../out", fetchImpl: server({ [URL_]: s }), read });
+  assert.equal(r.ok, false);
+  assert.equal(r.match.ok, null);
+  // It says it is Qualabs: the panel shows "Signature not valid" instead (overlay.test.mjs)
+  assert.equal(r.manifest.signer, "Qualabs");
+});
