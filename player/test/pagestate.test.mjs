@@ -580,3 +580,26 @@ test("the segments of an ad that is not playing change nothing now", () => {
   const s = checked(LEGIT, playing);
   assert.equal(next(s, segmentsRead(other)), s);
 });
+
+test("the tampered ad with its legit segments keeps the design's Not in HAND banner", () => {
+  const s = checked(TAMPERED, tamperedAd());
+  assert.equal(s.last.banner, "A talent ID in this ad does not exist in HAND, so it cannot be validated.");
+});
+
+test("a swap the segments also disagree with keeps the design's swapped banner", () => {
+  const swappedAd = ad({ hand: { ...HAND, type04: SIGNED_04 }, segments: inSegments() });
+  const swapped = result({ type04: fact("type04", { id: SIGNED_04, signed: HAND.type04, match: false }) });
+  const s = checked(swapped, swappedAd);
+  assert.equal(s.last.banner, "A talent ID in this stream exists in HAND, but it is not the one the producer signed.");
+});
+
+test("an ID the segments carry and the playlist doesn't is a row of its own that differs", () => {
+  const { type04, ...two } = HAND;
+  const noSignature = result({ type04: undefined }, { signature: "unknown" });
+  delete noSignature.ids.type04;
+  for (const t of ["type01", "type02"]) noSignature.ids[t] = fact(t, { match: null });
+  const s = checked(noSignature, ad({ hand: two, segments: inSegments() }));
+  assert.equal(s.phase, "notVerified");
+  assert.deepEqual(s.ids[2], { type: "type04", label: "Type 04", id: null, result: "Differs",
+                               signed: null, segment: HAND.type04 });
+});

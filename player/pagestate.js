@@ -90,10 +90,12 @@ const label = (type) => `Type ${type.slice("type".length)}`;
 const types = (ad) => Object.keys(ad.hand ?? {});
 
 // The ID the ad's segments carry for a type, when it is not the playlist's;
-// null when they agree, or no segment carried readable IDs
+// null when they agree, when neither has the type, or when no segment
+// carried readable IDs
 function segmentOf(ad, type, id) {
   const carried = ad.segments?.hand;
   if (!carried) return null;
+  if (id === null) return carried[type] ?? null;
   const segment = carried[type] ?? NOT_IN_SEGMENTS;
   return segment === id ? null : segment;
 }
@@ -110,11 +112,11 @@ const rows = (ad) => types(ad).sort().map((type) => ({
 // result's: the page shows only what was read from the SVTA2053 DATERANGE.
 function facts(ad, result) {
   const said = result.ids ?? {};
-  const all = [...new Set([...types(ad), ...Object.keys(said)])].sort();
+  const carried = Object.keys(ad.segments?.hand ?? {});
+  const all = [...new Set([...types(ad), ...Object.keys(said), ...carried])].sort();
   return all.map((type) => {
     const id = ad.hand?.[type] ?? null;
-    return { signed: null, match: null, inHand: null, ...said[type], type, id,
-             segment: id === null ? null : segmentOf(ad, type, id) };
+    return { signed: null, match: null, inHand: null, ...said[type], type, id, segment: segmentOf(ad, type, id) };
   });
 }
 
@@ -254,14 +256,16 @@ const CHECKS = {
 };
 
 // Which of CHECKS explains the verdict. Of several failures, the first one
-// the player's checks would meet: the signature, the comparison, the
-// look-up in HAND, the permission.
-function reason(verdict, result, checked) {
+// the player's checks would meet: the signature, the comparison with the
+// manifest, the look-up in HAND, then the segments (so the three scenarios
+// keep the design's sentences when the segments disagree too), the
+// permission.
+function reason(verdict, result, checked, known) {
   if (verdict !== "notVerified") return verdict;
   if (result.signature === "invalid") return "signature";
-  if (checked.some((r) => r.result === DIFFERS && r.segment === null)) return "differs";
-  if (checked.some((r) => r.segment !== null)) return "segments";
-  return count(checked, NOT_IN_HAND) ? "notInHand" : "permission";
+  if (known.some((f) => f.match === false && f.inHand !== false)) return "differs";
+  if (count(checked, NOT_IN_HAND)) return "notInHand";
+  return known.some((f) => f.segment !== null) ? "segments" : "permission";
 }
 
 function outcome(verdict, count, signature, delivery, { banner, ...check }) {
@@ -295,7 +299,7 @@ function checked(state, result) {
     problems: [...(result.problems ?? []),
                ...(state.ad.segments?.error ? [`the IDs in the segments couldn't be read: ${state.ad.segments.error}`] : [])],
     last: outcome(verdict, known.length, result.signature, deliveryOf(known),
-                  CHECKS[reason(verdict, result, done)](done, known)),
+                  CHECKS[reason(verdict, result, done, known)](done, known)),
   };
 }
 
