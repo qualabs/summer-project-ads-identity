@@ -8,7 +8,14 @@ locals {
   # The session picks the ad: MediaTailor fills [player_params.ad] with the
   # ads.ad parameter of the playback URL, so one configuration stitches the
   # legit and the tampered ad.
-  mediatailor_ads_url = "${local.vast_url}?ad=[player_params.ad]"
+  #
+  # eidr is the programme this configuration stitches ads into: its one
+  # content source, so the EIDR is fixed here (ids.json's content.eidr), not
+  # sent by the player. The ad server puts it in the VAST's
+  # creative_signaling, which MediaTailor copies into the stitched playlist
+  # (CONTRACTS.md, contracts 2 and 3).
+  content_eidr        = jsondecode(file("${path.module}/../ids.json")).content.eidr
+  mediatailor_ads_url = "${local.vast_url}?ad=[player_params.ad]&eidr=${local.content_eidr}"
   mediatailor_outputs = one(aws_cloudformation_stack.mediatailor[*].outputs)
 
   # aws.adSignalingEnabled: ad ID signaling is off unless the session asks for

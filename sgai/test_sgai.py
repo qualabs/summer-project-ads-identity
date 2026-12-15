@@ -5,8 +5,11 @@ playlist with the break as content/make_stream.py writes it.
   python -m unittest discover sgai
 """
 
+import json
 import sys
+import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -36,6 +39,8 @@ seg_0003.ts
 """
 VAST2SGAI = "https://vast2sgai.example/"
 VAST = "https://adserver.example/vast"
+EIDR = "10.5240/AAAA-AAAA-AAAA-AAAA-AAAA-C"  # placeholder, not the programme's
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def interstitials(text):
@@ -86,6 +91,41 @@ class SgaiPlaylist(unittest.TestCase):
     def test_no_hand_ids(self):
         self.assertNotIn("X-AD-CREATIVE-SIGNALING", self.text)
         self.assertNotIn("10.23/", self.text)
+
+    def test_the_programme_eidr_on_the_interstitial(self):
+        # The content playlist places the ad, so it says which programme the
+        # ad plays in. The ad's own playlist doesn't (CONTRACTS.md, contract 3)
+        [i] = interstitials(make_sgai.sgai_playlist(CONTENT, self.asset_list, eidr=EIDR))
+        self.assertEqual(i["X-CONTENT-EIDR"], EIDR)
+        # Without one the interstitial has no such attribute
+        [i] = interstitials(self.text)
+        self.assertNotIn("X-CONTENT-EIDR", i)
+
+    def main(self, *extra):
+        """Runs make_sgai.py on CONTENT; returns the interstitial of legit.m3u8."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        content = Path(tmp.name) / "media.m3u8"
+        content.write_text(CONTENT, encoding="utf-8")
+        argv = ["make_sgai.py", str(content), "--vast2sgai", VAST2SGAI, "--vast", VAST,
+                "--ads", "legit", "--out", tmp.name, *extra]
+        with mock.patch.object(sys, "argv", argv), mock.patch("builtins.print"):
+            make_sgai.main()
+        [i] = interstitials((Path(tmp.name) / "legit.m3u8").read_text(encoding="utf-8"))
+        return i
+
+    def test_the_eidr_of_the_content_given(self):
+        # Each content has its own EIDR: the one it is written for
+        self.assertEqual(self.main("--eidr", EIDR)["X-CONTENT-EIDR"], EIDR)
+
+    def test_by_default_the_eidr_is_ids_json_s(self):
+        ids = json.loads((ROOT / "ids.json").read_text(encoding="utf-8"))
+        self.assertEqual(self.main()["X-CONTENT-EIDR"], ids["content"]["eidr"])
+
+    def test_refuses_what_is_not_an_eidr(self):
+        for eidr in ("10.23/AAAA-AAAA-AAAA-AAAA-0001", "10.5240/AAAA", 'x",X-RESTRICT="NONE'):
+            with self.subTest(eidr=eidr), self.assertRaises(SystemExit):
+                self.main("--eidr", eidr)
 
     def test_segments_base(self):
         text = make_sgai.sgai_playlist(CONTENT, self.asset_list, "../content/")

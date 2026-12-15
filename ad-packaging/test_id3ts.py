@@ -19,14 +19,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import id3ts  # noqa: E402
 
-# A payload as long as the real one (an Ad-ID, three HAND IDs, an EIDR), with
+# A payload as long as the real one (an Ad-ID, three HAND IDs), with
 # placeholder IDs: it doesn't fit in one TS packet.
 PAYLOAD = base64.b64encode(json.dumps({"version": 1, "identifiers": [
     {"scheme": "urn:smpte:ul:060E2B34.01040101.01200900.00000000", "value": "QLAB0000001H"},
     {"scheme": "urn:hand-id:type01", "value": "10.23/AAAA-AAAA-AAAA-AAAA-0001"},
     {"scheme": "urn:hand-id:type02", "value": "10.23/AAAA-AAAA-AAAA-AAAA-0002"},
     {"scheme": "urn:hand-id:type04", "value": "10.23/AAAA-AAAA-AAAA-AAAA-0004"},
-    {"scheme": "urn:eidr", "value": "10.5240/AAAA-AAAA-AAAA-AAAA-AAAA-A"},
 ]}).encode()).decode()
 
 VIDEO_PID = 0x100
