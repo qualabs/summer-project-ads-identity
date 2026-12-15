@@ -709,7 +709,7 @@ on the page, served locally:
 ```js
 const { checkAd } = await import("/player/checks.js");
 const { hand } = await (await fetch("/out/bridge/hand_ids.json")).json();
-await checkAd({ adId: "QLAB0000001H", hand }, { base: "/out" });
+await checkAd({ adId: "QLAB0000002H", hand }, { base: "/out" });
 // and the tampered ad's: /out/bridge/tampered/hand_ids.json
 ```
 

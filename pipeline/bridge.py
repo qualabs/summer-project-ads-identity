@@ -16,7 +16,7 @@ the player sees.
 Run it on the mezzanine, before packaging: the re-encode breaks the
 signature, so afterwards there is nothing left to verify.
 
-  python pipeline/bridge.py media_src/signed_ad.mp4 [--ad-id QLAB0000001H] [--out out/bridge]
+  python pipeline/bridge.py media_src/signed_ad.mp4 [--ad-id QLAB0000002H] [--out out/bridge]
 
 Exit code 2 when the file can't be trusted; any previous output in --out is
 removed so nobody picks up stale IDs.

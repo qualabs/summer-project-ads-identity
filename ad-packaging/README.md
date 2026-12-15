@@ -288,6 +288,16 @@ python pipeline/svta2053.py <base64 of X-AD-CREATIVE-SIGNALING>
   without the watermark (42.6 dB against it, 38.8 against ours). With a new
   Ad-ID, the first session had no ad and one a minute later had ours. A
   watermarked version of the demo ad would need a new Ad-ID to reach SSAI.
+- **So the demo ad has a new test Ad-ID, `QLAB0000002H`** (15 December
+  2026, the watermarked mezzanine signed by our own certificate authority,
+  on the deployed demo). MediaTailor keys its transcode on the VAST's
+  `Creative id`, and the ad server fills it with the Ad-ID; the same id is
+  the Ad-ID MediaTailor signals to the player, so it can't change alone.
+  The first session after the upload had no ad; the next one, 40 s later,
+  had the watermarked ad. From its 39 stitched segments `recover.py` reads
+  the ID (strength 0.82, in the lit area), gets `watermark/<id>.c2pa` from
+  CloudFront and returns the HAND IDs. The player shows the ad as verified
+  on SSAI and SGAI, with the new Ad-ID.
 - **Not from one 4 s segment.** Read one segment at a time, 5 of the 20
   segments give the ID, and none a wrong one. The PoC, and a first version
   that measured the texture per cell, gave 12 of 20 (the PoC one of them a
