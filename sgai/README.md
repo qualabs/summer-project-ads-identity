@@ -25,7 +25,7 @@ out/sgai/
 
 ```
 #EXT-X-DATERANGE:ID="break-1",START-DATE="2026-01-01T00:01:00.000Z",DURATION=78.083,SCTE35-OUT=0xFC302C…
-#EXT-X-DATERANGE:ID="break-1-sgai",CLASS="com.apple.hls.interstitial",START-DATE="2026-01-01T00:01:00.000Z",DURATION=78.083,X-ASSET-LIST="<vast-2-sgai>/api/asset-list?vasturl=<ad server>%2Fvast%3Fad%3Dlegit",X-RESUME-OFFSET=78.083,X-RESTRICT="JUMP"
+#EXT-X-DATERANGE:ID="break-1-sgai",CLASS="com.apple.hls.interstitial",START-DATE="2026-01-01T00:01:00.000Z",DURATION=78.083,X-ASSET-LIST="<vast-2-sgai>/api/asset-list?vasturl=<ad server>%2Fvast%3Fad%3Dlegit",X-RESUME-OFFSET=78.083,X-RESTRICT="JUMP",X-CONTENT-EIDR="10.5240/…"
 ```
 
 - `START-DATE` and `DURATION` are the break's, copied from its tag.
@@ -48,6 +48,10 @@ out/sgai/
   SGAI options open it.
 - No HAND IDs here (contract 3 in [CONTRACTS.md](../CONTRACTS.md)). They are in
   the ad's own playlist, which the asset list points to.
+- `X-CONTENT-EIDR` is the EIDR of the programme (`--eidr`, by default
+  `content.eidr` in `ids.json`). This playlist places the ad, so it says which programme the ad
+  plays in; the ad's own playlist doesn't, since the same ad can play in
+  another programme (contract 3). The player doesn't read it.
 
 The two playlists are separate files instead of a second tag in
 `content/media.m3u8` because MediaTailor passes `EXT-X-DATERANGE` through: an
@@ -70,6 +74,7 @@ python sgai/make_sgai.py <content media.m3u8, path or URL> \
 | `--ads` | `legit tampered` | one playlist per ad |
 | `--segments` | `../content/` | where the content's segments are, seen from the written playlist. A URL (`https://<cloudfront>/content/`) for a playlist served from somewhere else, such as locally |
 | `--out` | `out/sgai` | output folder; only `<ad>.m3u8` is written |
+| `--eidr` | `content.eidr` in `ids.json` | the EIDR of this content, written as `X-CONTENT-EIDR` on the interstitial. Another programme passes its own; something that is not an EIDR stops it |
 
 It stops and writes nothing if the playlist has no break with `START-DATE` and
 `DURATION`, already has an interstitial, or is a multivariant playlist.
@@ -85,8 +90,9 @@ python -m unittest discover sgai
 
 No network and no video: a hand-written content playlist with the break as
 `content/make_stream.py` writes it. They check the interstitial's timing and
-place, the encoded `vasturl`, that the rest of the playlist is unchanged, the
-segment paths, and the inputs it refuses.
+place, the encoded `vasturl`, the programme's `X-CONTENT-EIDR` (from
+`--eidr` or `ids.json`, left out without one, refused when it is not an EIDR), that the rest of the playlist is
+unchanged, the segment paths, and the inputs it refuses.
 
 ## What we found
 

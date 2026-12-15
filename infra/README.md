@@ -177,8 +177,13 @@ terraform destroy
   `awscc`) has a playback configuration resource, so `mediatailor.tf` is a
   CloudFormation stack with that one resource, managed by Terraform.
 - **The Lambda zip is four files** of `adserver/`, listed in `adserver.tf`,
-  plus `ids.json` (the SVTA2053 schemes and the programme's EIDR). A new module there has to be added
+  plus `ids.json` (the SVTA2053 schemes). A new module there has to be added
   to that list.
+- **The programme's EIDR is in the ADS URL.** `mediatailor.tf` adds
+  `&eidr=` with `ids.json`'s `content.eidr` to the ad server's URL: the
+  playback configuration stitches ads into one programme, so it is the one
+  that says which (CONTRACTS.md, contract 2). The ad server puts it in the
+  VAST and MediaTailor copies it into the stitched playlist.
 - **Ad ID signaling is asked for in the URL.** MediaTailor has no setting for
   it on the playback configuration: each session turns it on with
   `aws.adSignalingEnabled=true`, so the parameter is part of every URL in

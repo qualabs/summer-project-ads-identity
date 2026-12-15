@@ -90,7 +90,8 @@ The playlist writer copies `daterange_attributes` as they are and adds only
 ## 2. VAST
 
 One ad server, one endpoint, one VAST for both paths. The ad server builds it
-from `hand_ids.json`; it never opens the video file.
+from `hand_ids.json` and, when the ad call brings it, the programme's EIDR; it
+never opens the video file.
 
 ```xml
 <VAST version="4.2">
@@ -142,9 +143,16 @@ Agreed:
   ignores `hand-id` and copies only the extension with this name into the
   playlist (contract 3). Its content is base64 of
   `{"version": 1, "identifiers": [...]}` with the HAND IDs, bare (`10.23/…`),
-  then the programme's EIDR (`content.eidr` in `ids.json`), by the schemes of
+  then the programme's EIDR when the ad call brings one, by the schemes of
   `ids.json`, no Ad-ID. vast-2-sgai ignores it. The `hand-id` extension
   carries only the HAND IDs: the EIDR identifies the content, not the ad.
+- **The programme's EIDR comes from the ad call** (`?eidr=10.5240/…`), from
+  whoever places the ad, never from `ids.json` or the bridge: the same ad
+  plays in more than one programme. On SSAI, MediaTailor's ADS URL carries
+  it (`infra/mediatailor.tf`: the playback configuration has one content
+  source). vast-2-sgai's calls carry none: on SGAI the content playlist says
+  which programme it is (contract 3). Without it the VAST carries no EIDR. A
+  value that is not an EIDR is refused (400).
 
 Checked on the deployed demo: MediaTailor picks the MP4 and vast-2-sgai the
 HLS playlist ([adserver/README.md](adserver/README.md)).
@@ -184,7 +192,7 @@ carry the same payload too, and the player compares the two (see "In the
 segments" below).
 
 ```
-#EXT-X-DATERANGE:ID="ad-1",CLASS="urn:svta:advertising-wg:ad-creative-signaling",START-DATE="2026-01-01T00:00:00.000Z",DURATION=30.000,X-AD-CREATIVE-SIGNALING="eyJ2ZXJzaW9uIjoxLCJpZGVudGlmaWVycyI6W3sic2NoZW1lIjoidXJuOnNtcHRlOnVsOjA2MEUyQjM0LjAxMDQwMTAxLjAxMjAwOTAwLjAwMDAwMDAwIiwidmFsdWUiOiJRTEFCMDAwMDAwMUgifSx7InNjaGVtZSI6InVybjpoYW5kLWlkOnR5cGUwMSIsInZhbHVlIjoiMTAuMjMvQUFBQS1BQUFBLUFBQUEtQUFBQS0wMDAxIn0seyJzY2hlbWUiOiJ1cm46aGFuZC1pZDp0eXBlMDIiLCJ2YWx1ZSI6IjEwLjIzL0FBQUEtQUFBQS1BQUFBLUFBQUEtMDAwMiJ9LHsic2NoZW1lIjoidXJuOmhhbmQtaWQ6dHlwZTA0IiwidmFsdWUiOiIxMC4yMy9BQUFBLUFBQUEtQUFBQS1BQUFBLTAwMDQifSx7InNjaGVtZSI6InVybjplaWRyIiwidmFsdWUiOiIxMC41MjQwLzA3QjUtODM3Mi1DNEEwLTAyNUItQkRFMC0zIn1dfQ=="
+#EXT-X-DATERANGE:ID="ad-1",CLASS="urn:svta:advertising-wg:ad-creative-signaling",START-DATE="2026-01-01T00:00:00.000Z",DURATION=30.000,X-AD-CREATIVE-SIGNALING="eyJ2ZXJzaW9uIjoxLCJpZGVudGlmaWVycyI6W3sic2NoZW1lIjoidXJuOnNtcHRlOnVsOjA2MEUyQjM0LjAxMDQwMTAxLjAxMjAwOTAwLjAwMDAwMDAwIiwidmFsdWUiOiJRTEFCMDAwMDAwMUgifSx7InNjaGVtZSI6InVybjpoYW5kLWlkOnR5cGUwMSIsInZhbHVlIjoiMTAuMjMvQUFBQS1BQUFBLUFBQUEtQUFBQS0wMDAxIn0seyJzY2hlbWUiOiJ1cm46aGFuZC1pZDp0eXBlMDIiLCJ2YWx1ZSI6IjEwLjIzL0FBQUEtQUFBQS1BQUFBLUFBQUEtMDAwMiJ9LHsic2NoZW1lIjoidXJuOmhhbmQtaWQ6dHlwZTA0IiwidmFsdWUiOiIxMC4yMy9BQUFBLUFBQUEtQUFBQS1BQUFBLTAwMDQifV19"
 ```
 
 `X-AD-CREATIVE-SIGNALING` decodes (`python pipeline/svta2053.py <base64>`) to:
@@ -196,8 +204,7 @@ segments" below).
     { "scheme": "urn:smpte:ul:060E2B34.01040101.01200900.00000000", "value": "QLAB0000001H" },
     { "scheme": "urn:hand-id:type01", "value": "10.23/AAAA-AAAA-AAAA-AAAA-0001" },
     { "scheme": "urn:hand-id:type02", "value": "10.23/AAAA-AAAA-AAAA-AAAA-0002" },
-    { "scheme": "urn:hand-id:type04", "value": "10.23/AAAA-AAAA-AAAA-AAAA-0004" },
-    { "scheme": "urn:eidr", "value": "10.5240/07B5-8372-C4A0-025B-BDE0-3" }
+    { "scheme": "urn:hand-id:type04", "value": "10.23/AAAA-AAAA-AAAA-AAAA-0004" }
   ]
 }
 ```
@@ -233,16 +240,23 @@ Rules:
   `urn:svta:advertising-wg:ad-creative-signaling` (normative, what we write),
   `urn:svta:advertising-wg:ad-id-signaling` (used in the spec's examples) and
   `urn:sva:advertising-wg:ad-id-signaling` (what MediaTailor emits).
-- The last identifier, `urn:eidr`, is the EIDR of the programme the ad plays
-  in (Tears of Steel, `content.eidr` in `ids.json`): public, from the EIDR
-  registry. It identifies the content, not the ad, so the permission check
-  never treats it as a HAND ID. A payload without it is still valid.
+- **The programme's EIDR is written by whoever places the ad, not by the
+  ad.** It is the EIDR of the programme the ad plays in (Tears of Steel,
+  `content.eidr` in `ids.json`): public, from the EIDR registry. It
+  identifies the content, not the ad, so the permission check never treats
+  it as a HAND ID. A payload without it is valid.
+  - SSAI: the last identifier of `custom_vast_data`, `urn:eidr`, from the
+    VAST (contract 2).
+  - SGAI: the content playlist's interstitial, as `X-CONTENT-EIDR="10.5240/…"`
+    (`sgai/make_sgai.py`). The ad's own playlist and segments carry none, and
+    the player does not read it there.
 - The `urn:hand-id:*` and `urn:eidr` schemes are provisional, to be agreed
   with HAND. They live in `ids.json`; nothing else hardcodes them.
 - The content's SCTE-35 placement opportunity (0x34 / 0x35) only marks the
   break. It carries no HAND IDs.
 - In SGAI the HAND IDs are only in the ad's own playlist, not in the content
-  playlist (its interstitial just points to vast-2-sgai) nor in vast-2-sgai's
+  playlist (its interstitial points to vast-2-sgai and carries only the
+  programme's EIDR) nor in vast-2-sgai's
   asset list. hls.js loads that playlist in a separate player for the
   interstitial, so the player page reads the `EXT-X-DATERANGE` from there.
 - vast-2-sgai's asset list has its own `X-AD-CREATIVE-SIGNALING` (version 2,
@@ -275,9 +289,9 @@ creative; ID3 in `emsg` boxes of a fragmented MP4 was tried and dropped
 - The `EXT-X-DATERANGE` stays the source of the IDs the player shows and
   checks against the manifest and the HAND registry.
 - The segments' HAND IDs are compared with it per HAND type (by `scheme`,
-  as above). The Ad-ID and the EIDR in the segments are not compared: the
-  Ad-ID picks the manifest the playlist's IDs are checked against, and the
-  EIDR identifies the content.
+  as above). The Ad-ID in the segments is not compared: it picks the
+  manifest the playlist's IDs are checked against. The segments carry no
+  EIDR (see "The programme's EIDR" above).
   An ID the segments carry that is not the playlist's, a type the playlist
   has and the segments don't, or one the segments have and the playlist
   doesn't, is a disagreement: the ad is not verified.

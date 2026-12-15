@@ -14,7 +14,8 @@ through, SSAI (MediaTailor stitches it) or SGAI (an HLS Interstitial)?
 | SGAI | The ad's own playlist, inside an interstitial | hls.js plays each interstitial asset in a separate player; we hook it (`INTERSTITIAL_ASSET_PLAYER_CREATED`, then that player's `LEVEL_LOADED`) |
 
 For each ad it reads the Ad-ID, the HAND IDs and, when the payload has it,
-the EIDR of the programme, matched by
+the EIDR of the programme (SSAI only: on SGAI the content playlist's
+interstitial carries it, and the player doesn't read it there), matched by
 `scheme` (from `ids.json`, not hardcoded). It accepts both `CLASS` values
 (`ad-creative-signaling`, `ad-id-signaling`, and MediaTailor's
 `urn:sva:…:ad-id-signaling`) and only version 1 payloads
@@ -41,7 +42,7 @@ then `onSegments(ad)`.
 
 The DATERANGE stays the source of the IDs the page shows and checks. The
 segments' HAND IDs are compared with them, per HAND type (see "From the
-result to the page"; the Ad-ID and the EIDR are not compared): a disagreement is the tampered ad's case, where only the text
+result to the page"; the Ad-ID is not compared, and the segments carry no EIDR): a disagreement is the tampered ad's case, where only the text
 playlist was edited and the video still carries the real IDs.
 
 | Path | IDs in the segments |

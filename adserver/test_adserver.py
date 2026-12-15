@@ -133,13 +133,8 @@ class Vast(unittest.TestCase):
 
 
 class IdsJson(unittest.TestCase):
-    def test_the_programme_eidr_and_its_scheme(self):
-        self.assertEqual(server.content_eidr(), "10.5240/07B5-8372-C4A0-025B-BDE0-3")
+    def test_the_eidr_scheme(self):
         self.assertEqual(server.schemes()["eidr"], "urn:eidr")
-
-    def test_no_content_means_no_eidr(self):
-        with mock.patch.object(server, "_ids", {"svta2053": {"schemes": SCHEMES}}):
-            self.assertIsNone(server.content_eidr())
 
 
 class Server(unittest.TestCase):
@@ -197,10 +192,27 @@ class Server(unittest.TestCase):
                              [f"https://doi.org/{v}" for v in (T01, T02, type04)], ad)
             signaling = next(e for e in root.iter("Extension") if e.get("type") == "creative_signaling")
             payload = json.loads(base64.b64decode(signaling.text))
-            # The HAND IDs, then the programme's EIDR from ids.json
-            self.assertEqual([i["value"] for i in payload["identifiers"]],
-                             [T01, T02, type04, server.content_eidr()], ad)
-            self.assertEqual(payload["identifiers"][-1]["scheme"], server.schemes()["eidr"])
+            # The HAND IDs only: the ad call brought no EIDR
+            self.assertEqual([i["value"] for i in payload["identifiers"]], [T01, T02, type04], ad)
+
+    def test_the_programme_eidr_comes_from_the_ad_call(self):
+        # Whoever places the ad says which programme it plays in (MediaTailor's
+        # ADS URL): the EIDR goes last in creative_signaling, not in hand-id
+        self.write(self.bridge / "legit", json.dumps(hand_ids()))
+        root = ET.fromstring(self.get(f"/vast?ad=legit&eidr={EIDR}")[2])
+        signaling = next(e for e in root.iter("Extension") if e.get("type") == "creative_signaling")
+        identifiers = json.loads(base64.b64decode(signaling.text))["identifiers"]
+        self.assertEqual(identifiers[-1], {"scheme": server.schemes()["eidr"], "value": EIDR})
+        self.assertEqual(len(identifiers), 4)
+        self.assertNotIn(EIDR, [h.text for h in root.iter("HandId")])
+
+    def test_rejects_what_is_not_an_eidr(self):
+        self.write(self.bridge / "legit", json.dumps(hand_ids()))
+        for eidr in ("10.23/AAAA-AAAA-AAAA-AAAA-0001", "10.5240/AAAA", "%3Cx%3E", "10.5240/aaaa-AAAA-AAAA-AAAA-AAAA-C"):
+            with self.subTest(eidr=eidr):
+                self.assertEqual(self.get(f"/vast?ad=legit&eidr={eidr}")[0], 400)
+        # A blank value is dropped, as for ad: no EIDR
+        self.assertEqual(self.get("/vast?ad=legit&eidr=")[0], 200)
 
     def test_no_bridge_output_means_no_ad(self):
         self.write(self.bridge / "legit", json.dumps(hand_ids()))

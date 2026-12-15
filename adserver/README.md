@@ -16,12 +16,16 @@ shape of contract 2 in [CONTRACTS.md](../CONTRACTS.md):
 - two `MediaFile`s: the MP4 (for MediaTailor) and the HLS playlist (for vast-2-sgai)
 - the HAND IDs in `<Extension type="hand-id">`, as resolvable URLs
 - the Ad-ID again as the `Creative`'s `id`, and the HAND IDs again, followed
-  by the programme's EIDR (`content.eidr` in `ids.json`), in
+  by the programme's EIDR when the ad call brings one (`&eidr=10.5240/…`), in
   `<Extension type="creative_signaling">` (an SVTA2053 payload, base64, with
   the schemes of `ids.json`): the only two things MediaTailor copies from a
   VAST into the stitched playlist
 
-Everything about the ad comes from the `hand_ids.json` the bridge wrote.
+Everything about the ad comes from the `hand_ids.json` the bridge wrote. The
+EIDR is not about the ad but about where it plays, so whoever places the ad
+sends it: MediaTailor's ADS URL has it (`infra/mediatailor.tf`). vast-2-sgai's
+calls carry none, and the VAST then has no EIDR. Something that is not an
+EIDR gets a 400, like an invalid ad name.
 **If that file is not there, the answer is an empty VAST**: the bridge did not
 trust the mezzanine, so the ad is not served. It is never served without its
 IDs.

@@ -8,6 +8,9 @@ URL and get the same VAST.
   GET /vast            the ad in <bridge-output>/hand_ids.json
   GET /vast?ad=<name>  the ad in <bridge-output>/<name>/hand_ids.json
                        (run the bridge with --out out/bridge/<name>)
+  ...&eidr=<EIDR>      the programme the ad plays in, which whoever places
+                       the ad knows: it goes last in creative_signaling.
+                       Without it the VAST carries no EIDR
 
 It reads only what the bridge wrote. If there is no hand_ids.json for the ad,
 the bridge did not trust the file (or never ran): the answer is an empty VAST,
@@ -42,13 +45,16 @@ import vast  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 AD_NAME = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+# An EIDR content ID: the 10.5240 prefix, five groups of four hex digits and a
+# check character. The ad call brings the programme's (CONTRACTS.md, contract 2).
+EIDR = re.compile(r"^10\.5240/[0-9A-F]{4}(-[0-9A-F]{4}){4}-[0-9A-Z]$")
 DEFAULT_AD = "default"
 WIDTH, HEIGHT = 1280, 720  # the packaged ad (720p), same as the content stream
 TEXT = "text/plain; charset=utf-8"
 XML = "application/xml; charset=utf-8"
 HEADERS = {"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"}  # on every answer
 
-# ids.json has the SVTA2053 schemes of the HAND IDs and the programme's EIDR.
+# ids.json has the SVTA2053 schemes of the HAND IDs and of the EIDR.
 # It is at the repo root; the Lambda zip carries a copy next to this file
 # (infra/adserver.tf).
 IDS_JSON = [Path(__file__).resolve().parent / "ids.json", ROOT / "ids.json"]
@@ -69,19 +75,15 @@ def schemes():
     return ids()["svta2053"]["schemes"]
 
 
-def content_eidr():
-    """The EIDR of the programme the ads play in; None when ids.json has none."""
-    return (ids().get("content") or {}).get("eidr")
-
-
-def vast_for(read_hand_ids, media_base, ad):
-    """read_hand_ids is a source.reader. Returns (xml, served)."""
+def vast_for(read_hand_ids, media_base, ad, eidr=None):
+    """read_hand_ids is a source.reader. eidr: the programme the ad plays in,
+    from the ad call, or None. Returns (xml, served)."""
     hand_ids = read_hand_ids(ad)
     if hand_ids is None:
         return vast.empty(), False
     base = f"{media_base.rstrip('/')}/{ad or DEFAULT_AD}"
     media = {"mp4": f"{base}/ad.mp4", "hls": f"{base}/index.m3u8", "width": WIDTH, "height": HEIGHT}
-    return vast.build(hand_ids, media, schemes(), content_eidr()), True
+    return vast.build(hand_ids, media, schemes(), eidr), True
 
 
 def answer(read_hand_ids, media_base, path, query, log=print):
@@ -90,11 +92,15 @@ def answer(read_hand_ids, media_base, path, query, log=print):
     Returns (status, body, content_type)."""
     if path != "/vast":
         return 404, "not found\n", TEXT
-    ad = parse_qs(query).get("ad", [None])[0]
+    params = parse_qs(query)
+    ad = params.get("ad", [None])[0]
     if ad is not None and not AD_NAME.match(ad):
         return 400, "invalid ad name\n", TEXT
+    eidr = params.get("eidr", [None])[0]
+    if eidr is not None and not EIDR.match(eidr):
+        return 400, "invalid eidr\n", TEXT
     try:
-        xml, served = vast_for(read_hand_ids, media_base, ad)
+        xml, served = vast_for(read_hand_ids, media_base, ad, eidr)
     except Exception as e:
         # A hand_ids.json we can't read (remote source down) or can't
         # turn into the contract's VAST is not a verified ad either:
