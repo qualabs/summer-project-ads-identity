@@ -27,7 +27,7 @@ Needs `c2patool` and `ffprobe` on the PATH. Run it on the mezzanine, before
 packaging: a re-encode breaks the signature.
 
 ```bash
-python pipeline/bridge.py media_src/signed_ad.mp4 [--ad-id QLAB0000001H] [--out out/bridge]
+python pipeline/bridge.py media_src/signed_ad.mp4 [--ad-id QLAB0000002H] [--out out/bridge]
 ```
 
 Exit code 2 means the file can't be trusted: nothing is written, and any
