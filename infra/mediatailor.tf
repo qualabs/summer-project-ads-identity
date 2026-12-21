@@ -18,9 +18,19 @@ locals {
   # placed without one rather than with one nobody verified. The ad server
   # puts it in the VAST's creative_signaling, which MediaTailor copies into
   # the stitched playlist (contracts 2 and 3).
-  content_ids_key     = "bridge/content/content_ids.json"
-  content_eidr        = one([for o in data.aws_s3_object.content_ids : jsondecode(o.body).eidr])
-  mediatailor_ads_url = "${local.vast_url}?ad=[player_params.ad]${local.content_eidr == null ? "" : "&eidr=${local.content_eidr}"}"
+  #
+  # cast is the programme's cast, from the same file: its Type 01 HAND IDs,
+  # comma-separated. The ad server picks the ad whose actor is in it (#164),
+  # and leaves it out of the VAST. Empty or without the file: no cast.
+  content_ids_key = "bridge/content/content_ids.json"
+  content_ids     = one([for o in data.aws_s3_object.content_ids : jsondecode(o.body)])
+  content_eidr    = try(local.content_ids.eidr, null)
+  content_cast    = try([for c in local.content_ids.cast : c.type01], [])
+  ads_url_programme = join("", [
+    local.content_eidr == null ? "" : "&eidr=${local.content_eidr}",
+    length(local.content_cast) == 0 ? "" : "&cast=${join(",", local.content_cast)}",
+  ])
+  mediatailor_ads_url = "${local.vast_url}?ad=[player_params.ad]${local.ads_url_programme}"
   mediatailor_outputs = one(aws_cloudformation_stack.mediatailor[*].outputs)
 
   # aws.adSignalingEnabled: ad ID signaling is off unless the session asks for
@@ -58,11 +68,15 @@ resource "aws_cloudformation_stack" "mediatailor" {
   name  = "${var.name}-mediatailor"
 
   lifecycle {
-    # The bridge already checked it. Checked again because a value that is
-    # not an EIDR would make the ad server refuse every ad call (400).
+    # The bridge already checked them. Checked again because a value the ad
+    # server does not accept would make it refuse every ad call (400).
     precondition {
       condition     = local.content_eidr == null || can(regex("^10\\.5240/[0-9A-F]{4}(-[0-9A-F]{4}){4}-[0-9A-Z]$", local.content_eidr))
       error_message = "The eidr of s3://<bucket>/${local.content_ids_key} is not an EIDR (10.5240/XXXX-XXXX-XXXX-XXXX-XXXX-C)."
+    }
+    precondition {
+      condition     = length(local.content_cast) <= 100 && alltrue([for id in local.content_cast : can(regex("^10\\.23/[0-9A-Za-z-]{1,64}$", id))])
+      error_message = "The cast of s3://<bucket>/${local.content_ids_key} is not a list of up to 100 Type 01 HAND IDs (10.23/...), as the ad server accepts them."
     }
   }
 

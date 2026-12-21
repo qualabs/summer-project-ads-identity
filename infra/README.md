@@ -205,6 +205,14 @@ terraform destroy
   reads it with `ReadOnlyAccess`, the deploy role with `s3:*`. Without the
   file the URL has no `&eidr=`, and the precondition on the stack stops an
   apply whose value is not an EIDR (every ad call would get a 400).
+- **The programme's cast is in the ADS URL too.** From the same file,
+  `&cast=` with its Type 01 HAND IDs, comma-separated: the ad server picks
+  the ad whose actor is in it (#164, adserver/README.md). Without the file,
+  or with an empty cast, no `&cast=`. Another precondition stops a cast the
+  ad server would refuse. The ad server compares it with the ad asked for
+  and then with its candidates, `AD_CANDIDATES`, from the `ad_candidates`
+  variable: `legit` by default. Not the tampered ad: it is served only when
+  the session asks for it.
 - **Ad ID signaling is asked for in the URL.** MediaTailor has no setting for
   it on the playback configuration: each session turns it on with
   `aws.adSignalingEnabled=true`, so the parameter is part of every URL in

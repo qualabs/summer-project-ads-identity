@@ -26,6 +26,26 @@ EIDR is not about the ad but about where it plays, so whoever places the ad
 sends it: MediaTailor's ADS URL has it (`infra/mediatailor.tf`). vast-2-sgai's
 calls carry none, and the VAST then has no EIDR. Something that is not an
 EIDR gets a 400, like an invalid ad name.
+
+**The programme's cast picks the ad** (#164). The ad call can bring the
+HAND IDs of the programme's cast, Type 01, comma-separated
+(`&cast=10.23/…,10.23/…`): both paths send them, from the bridge's
+`content_ids.json` (MediaTailor's ADS URL, and the VAST URL inside
+vast-2-sgai's `vasturl`). The ad server then serves:
+
+1. the ad asked for (`ad=`), if its actor, `hand.type01`, is in the cast;
+2. if not, the first of its candidates (`--candidates`, `AD_CANDIDATES`, in
+   order) whose actor is;
+3. if none is, the ad asked for, as without a cast.
+
+Only Type 01 counts: it is the actor, as the cast is. A candidate that can't
+be read is skipped; an ad asked for that the bridge refused gives way to a
+candidate that matches, and is still "no ad" if none does. The log says
+which ad and why (`cast of 13: no ad matches, serving ad=legit, the one asked
+for`). The cast does not go in the VAST. Up to 100 IDs, each `10.23/` and up
+to 64 letters, digits or hyphens: anything else gets a 400. The HAND IDs we
+have are all five groups of four hex digits, but HAND has not given us that
+as the format, so only this is checked.
 **If that file is not there, the answer is an empty VAST**: the bridge did not
 trust the mezzanine, so the ad is not served. It is never served without its
 IDs.
@@ -66,6 +86,7 @@ curl "http://127.0.0.1:8080/vast?ad=legit"
 | `--port` | `8080` | port, on 127.0.0.1 |
 | `--bridge-output` (or `BRIDGE_OUTPUT`) | `out/bridge` | where the bridge output is: a local folder, an `http(s)://` base URL or an `s3://bucket/prefix` |
 | `--media-base` (or `AD_MEDIA_BASE`) | `http://localhost:8090/out/ad` | where the packaged ad is served from |
+| `--candidates` (or `AD_CANDIDATES`) | none | the ads the cast is compared with when the one asked for does not match, comma-separated, in order of preference. None: only the one asked for |
 
 The layout under `--bridge-output` is the same in the three forms:
 `hand_ids.json` for the default ad and `<name>/hand_ids.json` for a named one.
@@ -89,8 +110,10 @@ ad, and `Duration` is `HH:MM:SS.mmm`, not rounded to whole seconds.
 `lambda_handler.py` is the same ad server as an AWS Lambda behind a Function
 URL, for MediaTailor and vast-2-sgai to call. It shares `answer()` with
 `server.py`, so both give the same answers. It takes `BRIDGE_OUTPUT` (an
-`s3://bucket/prefix`) and `AD_MEDIA_BASE` from the environment.
-[infra/](../infra/) creates it and sets both.
+`s3://bucket/prefix`), `AD_MEDIA_BASE` and `AD_CANDIDATES` from the
+environment. [infra/](../infra/) creates it and sets them: the candidates
+are `legit` (the `ad_candidates` variable). The tampered ad is not one: it
+is served only when asked for.
 
 It creates the S3 reader (imports `boto3`, makes the client) when the module
 loads, in the Lambda's init phase, not in the first request: in the request
@@ -106,6 +129,12 @@ python -m unittest discover adserver
 
 ## What we found
 
+- **No ad of ours matches the Tears of Steel cast.** The three HAND IDs of
+  our signed ad are not among the 13 of the cast HAND sent us, and `default`,
+  `legit` and `tampered` are the same creative, with the same actor. With the
+  real cast the ad server answers what it was asked for and logs
+  `no ad matches`. A match needs an ad whose actor is in the cast: we chose
+  not to simulate one by adding our ad's actor to the programme's manifest.
 - Running the bridge on the signed mezzanine and asking for that ad returns
   the contract's VAST with the IDs from the C2PA manifest.
 - Changing one byte of the mezzanine makes the bridge refuse it

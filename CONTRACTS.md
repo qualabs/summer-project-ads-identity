@@ -15,7 +15,7 @@ it), but its open points are still to be agreed.
 | # | Contract | Written by | Read by | Status |
 |---|----------|------------|---------|--------|
 | 1 | Bridge output | `pipeline/bridge.py` | ad server, ad packaging; for the programme, whoever places the ad | Frozen (matches the code); `content_ids.json` Proposed (#180, built; to be agreed) |
-| 2 | VAST | ad server | MediaTailor, vast-2-sgai | Frozen (matches the code) |
+| 2 | VAST | ad server | MediaTailor, vast-2-sgai | Frozen (matches the code); the ad call's `cast` Proposed (#164, built; to be agreed) |
 | 3 | Playlist signal | ad packaging (SGAI), MediaTailor (SSAI) | player | Frozen (matches the code); "In the segments" Proposed (#166, built; to be agreed) |
 | 4 | Signature proof | ad packaging | player | Proposed (built; to be agreed); "By the watermark" Proposed (#167, built; to be agreed) |
 
@@ -102,16 +102,18 @@ nobody verified".
 - `eidr` is always present: the bridge refuses a programme without one, or
   with something that is not an EIDR.
 - `cast` is the HAND IDs of the programme's cast, Type 01, in the manifest's
-  order. It may be empty. Nothing reads it yet (#164).
+  order. It may be empty. Whoever places the ad sends it in the ad call, and
+  the ad server picks the ad by it (contract 2, #164).
 - In the programme's manifest they are two assertions. The EIDR in our own,
   `org.qualabs.programme`: `{"eidr": "10.5240/…"}`. The cast in
   `org.hand-id.cast`: `{"cast": [{"humanIdentity": "10.23/…"}, …]}`,
   **provisional**: `org.hand-id.identity` holds one identity, a cast is a
   list, so its shape is to be agreed with HAND. The bridge reads both from
   the same manifest, the active one first, then its ingredients'.
-- Read by `sgai/make_sgai.py` (`X-CONTENT-EIDR`, contract 3) and by
-  `infra/mediatailor.tf`, from `s3://<bucket>/bridge/content/content_ids.json`
-  where `infra/upload.sh` puts it (the ADS URL's `&eidr=`, contract 2).
+- Read by `sgai/make_sgai.py` (`X-CONTENT-EIDR`, contract 3, and the VAST
+  URL's `&cast=`) and by `infra/mediatailor.tf`, from
+  `s3://<bucket>/bridge/content/content_ids.json` where `infra/upload.sh`
+  puts it (the ADS URL's `&eidr=` and `&cast=`, contract 2).
 
 ### `svta2053.json` — for whoever writes the playlist
 
@@ -201,6 +203,16 @@ Agreed:
   vast-2-sgai's calls carry none: on SGAI the content playlist says which
   programme it is (contract 3). Without it the VAST carries no EIDR. A value
   that is not an EIDR is refused (400).
+- **The programme's cast comes from the ad call too, and picks the ad**
+  (`&cast=10.23/…,10.23/…`, Type 01, from `content_ids.json`, contract 1).
+  Proposed (#164). The ad server serves the ad asked for (`ad=`) if its
+  actor, `hand.type01`, is in the cast; if not, the first of its candidates
+  (`AD_CANDIDATES`, in order) whose actor is; if none is, the one asked for.
+  The cast does not go in the VAST: the VAST is the chosen ad's, as above.
+  On SSAI the ADS URL carries it, next to `eidr`; on SGAI the VAST URL inside
+  `vasturl`, next to `ad` (vast-2-sgai passes it on). Up to 100 IDs, each
+  `10.23/` and up to 64 letters, digits or hyphens; anything else is refused
+  (400). Without it the ad asked for is served, as before.
 
 Checked on the deployed demo: MediaTailor picks the MP4 and vast-2-sgai the
 HLS playlist ([adserver/README.md](adserver/README.md)).
@@ -303,10 +315,12 @@ Rules:
   with HAND. They live in `ids.json`; nothing else hardcodes them.
 - The content's SCTE-35 placement opportunity (0x34 / 0x35) only marks the
   break. It carries no HAND IDs.
-- In SGAI the HAND IDs are only in the ad's own playlist, not in the content
-  playlist (its interstitial points to vast-2-sgai and carries only the
-  programme's EIDR) nor in vast-2-sgai's
-  asset list. hls.js loads that playlist in a separate player for the
+- In SGAI the ad's HAND IDs are only in the ad's own playlist, not in the
+  content playlist (its interstitial points to vast-2-sgai and carries only
+  the programme's EIDR) nor in vast-2-sgai's
+  asset list. The programme's cast travels percent-encoded inside the
+  interstitial's `vasturl`, for the ad server (contract 2); it is no
+  attribute, and the player does not read it. hls.js loads that playlist in a separate player for the
   interstitial, so the player page reads the `EXT-X-DATERANGE` from there.
 - vast-2-sgai's asset list has its own `X-AD-CREATIVE-SIGNALING` (version 2,
   tracking only). It is not this signal: the player never reads HAND IDs from it.
