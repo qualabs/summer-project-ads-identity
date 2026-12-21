@@ -8,6 +8,7 @@
 #   sgai/      the SGAI path's content playlists (out/sgai)  public
 #   c2pa/      the ad's signed C2PA manifest, <Ad-ID>.c2pa (out/c2pa)  public
 #   bridge/    the bridge's hand_ids.json files       only the ad server reads it
+#              and the programme's content/content_ids.json  only Terraform reads it
 
 data "aws_caller_identity" "current" {}
 
@@ -16,8 +17,14 @@ locals {
   media_url       = "https://${aws_cloudfront_distribution.media.domain_name}"
 }
 
+locals {
+  # Known at plan time, unlike aws_s3_bucket.media.id: mediatailor.tf reads
+  # the bridge's content_ids.json through it, also when the bucket has changes.
+  media_bucket = "${var.name}-${data.aws_caller_identity.current.account_id}"
+}
+
 resource "aws_s3_bucket" "media" {
-  bucket = "${var.name}-${data.aws_caller_identity.current.account_id}"
+  bucket = local.media_bucket
 
   # A proof of concept: `terraform destroy` removes the bucket with what is in
   # it. Everything in it can be written again from out/.

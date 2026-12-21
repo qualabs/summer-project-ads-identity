@@ -16,7 +16,9 @@
 #
 # In the media part, what is not in out/ is removed from the bucket too. That
 # matters for bridge/: a missing hand_ids.json means "do not serve this ad",
-# so an ad the bridge refused locally stops being served once this runs.
+# so an ad the bridge refused locally stops being served once this runs. A
+# missing content/content_ids.json means "no verified EIDR for the
+# programme": the next apply leaves it out of MediaTailor's ADS URL.
 #
 # Needs the AWS CLI and terraform, with the same credentials as the apply.
 
@@ -80,10 +82,14 @@ upload_media() {
     echo "no out/c2pa: run ad-packaging/package_ad.py (the player can't check the signature)" >&2
   fi
 
-  # Only the hand_ids.json files: all the ad server reads.
+  # Only the hand_ids.json files: all the ad server reads. And the
+  # programme's content_ids.json (bridge/content/), with its EIDR: Terraform
+  # reads it for MediaTailor's ADS URL (infra/mediatailor.tf), so it reaches
+  # the SSAI path with the next apply. Removed here when the bridge removed it.
   if [ -d "$root/out/bridge" ]; then
     echo "bridge output   out/bridge -> s3://$bucket/bridge"
     sync "$root/out/bridge" bridge "*hand_ids.json" "application/json"
+    sync "$root/out/bridge" bridge "content/content_ids.json" "application/json"
   else
     echo "no out/bridge: removing s3://$bucket/bridge, so no ad is served" >&2
     aws s3 rm "s3://$bucket/bridge" --recursive --only-show-errors

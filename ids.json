@@ -1,13 +1,9 @@
 {
-  "_note": "Only what is NOT in the C2PA manifest. The HAND IDs come from the manifest (pipeline/bridge.py extracts them). PLACEHOLDER values are marked with placeholder:true.",
+  "_note": "Only what is NOT in a C2PA manifest. The ad's HAND IDs come from the ad's manifest, and the programme's EIDR and cast from the programme's (pipeline/bridge.py and bridge.py --content extract them). PLACEHOLDER values are marked with placeholder:true.",
   "ad_id": {
     "id": "QLAB0000002H",
     "placeholder": true,
     "label": "Test Ad-ID for the creative (replace once the real one arrives). A new one when the ad's picture changes: MediaTailor keeps its transcode per Creative id, which is the Ad-ID (ad-packaging/README.md)"
-  },
-  "content": {
-    "eidr": "10.5240/07B5-8372-C4A0-025B-BDE0-3",
-    "label": "EIDR of the programme the ads play in (Tears of Steel, the content stream). Public, from the EIDR registry: not a placeholder"
   },
   "svta2053": {
     "_note": "SVTA2053 defines no scheme for HAND or EIDR: the urn:hand-id:* and urn:eidr schemes are PROVISIONAL, to be agreed with HAND. The Ad-ID one is taken from the spec's example.",

@@ -14,13 +14,14 @@ it), but its open points are still to be agreed.
 
 | # | Contract | Written by | Read by | Status |
 |---|----------|------------|---------|--------|
-| 1 | Bridge output | `pipeline/bridge.py` | ad server, ad packaging | Frozen (matches the code) |
+| 1 | Bridge output | `pipeline/bridge.py` | ad server, ad packaging; for the programme, whoever places the ad | Frozen (matches the code); `content_ids.json` Proposed (#180, built; to be agreed) |
 | 2 | VAST | ad server | MediaTailor, vast-2-sgai | Frozen (matches the code) |
 | 3 | Playlist signal | ad packaging (SGAI), MediaTailor (SSAI) | player | Frozen (matches the code); "In the segments" Proposed (#166, built; to be agreed) |
 | 4 | Signature proof | ad packaging | player | Proposed (built; to be agreed); "By the watermark" Proposed (#167, built; to be agreed) |
 
-The HAND IDs in the examples are placeholders (`10.23/AAAA-…`). Real IDs come
-only from the C2PA manifest of the mezzanine, never from this file.
+The HAND IDs in the examples are placeholders (`10.23/AAAA-…`), and so is the
+EIDR (`10.5240/AAAA-…`). Real ones come only from the C2PA manifest of a
+mezzanine (an ad's, or the programme's), never from this file.
 
 ## 1. Bridge output
 
@@ -65,6 +66,52 @@ If the C2PA does not validate, it exits with code 2 and removes both files:
   it changes in the tampered playlist. It stands for an attacker who changes
   the VAST on its way to MediaTailor (see "The tampered ad" below). Every
   other `hand_ids.json` carries only what the bridge read from the manifest.
+
+### `content_ids.json` — for whoever places the ad (Proposed, #180)
+
+`python pipeline/bridge.py --content <signed programme mezzanine>` verifies the
+programme's mezzanine (the content the ads play in, not an ad) the same way
+and writes one file to `out/bridge/content/`. If the C2PA does not validate,
+or it carries no EIDR, it exits with code 2 and removes the file: **a missing
+file means "place the ad without the programme's EIDR"**, never "with one
+nobody verified".
+
+```json
+{
+  "eidr": "10.5240/AAAA-AAAA-AAAA-AAAA-AAAA-C",
+  "cast": [
+    { "type01": "10.23/AAAA-AAAA-AAAA-AAAA-0011" },
+    { "type01": "10.23/AAAA-AAAA-AAAA-AAAA-0012" }
+  ],
+  "resolver": "https://doi.org/",
+  "source": {
+    "file": "signed_programme.mov",
+    "sha256": "<sha256 of the mezzanine>",
+    "duration": 734.167,
+    "c2pa": {
+      "validation_state": "Valid",
+      "signer": "Qualabs",
+      "untrusted_cert": true,
+      "ids_from": "active manifest"
+    },
+    "verified_at": "2026-12-21T14:00:00+00:00"
+  }
+}
+```
+
+- `eidr` is always present: the bridge refuses a programme without one, or
+  with something that is not an EIDR.
+- `cast` is the HAND IDs of the programme's cast, Type 01, in the manifest's
+  order. It may be empty. Nothing reads it yet (#164).
+- In the programme's manifest they are two assertions. The EIDR in our own,
+  `org.qualabs.programme`: `{"eidr": "10.5240/…"}`. The cast in
+  `org.hand-id.cast`: `{"cast": [{"humanIdentity": "10.23/…"}, …]}`,
+  **provisional**: `org.hand-id.identity` holds one identity, a cast is a
+  list, so its shape is to be agreed with HAND. The bridge reads both from
+  the same manifest, the active one first, then its ingredients'.
+- Read by `sgai/make_sgai.py` (`X-CONTENT-EIDR`, contract 3) and by
+  `infra/mediatailor.tf`, from `s3://<bucket>/bridge/content/content_ids.json`
+  where `infra/upload.sh` puts it (the ADS URL's `&eidr=`, contract 2).
 
 ### `svta2053.json` — for whoever writes the playlist
 
@@ -147,12 +194,13 @@ Agreed:
   `ids.json`, no Ad-ID. vast-2-sgai ignores it. The `hand-id` extension
   carries only the HAND IDs: the EIDR identifies the content, not the ad.
 - **The programme's EIDR comes from the ad call** (`?eidr=10.5240/…`), from
-  whoever places the ad, never from `ids.json` or the bridge: the same ad
+  whoever places the ad, never from the ad's own bridge output: the same ad
   plays in more than one programme. On SSAI, MediaTailor's ADS URL carries
   it (`infra/mediatailor.tf`: the playback configuration has one content
-  source). vast-2-sgai's calls carry none: on SGAI the content playlist says
-  which programme it is (contract 3). Without it the VAST carries no EIDR. A
-  value that is not an EIDR is refused (400).
+  source, and the EIDR is that programme's `content_ids.json`, contract 1).
+  vast-2-sgai's calls carry none: on SGAI the content playlist says which
+  programme it is (contract 3). Without it the VAST carries no EIDR. A value
+  that is not an EIDR is refused (400).
 
 Checked on the deployed demo: MediaTailor picks the MP4 and vast-2-sgai the
 HLS playlist ([adserver/README.md](adserver/README.md)).
@@ -241,15 +289,16 @@ Rules:
   `urn:svta:advertising-wg:ad-id-signaling` (used in the spec's examples) and
   `urn:sva:advertising-wg:ad-id-signaling` (what MediaTailor emits).
 - **The programme's EIDR is written by whoever places the ad, not by the
-  ad.** It is the EIDR of the programme the ad plays in (Tears of Steel,
-  `content.eidr` in `ids.json`): public, from the EIDR registry. It
-  identifies the content, not the ad, so the permission check never treats
-  it as a HAND ID. A payload without it is valid.
+  ad.** It is the EIDR of the programme the ad plays in (Tears of Steel),
+  signed into the programme's mezzanine and read by the bridge
+  (`content_ids.json`, contract 1). It identifies the content, not the ad, so
+  the permission check never treats it as a HAND ID. A payload without it is
+  valid.
   - SSAI: the last identifier of `custom_vast_data`, `urn:eidr`, from the
     VAST (contract 2).
   - SGAI: the content playlist's interstitial, as `X-CONTENT-EIDR="10.5240/…"`
-    (`sgai/make_sgai.py`). The ad's own playlist and segments carry none, and
-    the player does not read it there.
+    (`sgai/make_sgai.py`, from `content_ids.json`). The ad's own playlist and
+    segments carry none, and the player does not read it there.
 - The `urn:hand-id:*` and `urn:eidr` schemes are provisional, to be agreed
   with HAND. They live in `ids.json`; nothing else hardcodes them.
 - The content's SCTE-35 placement opportunity (0x34 / 0x35) only marks the

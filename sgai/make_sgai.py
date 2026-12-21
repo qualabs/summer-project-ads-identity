@@ -21,12 +21,16 @@ play the ad first. Without it, seeking past the break never loads the ad, so
 the player never reads its HAND IDs. No SKIP: hls.js applies it only to its
 own skip API, not to the video's seek bar, so it would change nothing here. The playlist carries no HAND IDs (contract 3):
 they are in the ad's own playlist, which the asset list points to.
-X-CONTENT-EIDR is the EIDR of the programme (--eidr, by default ids.json's
-content.eidr): this playlist places the ad, so it says which programme the ad
-plays in. The ad's own playlist doesn't.
+X-CONTENT-EIDR is the EIDR of the programme: this playlist places the ad, so
+it says which programme the ad plays in. The ad's own playlist doesn't. It
+comes from the programme's signed mezzanine, through the bridge
+(`pipeline/bridge.py --content` writes out/bridge/content/content_ids.json),
+never typed in. Without that file the interstitial carries no EIDR: the ad is
+placed without it rather than with one nobody verified.
 
   python sgai/make_sgai.py <content media playlist, path or URL>
-      --vast2sgai <vast-2-sgai URL> --vast <ad server /vast URL> [--eidr <EIDR>]
+      --vast2sgai <vast-2-sgai URL> --vast <ad server /vast URL>
+      [--content-ids out/bridge/content/content_ids.json]
 """
 
 import argparse
@@ -45,12 +49,21 @@ ADS = ["legit", "tampered"]
 # check character. It goes inside a quoted attribute, so nothing else gets in.
 EIDR = re.compile(r"^10\.5240/[0-9A-F]{4}(-[0-9A-F]{4}){4}-[0-9A-Z]$")
 ROOT = Path(__file__).resolve().parent.parent
+CONTENT_IDS = ROOT / "out" / "bridge" / "content" / "content_ids.json"
 
 
-def content_eidr():
-    """The programme's EIDR, from ids.json; None when it has none."""
-    ids = json.loads((ROOT / "ids.json").read_text(encoding="utf-8"))
-    return (ids.get("content") or {}).get("eidr")
+def content_eidr(path):
+    """
+    The programme's EIDR from the bridge's content_ids.json; None when there
+    is no such file (the bridge did not verify the programme's mezzanine).
+    """
+    path = Path(path)
+    if not path.is_file():
+        return None
+    eidr = json.loads(path.read_text(encoding="utf-8")).get("eidr")
+    if not isinstance(eidr, str) or not EIDR.fullmatch(eidr):
+        raise ValueError(f"{path} has no EIDR (10.5240/XXXX-XXXX-XXXX-XXXX-XXXX-C): {eidr!r}")
+    return eidr
 
 
 def attributes(line):
@@ -131,17 +144,19 @@ def main():
                     help="where the content's segments are, from the written playlist "
                          "(default ../content/, as on CloudFront); a URL for a local test")
     ap.add_argument("--out", default="out/sgai", help="output folder (default out/sgai)")
-    ap.add_argument("--eidr", default=None,
-                    help="the EIDR of this content (default: ids.json's content.eidr)")
+    ap.add_argument("--content-ids", default=str(CONTENT_IDS),
+                    help="the bridge's output for this content, with its EIDR "
+                         "(default out/bridge/content/content_ids.json)")
     args = ap.parse_args()
 
     for name, url in (("--vast2sgai", args.vast2sgai), ("--vast", args.vast)):
         if not url.startswith(("http://", "https://")):
             sys.exit(f"{name} must be an http(s) URL")
 
-    eidr = args.eidr or content_eidr()
-    if eidr and not EIDR.match(eidr):
-        sys.exit(f"--eidr {eidr!r} is not an EIDR (10.5240/XXXX-XXXX-XXXX-XXXX-XXXX-C)")
+    eidr = content_eidr(args.content_ids)
+    if eidr is None:
+        print(f"no {args.content_ids}: run pipeline/bridge.py --content on the programme's signed "
+              "mezzanine. The interstitial carries no X-CONTENT-EIDR.", file=sys.stderr)
     content = read(args.content)
     # Build every playlist before writing any: a bad input writes nothing
     playlists = {

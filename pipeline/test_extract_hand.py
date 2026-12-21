@@ -145,6 +145,88 @@ class Refused(unittest.TestCase):
                     self.assertRaisesRegex(extract_hand.NotTrusted, "Type 01 and Type 02"):
                 extract_hand.extract("ad.mp4")
 
+    def test_an_empty_identity_assertion_is_refused_as_incomplete(self):
+        with c2patool_prints(store([identity()])), \
+                self.assertRaisesRegex(extract_hand.NotTrusted, "Type 01 and Type 02"):
+            extract_hand.extract("ad.mp4")
+
+    def test_a_programme_manifest_is_not_an_ad(self):
+        with c2patool_prints(store([programme(), cast(T01)])), \
+                self.assertRaisesRegex(extract_hand.NotTrusted, "does not carry the org.hand-id.identity"):
+            extract_hand.extract("ad.mp4")
+
+
+# The programme's mezzanine: its EIDR and its cast
+EIDR = "10.5240/AAAA-AAAA-AAAA-AAAA-AAAA-C"  # placeholder, not the programme's
+
+
+def programme(eidr=EIDR):
+    return {"label": "org.qualabs.programme", "data": {"eidr": eidr}}
+
+
+def cast(*type01):
+    return {"label": "org.hand-id.cast", "data": {"cast": [{"humanIdentity": t} for t in type01]}}
+
+
+class Content(unittest.TestCase):
+    def test_c2patool_is_called_on_the_file(self):
+        with c2patool_prints(store([programme()])) as run:
+            extract_hand.extract_content("media_src/programme.mov")
+        self.assertEqual(run.call_args.args[0], ["c2patool", "media_src/programme.mov"])
+
+    def test_the_eidr_and_the_cast_in_order(self):
+        with c2patool_prints(store([{"label": "c2pa.actions", "data": {}}, programme(), cast(T01, T04, T02)])):
+            r = extract_hand.extract_content("programme.mov")
+        self.assertEqual(r["eidr"], EIDR)
+        self.assertEqual(r["cast"], [{"type01": T01}, {"type01": T04}, {"type01": T02}])
+        self.assertEqual(r["from"], "active manifest")
+        self.assertEqual(r["signer"], "Test Signer")
+        self.assertFalse(r["untrusted_cert"])
+
+    def test_no_cast_is_an_empty_list(self):
+        for assertions in ([programme()], [programme(), cast()]):
+            with self.subTest(assertions=assertions), c2patool_prints(store(assertions)):
+                self.assertEqual(extract_hand.extract_content("programme.mov")["cast"], [])
+
+    def test_in_an_ingredient_with_the_cast_of_the_same_manifest(self):
+        s = store([cast(T04)], ingredients=[("urn:original", [programme(), cast(T01)])])
+        with c2patool_prints(s):
+            r = extract_hand.extract_content("programme.mov")
+        self.assertEqual(r["from"], "ingredient level 1")
+        self.assertEqual(r["cast"], [{"type01": T01}])
+
+    def test_the_same_validation_as_an_ad(self):
+        bad = store([programme(), cast(T01)], failures=["signingCredential.untrusted", "assertion.bmffHash.mismatch"])
+        with c2patool_prints(bad), self.assertRaisesRegex(extract_hand.NotTrusted, "bmffHash.mismatch"):
+            extract_hand.extract_content("programme.mov")
+        untrusted = store([programme()], failures=["signingCredential.untrusted"])
+        with c2patool_prints(untrusted):
+            self.assertTrue(extract_hand.extract_content("programme.mov")["untrusted_cert"])
+
+    def test_no_programme_assertion_is_refused(self):
+        # An ad's manifest, or a cast alone: no EIDR, nothing to place the ad with
+        for assertions in ([identity(humanIdentity=T01, licensedHumanLikeness=T02)], [cast(T01)]):
+            with self.subTest(assertions=assertions), c2patool_prints(store(assertions)), \
+                    self.assertRaisesRegex(extract_hand.NotTrusted, "org.qualabs.programme"):
+                extract_hand.extract_content("programme.mov")
+
+    def test_something_that_is_not_an_eidr_is_refused(self):
+        for data in ({}, {"eidr": None}, {"eidr": 5}, {"eidr": "10.5240/AAAA"}, {"eidr": T01},
+                     {"eidr": "10.5240/aaaa-AAAA-AAAA-AAAA-AAAA-C"}, {"eidr": EIDR + '",X-RESTRICT="NONE'},
+                     {"eidr": EIDR + "\n"}, []):
+            s = store([{"label": "org.qualabs.programme", "data": data}])
+            with self.subTest(data=data), c2patool_prints(s), \
+                    self.assertRaisesRegex(extract_hand.NotTrusted, "does not carry an EIDR"):
+                extract_hand.extract_content("programme.mov")
+
+    def test_a_cast_that_is_not_a_list_of_type01_is_refused(self):
+        for data in ({}, [], {"cast": T01}, {"cast": [T01]}, {"cast": [{"licensedHumanLikeness": T02}]},
+                     {"cast": [{"humanIdentity": ""}]}, {"cast": [{"humanIdentity": 1}]}):
+            s = store([programme(), {"label": "org.hand-id.cast", "data": data}])
+            with self.subTest(data=data), c2patool_prints(s), \
+                    self.assertRaisesRegex(extract_hand.NotTrusted, "list of humanIdentity"):
+                extract_hand.extract_content("programme.mov")
+
 
 if __name__ == "__main__":
     unittest.main()

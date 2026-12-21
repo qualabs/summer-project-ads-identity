@@ -15,15 +15,30 @@ Same logic as puente/puente.mjs from the C2PA exploration, in Python:
 It does not query the HAND registry: in the demo that check happens in
 the player (see the plan in the WG doc).
 
+The programme's mezzanine (the content, not an ad) goes through the same
+two first steps, then (extract_content):
+
+  3. The org.qualabs.programme assertion, with the programme's EIDR, and in
+     the same manifest the org.hand-id.cast assertion, with the HAND IDs of
+     its cast (Type 01). The cast's shape is provisional, to be agreed with
+     HAND: org.hand-id.identity holds one identity, a cast is a list.
+
   python pipeline/extract_hand.py media_src/signed_mezzanine.mp4
+  python pipeline/extract_hand.py --content media_src/signed_programme.mov
 Exit code 2 when the file can't be trusted.
 """
 
 import json
+import re
 import subprocess
 import sys
 
 TOLERATED = {"signingCredential.untrusted"}
+CAST = "org.hand-id.cast"
+PROGRAMME = "org.qualabs.programme"
+# An EIDR content ID: the 10.5240 prefix, five groups of four hex digits and a
+# check character, the same check as the ad server's and make_sgai.py's.
+EIDR = re.compile(r"^10\.5240/[0-9A-F]{4}(-[0-9A-F]{4}){4}-[0-9A-Z]$")
 
 
 class NotTrusted(Exception):
@@ -43,11 +58,11 @@ def extract(path):
     return extract_from(read_store(path))
 
 
-def extract_from(store, tolerated=TOLERATED):
+def validated(store, tolerated=TOLERATED):
     """
-    Steps 2 and 3 on a store already read. tolerated: the failure codes that
-    don't make it untrusted (a detached manifest read without its video also
-    has the video's hash to tolerate).
+    Step 2: raises NotTrusted on any failure not in tolerated. Returns the
+    failure codes, and the active manifest followed by its ingredients'
+    manifests as (manifest, depth), the order steps 3 look in.
     """
     failures = [f["code"] for f in store.get("validation_results", {})
                 .get("activeManifest", {}).get("failure", [])]
@@ -56,7 +71,6 @@ def extract_from(store, tolerated=TOLERATED):
         raise NotTrusted("invalid manifest: " + ", ".join(serious))
 
     manifests = store["manifests"]
-    active = manifests[store["active_manifest"]]
 
     def chain(label, depth=0):
         m = manifests.get(label)
@@ -67,31 +81,82 @@ def extract_from(store, tolerated=TOLERATED):
             if ing.get("active_manifest"):
                 yield from chain(ing["active_manifest"], depth + 1)
 
-    for m, depth in chain(store["active_manifest"]):
-        a = next((x for x in m.get("assertions", []) if x["label"] == "org.hand-id.identity"), None)
-        if a:
-            d = a["data"]
+    return failures, list(chain(store["active_manifest"]))
+
+
+def provenance(store, failures, depth):
+    """Where the IDs came from: which manifest, who signed, how it validated."""
+    active = store["manifests"][store["active_manifest"]]
+    return {
+        "from": "active manifest" if depth == 0 else f"ingredient level {depth}",
+        "signer": active.get("signature_info", {}).get("issuer"),
+        "untrusted_cert": "signingCredential.untrusted" in failures,
+        "validation_state": store.get("validation_state"),
+    }
+
+
+def assertion(manifest, label):
+    """The data of the manifest's assertion with this label, or None."""
+    return next((x["data"] for x in manifest.get("assertions", []) if x["label"] == label), None)
+
+
+def extract_from(store, tolerated=TOLERATED):
+    """
+    Steps 2 and 3 on a store already read. tolerated: the failure codes that
+    don't make it untrusted (a detached manifest read without its video also
+    has the video's hash to tolerate).
+    """
+    failures, chain = validated(store, tolerated)
+    for m, depth in chain:
+        d = assertion(m, "org.hand-id.identity")
+        if d is not None:
             ids = {"type01": d.get("humanIdentity"),
                    "type02": d.get("licensedHumanLikeness"),
                    "type04": d.get("productionEntity")}
             if not ids["type01"] or not ids["type02"]:
                 raise NotTrusted("the org.hand-id.identity assertion does not carry Type 01 and Type 02")
-            return {
-                "hand": {k: v for k, v in ids.items() if v},
-                "from": "active manifest" if depth == 0 else f"ingredient level {depth}",
-                "signer": active.get("signature_info", {}).get("issuer"),
-                "untrusted_cert": "signingCredential.untrusted" in failures,
-                "validation_state": store.get("validation_state"),
-            }
+            return {"hand": {k: v for k, v in ids.items() if v}, **provenance(store, failures, depth)}
     raise NotTrusted("the manifest does not carry the org.hand-id.identity assertion")
+
+
+def extract_content(path):
+    return content_from(read_store(path))
+
+
+def content_from(store, tolerated=TOLERATED):
+    """
+    The programme's mezzanine: steps 1 and 2 as for an ad, then its EIDR and
+    its cast from the first manifest that carries org.qualabs.programme. The
+    EIDR is required. The cast may be missing (a programme with no HAND IDs
+    yet: an empty list), but a cast that is there must be a list of Type 01.
+    """
+    failures, chain = validated(store, tolerated)
+    for m, depth in chain:
+        programme = assertion(m, PROGRAMME)
+        if programme is None:
+            continue
+        eidr = programme.get("eidr") if isinstance(programme, dict) else None
+        if not isinstance(eidr, str) or not EIDR.fullmatch(eidr):  # fullmatch: $ alone lets a trailing \n in
+            raise NotTrusted(f"the {PROGRAMME} assertion does not carry an EIDR (10.5240/XXXX-XXXX-XXXX-XXXX-XXXX-C)")
+        data = assertion(m, CAST)
+        cast = [] if data is None else data.get("cast") if isinstance(data, dict) else None
+        if not isinstance(cast, list) or not all(
+                isinstance(c, dict) and isinstance(c.get("humanIdentity"), str) and c["humanIdentity"]
+                for c in cast):
+            raise NotTrusted(f"the {CAST} assertion is not a list of humanIdentity (Type 01)")
+        return {"eidr": eidr, "cast": [{"type01": c["humanIdentity"]} for c in cast],
+                **provenance(store, failures, depth)}
+    raise NotTrusted(f"the manifest does not carry the {PROGRAMME} assertion (the programme's EIDR)")
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")  # Windows console defaults to cp1252
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: python pipeline/extract_hand.py <signed_video.mp4>")
+    args = sys.argv[1:]
+    content = args[:1] == ["--content"]
+    if len(args) != (2 if content else 1):
+        raise SystemExit("usage: python pipeline/extract_hand.py [--content] <signed_video>")
     try:
-        r = extract(sys.argv[1])
+        r = (extract_content if content else extract)(args[-1])
     except NotTrusted as e:
         print(f"⛔ {e}. No IDs written.")
         sys.exit(2)

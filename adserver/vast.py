@@ -76,7 +76,7 @@ def build(hand_ids, media, schemes, eidr=None):
     hand_ids  the parsed hand_ids.json
     media     {"mp4": url, "hls": url, "width": int, "height": int}
     schemes   ids.json's svta2053.schemes
-    eidr      the programme's EIDR (ids.json's content.eidr), or None
+    eidr      the programme's EIDR, from the ad call (whoever places the ad sends it), or None
     """
     ad_id = hand_ids["ad_id"]
     hand = hand_ids["hand"]
