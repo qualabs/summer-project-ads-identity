@@ -26,7 +26,10 @@ class BoardError(Exception):
 
 
 def gh(*args):
-    result = subprocess.run(["gh", *args], capture_output=True, text=True)
+    try:
+        result = subprocess.run(["gh", *args], capture_output=True, text=True)
+    except FileNotFoundError:
+        raise BoardError("gh is not installed (https://cli.github.com), or not on the PATH.") from None
     if result.returncode != 0:
         message = (result.stderr or result.stdout).strip()
         if "INSUFFICIENT_SCOPES" in message or "required scopes" in message:
@@ -47,6 +50,13 @@ def repository():
     """(owner, name) of the repository of the current checkout."""
     data = json.loads(gh("repo", "view", "--json", "owner,name"))
     return data["owner"]["login"], data["name"]
+
+
+def issue_number(text):
+    """An issue number as typed on the command line (57), checked before gh runs."""
+    if not text.isdecimal():
+        raise BoardError(f"Not an issue number: {text!r}.")
+    return int(text)
 
 
 def pick_project(projects, repo_name):
@@ -92,10 +102,10 @@ def load_issue(owner, name, number, project_id):
     """The issue's node id, its item on the board (or None) and its column (or None)."""
     data = graphql(
         """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
-             issue(number:$number){id databaseId title
+             issue(number:$number){id title
                projectItems(first:20){nodes{id project{id}
                  fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}""",
-        owner=owner, name=name, number=int(number))
+        owner=owner, name=name, number=number)
     issue = data["repository"]["issue"]
     if issue is None:
         raise BoardError(f"No issue #{number}.")
@@ -165,8 +175,8 @@ def list_column(column_name):
 
 def sub(parent, child):
     owner, name = repository()
-    child_id = json.loads(gh("api", f"repos/{owner}/{name}/issues/{int(child)}"))["id"]
-    gh("api", f"repos/{owner}/{name}/issues/{int(parent)}/sub_issues", "-F", f"sub_issue_id={child_id}")
+    child_id = json.loads(gh("api", f"repos/{owner}/{name}/issues/{child}"))["id"]
+    gh("api", f"repos/{owner}/{name}/issues/{parent}/sub_issues", "-F", f"sub_issue_id={child_id}")
     return f"#{child} is now a sub-issue of #{parent}"
 
 
@@ -178,11 +188,11 @@ def main(argv):
             for number, state, people, title in list_column(argv[1]):
                 print(f"#{number}\t{state}\t{people}\t{title}")
         elif argv[:1] == ["status"] and len(argv) == 2:
-            print(status(argv[1]))
+            print(status(issue_number(argv[1])))
         elif argv[:1] == ["move"] and len(argv) == 3:
-            print(move(argv[1], argv[2]))
+            print(move(issue_number(argv[1]), argv[2]))
         elif argv[:1] == ["sub"] and len(argv) == 3:
-            print(sub(argv[1], argv[2]))
+            print(sub(issue_number(argv[1]), issue_number(argv[2])))
         else:
             print(__doc__.strip(), file=sys.stderr)
             return 64
