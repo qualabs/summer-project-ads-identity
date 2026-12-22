@@ -74,7 +74,9 @@ programme's mezzanine (the content the ads play in, not an ad) the same way
 and writes one file to `out/bridge/content/`. If the C2PA does not validate,
 or it carries no EIDR, it exits with code 2 and removes the file: **a missing
 file means "place the ad without the programme's EIDR"**, never "with one
-nobody verified".
+nobody verified". The folder stays, empty: `infra/upload.sh` then removes
+the deployed file too. Without the folder the programme was never bridged on
+that machine, and `upload.sh` leaves the deployed file as it is.
 
 ```json
 {

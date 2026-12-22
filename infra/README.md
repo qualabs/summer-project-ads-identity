@@ -76,7 +76,11 @@ infra/upload.sh
 MediaTailor's ADS URL, through the bucket: `upload.sh` puts
 `bridge/content/content_ids.json` there and `mediatailor.tf` reads it, so
 it reaches the SSAI path with the next `terraform apply` (or deploy), not
-before.
+before. `upload.sh` removes it from the bucket only when
+`out/bridge/content/` is there without it (the bridge refused the
+programme). Without that folder (only the ad was bridged on this machine) it
+leaves the deployed one and says so, so the EIDR is not lost by uploading
+from somewhere else.
 
 On a new account, the bucket has to exist before `mediatailor.tf` can look
 in it: the first time, `terraform apply -target=aws_s3_bucket.media`, then

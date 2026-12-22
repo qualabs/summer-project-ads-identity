@@ -47,7 +47,8 @@ python pipeline/bridge.py --content media_src/signed_programme.mov [--out out/br
 ```
 
 Exit code 2 when the C2PA does not validate or carries no EIDR: the file is
-removed, and the ad is placed without the programme's EIDR.
+removed, and the ad is placed without the programme's EIDR. The folder stays,
+empty, so `infra/upload.sh` removes the deployed file too.
 
 The manifest is two assertions, next to the signing fields (`alg`,
 `sign_cert`, `private_key`):

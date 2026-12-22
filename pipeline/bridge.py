@@ -143,6 +143,11 @@ def write_content(out_dir, content_ids):
 
 
 def clear_content(out_dir):
+    """Removes content_ids.json but leaves its folder, also when it was not
+    there: the folder without the file is how infra/upload.sh tells "the
+    bridge refused the programme" (remove the deployed one too) from "the
+    programme was never bridged here" (leave it)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / CONTENT_OUTPUT).unlink(missing_ok=True)
 
 
