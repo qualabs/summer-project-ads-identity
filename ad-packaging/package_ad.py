@@ -49,6 +49,10 @@ anything fails (an invalid signature, the encode), the bridge output and the
 packaged folders are removed: the ad server then answers an empty VAST.
 
   python ad-packaging/package_ad.py <signed mezzanine> [--out out/ad] [--c2pa-out out/c2pa]
+                                     [--bridge-out out/bridge]
+
+With --out, --c2pa-out and --bridge-out all elsewhere, a trial run leaves
+out/ as it is.
 
 Needs c2patool, ffmpeg and ffprobe on the PATH.
 """
@@ -307,56 +311,71 @@ def package(args, ids, ads, out, hand_ids, attrs, manifest, wm=None):
     return segments
 
 
-def main():
-    sys.stdout.reconfigure(encoding="utf-8")  # Windows console defaults to cp1252
-    ids = json.loads((ROOT / "ids.json").read_text(encoding="utf-8"))
+class Refused(Exception):
+    """Nothing packaged. code: the exit code, 2 when the mezzanine can't be
+    trusted (as the bridge), 1 otherwise."""
+
+    def __init__(self, message, code=1):
+        super().__init__(message)
+        self.code = code
+
+
+def arguments(ids, argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("mezzanine", help="signed mezzanine (C2PA with org.hand-id.identity)")
     ap.add_argument("--ad-id", default=ids["ad_id"]["id"])
     ap.add_argument("--out", default=str(ROOT / "out" / "ad"))
     ap.add_argument("--c2pa-out", default=str(ROOT / "out" / "c2pa"),
                     help="where the manifest goes, as <Ad-ID>.c2pa")
-    args = ap.parse_args()
+    ap.add_argument("--bridge-out", default=str(ROOT / "out" / "bridge"),
+                    help="where the bridge output goes, the ad server's (default out/bridge)")
+    return ap.parse_args(argv)
+
+
+def run(args, ids, verify=bridge.run, pack=package):
+    """
+    The whole run. verify: the bridge (c2patool, ffprobe); pack: the encode
+    and the playlists (ffmpeg, c2patool). Raises Refused when nothing is
+    packaged; a failed pack is raised as it is.
+    """
     try:
         ads = demo_ads.read(ids)
     except ValueError as e:
-        sys.exit(f"{e}. Nothing packaged.")
-    out = Path(args.out)
-    bridge_dir = ROOT / "out" / "bridge"
+        raise Refused(f"{e}. Nothing packaged.") from e
+    out, bridge_dir = Path(args.out), Path(args.bridge_out)
     manifest = manifest_path(args.c2pa_out, args.ad_id)
+
+    def refused(message, code=1):
+        clear_outputs(bridge_dir, out, ads, manifest)
+        return Refused(message, code)
 
     # 1. Bridge: verify and extract before encoding (the re-encode breaks the signature)
     try:
-        hand_ids, svta, store = bridge.run(args.mezzanine, args.ad_id, ids["svta2053"])
+        hand_ids, svta, store = verify(args.mezzanine, args.ad_id, ids["svta2053"])
     except extract_hand.NotTrusted as e:
-        clear_outputs(bridge_dir, out, ads, manifest)
-        print(f"⛔ {e}. Nothing packaged: this ad must not be served.")
-        sys.exit(2)
+        raise refused(f"⛔ {e}. Nothing packaged: this ad must not be served.", 2) from e
     attrs = svta["daterange_attributes"]
     missing = {changed for changed in ads.values() if changed and changed not in hand_ids["hand"]}
     if missing:
-        clear_outputs(bridge_dir, out, ads, manifest)
-        sys.exit(f"the manifest has no {', '.join(sorted(missing))} to change (demo_ads in ids.json). Nothing packaged.")
+        raise refused(f"the manifest has no {', '.join(sorted(missing))} to change (demo_ads in ids.json). "
+                      "Nothing packaged.")
     if not attrs.get("DURATION"):
-        clear_outputs(bridge_dir, out, ads, manifest)
-        sys.exit("the bridge could not read the duration. Nothing packaged.")
+        raise refused("the bridge could not read the duration. Nothing packaged.")
     # The watermark ID the manifest binds to, if any (softbinding.py)
     try:
         wm_id = softbinding.watermark_id(store)
     except ValueError as e:
-        clear_outputs(bridge_dir, out, ads, manifest)
-        sys.exit(f"the manifest's soft binding is malformed: {e}. Nothing packaged.")
+        raise refused(f"the manifest's soft binding is malformed: {e}. Nothing packaged.") from e
     wm = {"id": wm_id, "manifest": softbinding.repo_path(args.c2pa_out, wm_id)} if wm_id else None
     wm_manifest = wm["manifest"] if wm else None
     if wm_taken(wm_manifest, out, manifest.parent):
-        clear_outputs(bridge_dir, out, ads, manifest)
-        sys.exit(f"{wm_manifest} is already there, and not from the last run: another ad has watermark ID "
-                 f"{wm_id}. Sign this one again with another ID. Nothing packaged.")
+        raise refused(f"{wm_manifest} is already there, and not from the last run: another ad has watermark ID "
+                      f"{wm_id}. Sign this one again with another ID. Nothing packaged.")
 
     # Remove the previous run first: until the end, nothing is servable
     clear_outputs(bridge_dir, out, ads, manifest, wm_manifest)
     try:
-        n = package(args, ids, ads, out, hand_ids, attrs, manifest, wm)
+        n = pack(args, ids, ads, out, hand_ids, attrs, manifest, wm)
     except BaseException:
         clear_outputs(bridge_dir, out, ads, manifest, wm_manifest)
         print("⛔ Packaging failed. Nothing packaged: this ad must not be served.")
@@ -379,6 +398,17 @@ def main():
     print(f"→ {manifest}  (the signed manifest, for the player's signature check)")
     if wm:
         print(f"→ {wm['manifest']}  (the same manifest, under its watermark ID {wm['id']})")
+
+
+def main(argv=None, verify=bridge.run, pack=package):
+    sys.stdout.reconfigure(encoding="utf-8")  # Windows console defaults to cp1252
+    ids = json.loads((ROOT / "ids.json").read_text(encoding="utf-8"))
+    try:
+        run(arguments(ids, argv), ids, verify, pack)
+    except Refused as e:
+        # Untrusted on stdout, as the bridge says it; anything else on stderr
+        print(e, file=sys.stdout if e.code == 2 else sys.stderr)
+        sys.exit(e.code)
 
 
 if __name__ == "__main__":
