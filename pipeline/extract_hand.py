@@ -41,7 +41,8 @@ from tools import Failed
 CAST = "org.hand-id.cast"
 PROGRAMME = "org.qualabs.programme"
 # An EIDR content ID: the 10.5240 prefix, five groups of four hex digits and a
-# check character, the same check as the ad server's and make_sgai.py's.
+# check character. sgai/make_sgai.py takes it from here. The ad server and
+# infra/mediatailor.tf have copies, which sgai/test_sgai.py checks are equal.
 EIDR = re.compile(r"^10\.5240/[0-9A-F]{4}(-[0-9A-F]{4}){4}-[0-9A-Z]$")
 # The certificates the player trusts: one copy, which the bridge reads too
 PLAYER_TRUST_ANCHORS = Path(__file__).resolve().parent.parent / "player" / "trustanchors.js"

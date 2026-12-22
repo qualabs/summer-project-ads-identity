@@ -22,9 +22,13 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# The pipeline's SVTA2053 module, only to check what vast.py writes: the
+# Lambda zip has no pipeline/, so vast.py builds the payload itself
+sys.path.append(str(Path(__file__).resolve().parent.parent / "pipeline"))
 import lambda_handler  # noqa: E402
 import server  # noqa: E402
 import source  # noqa: E402
+import svta2053  # noqa: E402
 import vast  # noqa: E402
 
 T01 = "10.23/AAAA-AAAA-AAAA-AAAA-0001"
@@ -93,6 +97,16 @@ class Vast(unittest.TestCase):
             {"scheme": "urn:test:type02", "value": T02},
             {"scheme": "urn:test:type04", "value": T04},
         ]})
+
+    def test_creative_signaling_is_a_payload_of_contract_3(self):
+        # What the pipeline's decoder reads, and the same bytes its encoder
+        # writes after the round-trip check (svta2053.encode_checked)
+        schemes = {**SCHEMES, "eidr": "urn:test:eidr"}
+        root = ET.fromstring(vast.build(hand_ids(), MEDIA, schemes, EIDR))
+        b64 = root.findall("Ad/InLine/Extensions/Extension")[1].text
+        payload = svta2053.decode(b64)
+        self.assertEqual([i["value"] for i in payload["identifiers"]], [T01, T02, T04, EIDR])
+        self.assertEqual(svta2053.encode_checked(payload), b64)
 
     def test_creative_signaling_ends_with_the_programme_eidr(self):
         schemes = {**SCHEMES, "eidr": "urn:test:eidr"}
