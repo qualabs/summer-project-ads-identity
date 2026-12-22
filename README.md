@@ -191,7 +191,8 @@ found" in each piece's README.
 - Never commit media, real people's data or likenesses, or credentials.
 - GitHub Actions ([`.github/workflows/`](.github/workflows/)): `tests.yml`
   runs every piece's unit tests on each pull request and on pushes to main,
-  `plan.yml` shows the Terraform plan of `infra/` in a pull request, and
+  `plan.yml` validates the Terraform roots and shows the plan of `infra/` in
+  a pull request, and
   `deploy.yml` deploys a version tag.
 - With Claude Code, the team's skills are in `.claude/skills/`:
 
