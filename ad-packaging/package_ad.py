@@ -45,8 +45,9 @@ tampered VAST for it, which is how the attack reaches the SSAI path
 (MediaTailor never reads the ad's playlist, only the VAST).
 
 The bridge output is written last, once the packaging is complete. If
-anything fails (an invalid signature, the encode), the bridge output and the
-packaged folders are removed: the ad server then answers an empty VAST.
+anything fails (an invalid signature, a missing tool, the encode), the bridge
+output and the packaged folders are removed: the ad server then answers an
+empty VAST.
 
   python ad-packaging/package_ad.py <signed mezzanine> [--out out/ad] [--c2pa-out out/c2pa]
                                      [--bridge-out out/bridge]
@@ -74,6 +75,7 @@ import id3ts  # noqa: E402
 import extract_hand  # noqa: E402
 import softbinding  # noqa: E402
 import svta2053  # noqa: E402
+from tools import Failed, step  # noqa: E402
 
 # The ad playlist's own timeline. SVTA2053 needs EXT-X-PROGRAM-DATE-TIME, also
 # in VOD; any fixed date works. START-DATE is this same instant (contract 3).
@@ -84,25 +86,25 @@ LEGIT = demo_ads.LEGIT
 DEFAULT = "default"  # the ad server's name when no ?ad= is given
 
 
-def encode(src, out_dir):
+def encode(src, out_dir, run=subprocess.run):
     """
     Re-encode once to a 720p MP4 (ad.mp4) with a keyframe every segment, then
     cut that same MP4 into HLS segments without re-encoding.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     mp4 = out_dir / "ad.mp4"
-    subprocess.run([
+    step(run, [
         "ffmpeg", "-y", "-loglevel", "error", "-i", str(src),
         "-vf", "scale=-2:720", "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
         "-force_key_frames", f"expr:gte(t,n_forced*{SEGMENT_SECONDS})",
         "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(mp4),
-    ], check=True)
-    subprocess.run([
+    ], "ffmpeg (the encode)", capture_output=True, text=True, errors="replace")
+    step(run, [
         "ffmpeg", "-y", "-loglevel", "error", "-i", str(mp4), "-c", "copy",
         "-f", "hls", "-hls_time", str(SEGMENT_SECONDS), "-hls_playlist_type", "vod",
         "-hls_segment_filename", str(out_dir / "seg_%03d.ts"),
         str(out_dir / "index.m3u8"),
-    ], check=True)
+    ], "ffmpeg (the HLS cut)", capture_output=True, text=True, errors="replace")
 
 
 def tag_segments(folder, payload):
@@ -132,8 +134,8 @@ def write_manifest(mezzanine, dst, run=subprocess.run):
     """
     with tempfile.TemporaryDirectory() as tmp:
         report = Path(tmp) / "ingredient"  # c2patool wants a folder that doesn't exist yet
-        run(["c2patool", str(mezzanine), "--ingredient", "--output", str(report)],
-            check=True, capture_output=True)
+        step(run, ["c2patool", str(mezzanine), "--ingredient", "--output", str(report)],
+             "c2patool --ingredient", capture_output=True, text=True, errors="replace")
         data = report / "manifest_data.c2pa"
         if not data.is_file():
             raise RuntimeError(f"c2patool wrote no manifest for {mezzanine}")
@@ -312,8 +314,8 @@ def package(args, ids, ads, out, hand_ids, attrs, manifest, wm=None):
 
 
 class Refused(Exception):
-    """Nothing packaged. code: the exit code, 2 when the mezzanine can't be
-    trusted (as the bridge), 1 otherwise."""
+    """Nothing packaged, and nothing left servable. code: the exit code, 2
+    when the mezzanine can't be trusted (as the bridge), 1 otherwise."""
 
     def __init__(self, message, code=1):
         super().__init__(message)
@@ -336,12 +338,10 @@ def run(args, ids, verify=bridge.run, pack=package):
     """
     The whole run. verify: the bridge (c2patool, ffprobe); pack: the encode
     and the playlists (ffmpeg, c2patool). Raises Refused when nothing is
-    packaged; a failed pack is raised as it is.
+    packaged; a failure nobody foresaw is raised as it is. Either way the
+    outputs are removed first, the last run's too.
     """
-    try:
-        ads = demo_ads.read(ids)
-    except ValueError as e:
-        raise Refused(f"{e}. Nothing packaged.") from e
+    ads = {}  # until the list is read
     out, bridge_dir = Path(args.out), Path(args.bridge_out)
     manifest = manifest_path(args.c2pa_out, args.ad_id)
 
@@ -349,11 +349,21 @@ def run(args, ids, verify=bridge.run, pack=package):
         clear_outputs(bridge_dir, out, ads, manifest)
         return Refused(message, code)
 
+    try:
+        ads = demo_ads.read(ids)
+    except ValueError as e:
+        raise refused(f"{e}. Nothing packaged.") from e
+
     # 1. Bridge: verify and extract before encoding (the re-encode breaks the signature)
     try:
         hand_ids, svta, store = verify(args.mezzanine, args.ad_id, ids["svta2053"])
     except extract_hand.NotTrusted as e:
         raise refused(f"⛔ {e}. Nothing packaged: this ad must not be served.", 2) from e
+    except (Failed, ValueError) as e:  # a missing tool, a payload that doesn't round-trip
+        raise refused(f"⛔ {e}. Nothing packaged: this ad must not be served.") from e
+    except BaseException:
+        clear_outputs(bridge_dir, out, ads, manifest)  # whatever it was, nothing stale is left
+        raise
     attrs = svta["daterange_attributes"]
     missing = {changed for changed in ads.values() if changed and changed not in hand_ids["hand"]}
     if missing:
@@ -376,13 +386,15 @@ def run(args, ids, verify=bridge.run, pack=package):
     clear_outputs(bridge_dir, out, ads, manifest, wm_manifest)
     try:
         n = pack(args, ids, ads, out, hand_ids, attrs, manifest, wm)
+        # 6. Last: the bridge output is what makes the ad servable
+        write_bridge_output(bridge_dir, hand_ids, svta, ads)
+    except (Failed, ValueError) as e:
+        clear_outputs(bridge_dir, out, ads, manifest, wm_manifest)
+        raise Refused(f"⛔ Packaging failed: {e}. Nothing packaged: this ad must not be served.") from e
     except BaseException:
         clear_outputs(bridge_dir, out, ads, manifest, wm_manifest)
         print("⛔ Packaging failed. Nothing packaged: this ad must not be served.")
         raise
-
-    # 6. Last: the bridge output is what makes the ad servable
-    write_bridge_output(bridge_dir, hand_ids, svta, ads)
 
     c = hand_ids["source"]["c2pa"]
     print(f"✅ C2PA {c['validation_state']}, signed by \"{c['signer']}\"")
@@ -406,8 +418,7 @@ def main(argv=None, verify=bridge.run, pack=package):
     try:
         run(arguments(ids, argv), ids, verify, pack)
     except Refused as e:
-        # Untrusted on stdout, as the bridge says it; anything else on stderr
-        print(e, file=sys.stdout if e.code == 2 else sys.stderr)
+        print(e)  # on stdout, as the bridge says it (made UTF-8 above, for the ⛔)
         sys.exit(e.code)
 
 

@@ -15,6 +15,7 @@ import unittest
 from datetime import timedelta
 from fractions import Fraction
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import make_stream  # noqa: E402
@@ -90,6 +91,19 @@ class Scte35(unittest.TestCase):
 
     def test_hls_form_is_hex(self):
         self.assertTrue(scte35.placement_end(1, 61.4).startswith("0xFC30"))
+
+
+class RoundTrip(unittest.TestCase):
+    # Exceptions, not SystemExit: only main() turns them into an exit code
+    def test_a_cue_that_does_not_read_back_raises(self):
+        with mock.patch.object(scte35, "decode", return_value={"segmentation_type_id": 0}), \
+                self.assertRaisesRegex(ValueError, "does not round-trip"):
+            scte35.placement_end(1, 61.4)
+
+    def test_a_break_off_a_segment_boundary_raises(self):
+        segments = [{"frames": 10}, {"frames": 10}]
+        with self.assertRaisesRegex(ValueError, "not on a segment boundary"):
+            make_stream.locate_breaks(segments, [(5, 10)])
 
 
 class MediaPlaylist(unittest.TestCase):

@@ -206,10 +206,11 @@ tests are skipped without it). `test_package_ad.py` runs `main()` with the
 bridge and the encode replaced, through each way it ends: a packaged ad
 (the bridge output written last), an untrusted mezzanine (exit 2), a list of
 ads that is wrong, an ad that changes an ID the manifest doesn't have, no
-duration, a malformed soft binding, a watermark ID another ad has (exit 1),
-and a failed packaging. It also checks what each one leaves in the output
-folders, and that nothing is written in the repository's `out/` when `--out`,
-`--c2pa-out` and `--bridge-out` point elsewhere.
+duration, a malformed soft binding, a watermark ID another ad has, a missing
+tool in the bridge or the packaging (exit 1), and any other failure, a bridge
+output written halfway too. None leaves anything of the ad servable, not even
+from the last run, and nothing is written in the repository's `out/` when
+`--out`, `--c2pa-out` and `--bridge-out` point elsewhere.
 
 ```bash
 python -m unittest discover ad-packaging

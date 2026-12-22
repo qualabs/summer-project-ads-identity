@@ -172,7 +172,7 @@ def locate_breaks(segments, breaks):
     located = []
     for n, (first_frame, slate_frames) in enumerate(breaks, start=1):
         if first_frame not in starts or first_frame + slate_frames not in starts:
-            raise SystemExit(f"break {n} is not on a segment boundary: the encode did not cut where planned")
+            raise ValueError(f"break {n} is not on a segment boundary: the encode did not cut where planned")
         located.append({"id": f"break-{n}", "event_id": n, "first": starts[first_frame],
                         "last": starts[first_frame + slate_frames] - 1})
     return located

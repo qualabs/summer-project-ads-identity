@@ -28,8 +28,9 @@ the ads play in). The same verification, then one file:
 
   python pipeline/bridge.py --content media_src/signed_programme.mov [--out out/bridge/content]
 
-Exit code 2 when the file can't be trusted; any previous output in --out is
-removed so nobody picks up stale IDs.
+Exit code 2 when the file can't be trusted, 1 when a tool is missing or the
+payload is wrong. On any failure, the previous output in --out is removed so
+nobody picks up stale IDs.
 """
 
 import argparse
@@ -37,12 +38,14 @@ import hashlib
 import json
 import subprocess
 import sys
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import extract_hand  # noqa: E402
 import svta2053  # noqa: E402
+from tools import Failed  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUTS = ("hand_ids.json", "svta2053.json")
@@ -58,8 +61,12 @@ def sha256(path):
 
 
 def duration(path):
-    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                          "-of", "csv=p=0", str(path)], capture_output=True, text=True)
+    """Seconds, to the millisecond; None when ffprobe reads none. No ffprobe is a Failed."""
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                              "-of", "csv=p=0", str(path)], capture_output=True, text=True)
+    except FileNotFoundError:
+        raise Failed("ffprobe is not on the PATH") from None
     try:
         return round(float(out.stdout), 3)
     except ValueError:
@@ -153,8 +160,8 @@ def write_content(out_dir, content_ids):
 def clear_content(out_dir):
     """Removes content_ids.json but leaves its folder, also when it was not
     there: the folder without the file is how infra/upload.sh tells "the
-    bridge refused the programme" (remove the deployed one too) from "the
-    programme was never bridged here" (leave it)."""
+    bridge refused the programme, or failed" (remove the deployed one too)
+    from "the programme was never bridged here" (leave it)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / CONTENT_OUTPUT).unlink(missing_ok=True)
 
@@ -164,15 +171,27 @@ def shown(path):
     return path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
 
 
-def main_content(video, out_dir):
+@contextmanager
+def nothing_stale(clear_output, out_dir):
+    """
+    Whatever fails inside, the previous output is removed. An untrusted file
+    exits 2; a missing tool or a payload that doesn't round-trip exits 1.
+    """
     try:
-        content_ids = run_content(video)
-    except extract_hand.NotTrusted as e:
-        clear_content(out_dir)
+        yield
+    except (extract_hand.NotTrusted, Failed, ValueError) as e:
+        clear_output(out_dir)
         print(f"⛔ {e}. Nothing is written.")
-        sys.exit(2)
+        sys.exit(2 if isinstance(e, extract_hand.NotTrusted) else 1)
+    except BaseException:
+        clear_output(out_dir)
+        raise
 
-    write_content(out_dir, content_ids)
+
+def main_content(video, out_dir):
+    with nothing_stale(clear_content, out_dir):
+        content_ids = run_content(video)
+        write_content(out_dir, content_ids)
     c = content_ids["source"]["c2pa"]
     print(f"✅ C2PA {c['validation_state']}, signed by \"{c['signer']}\"")
     print(f"   eidr  {content_ids['eidr']}")
@@ -196,14 +215,9 @@ def main():
         return
 
     out_dir = Path(args.out or ROOT / "out" / "bridge")
-    try:
+    with nothing_stale(clear, out_dir):
         hand_ids, svta, _ = run(args.video, args.ad_id, ids["svta2053"])
-    except extract_hand.NotTrusted as e:
-        clear(out_dir)
-        print(f"⛔ {e}. Nothing is written.")
-        sys.exit(2)
-
-    write(out_dir, hand_ids, svta)
+        write(out_dir, hand_ids, svta)
     c = hand_ids["source"]["c2pa"]
     print(f"✅ C2PA {c['validation_state']}, signed by \"{c['signer']}\"")
     for t, v in hand_ids["hand"].items():

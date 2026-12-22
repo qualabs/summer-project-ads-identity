@@ -76,7 +76,8 @@ class EncodeChecked(unittest.TestCase):
         # A tuple comes back from JSON as a list: what was meant to go out is
         # not what the player would read.
         p = {"version": 1, "identifiers": ({"scheme": SCHEMES["type02"], "value": HAND["type02"]},)}
-        with self.assertRaises(SystemExit):
+        # An exception, not SystemExit: the bridge's main() removes its outputs
+        with self.assertRaisesRegex(ValueError, "does not round-trip"):
             svta2053.encode_checked(p)
 
 
