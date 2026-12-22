@@ -6,12 +6,14 @@ the only difference is who ends up writing the SVTA2053 into the playlist
 the player sees.
 
   1. Verify the C2PA of the mezzanine. If it fails, nothing comes out.
-  2. Extract the HAND IDs (Type 02, Type 04 and whatever else it carries).
+  2. Extract the HAND IDs (Type 01, Type 02, Type 04 and whatever else it
+     carries).
   3. Write two files:
-     hand_ids.json  the IDs, for the ad server to build the VAST (SSAI path)
+     hand_ids.json  the IDs, for the ad server to build the VAST (both paths:
+                    MediaTailor and vast-2-sgai ask it for the ad)
      svta2053.json  the SVTA2053 payload (JSON and base64) and the DATERANGE
-                    attributes, for whoever writes the playlist: the ad's own
-                    playlist (SGAI) or the post-SSAI fix-up
+                    attributes, for the ad's own playlist (SGAI). On SSAI,
+                    MediaTailor writes the DATERANGE (CONTRACTS.md, contract 3)
 
 Run it on the mezzanine, before packaging: the re-encode breaks the
 signature, so afterwards there is nothing left to verify.
@@ -208,8 +210,8 @@ def main():
     print(f"✅ C2PA {c['validation_state']}, signed by \"{c['signer']}\"")
     for t, v in hand_ids["hand"].items():
         print(f"   {t}  {v}")
-    print(f"→ {shown(out_dir) / OUTPUTS[0]}  (ad server → VAST, SSAI path)")
-    print(f"→ {shown(out_dir) / OUTPUTS[1]}  (SVTA2053 DATERANGE: the ad playlist in SGAI, or the post-SSAI fix-up)")
+    print(f"→ {shown(out_dir) / OUTPUTS[0]}  (ad server → VAST, both paths)")
+    print(f"→ {shown(out_dir) / OUTPUTS[1]}  (SVTA2053 DATERANGE for the ad's own playlist, SGAI)")
 
 
 if __name__ == "__main__":

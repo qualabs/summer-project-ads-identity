@@ -3,7 +3,7 @@ extract_hand.py
 
 Reads the HAND IDs out of a C2PA-signed video, before it is packaged
 (packaging re-encodes the video and the signature stops matching).
-Same logic as puente/puente.mjs from the C2PA exploration, in Python:
+The steps:
 
   1. c2patool reads the manifest store, with the player's trust anchors
      (player/trustanchors.js: our root CA only). No manifest -> fail.
@@ -14,7 +14,7 @@ Same logic as puente/puente.mjs from the C2PA exploration, in Python:
      an ingredient (a re-signed file keeps the original as ingredient).
 
 It does not query the HAND registry: in the demo that check happens in
-the player (see the plan in the WG doc).
+the player (its permission check, player/README.md).
 
 The programme's mezzanine (the content, not an ad) goes through the same
 two first steps, then (extract_content):
@@ -24,7 +24,7 @@ two first steps, then (extract_content):
      its cast (Type 01). The cast's shape is provisional, to be agreed with
      HAND: org.hand-id.identity holds one identity, a cast is a list.
 
-  python pipeline/extract_hand.py media_src/signed_mezzanine.mp4
+  python pipeline/extract_hand.py media_src/signed_ad.mp4
   python pipeline/extract_hand.py --content media_src/signed_programme.mov
 Exit code 2 when the file can't be trusted.
 """

@@ -22,7 +22,8 @@ What goes where in the bucket:
 ```
 content/   out/content     index.m3u8, media.m3u8, seg_*.ts
 ad/        out/ad          legit/, tampered/, default/  (ad.mp4, index.m3u8, seg_*.ts)
-c2pa/      out/c2pa        <Ad-ID>.c2pa: the ad's signed C2PA manifest (CONTRACTS.md contract 4)
+c2pa/      out/c2pa        <Ad-ID>.c2pa: the ad's signed C2PA manifest (CONTRACTS.md contract 4),
+                           and watermark/<id>.c2pa: the same file, for a watermarked ad
 bridge/    out/bridge      hand_ids.json, legit/hand_ids.json, tampered/hand_ids.json (one HAND ID changed),
                            content/content_ids.json (the programme's EIDR and cast: only Terraform reads it)
 player/    player/         index.html, the player's *.js (vendor/c2pa-web.js too), its page.css and the
@@ -179,6 +180,9 @@ The URLs are Terraform outputs (`terraform output`):
 
 | Output | What it is |
 |---|---|
+| `bucket` | The bucket `upload.sh` fills |
+| `distribution_id` | The CloudFront distribution `upload.sh` invalidates |
+| `media_url` | Base URL of everything published |
 | `content_url` | The content stream, the break still colour bars |
 | `ad_url` | Base of the packaged ad (`/legit/index.m3u8`, `/tampered/ad.mp4`, …) |
 | `vast_url` | The ad server; `?ad=legit`, `?ad=tampered` for a named ad |

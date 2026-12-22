@@ -5,9 +5,10 @@ Builds the VAST the ad server returns (contract 2 in CONTRACTS.md) from the
 hand_ids.json the bridge wrote. It never opens the video: everything about
 the ad comes from that JSON, and the media URLs from the caller.
 
-  build(hand_ids, media, schemes)  the VAST for one verified ad
-  empty()                          the VAST for "no ad": what we answer when the bridge
-                                            left no output, so the ad must not be served
+  build(hand_ids, media, schemes, eidr=None)  the VAST for one verified ad; eidr is the
+                                              programme's, from the ad call (contract 2)
+  empty()                                     the VAST for "no ad": what we answer when the
+                                              bridge left no output, so the ad must not be served
 
 The HAND IDs go in twice. <Extension type="hand-id"> is the readable form.
 <Extension type="creative_signaling"> is the one MediaTailor copies into the
