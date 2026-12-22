@@ -208,8 +208,10 @@ Agreed:
 - **The programme's cast comes from the ad call too, and picks the ad**
   (`&cast=10.23/…,10.23/…`, Type 01, from `content_ids.json`, contract 1).
   Proposed (#164). The ad server serves the ad asked for (`ad=`) if its
-  actor, `hand.type01`, is in the cast; if not, the first of its candidates
-  (`AD_CANDIDATES`, in order) whose actor is; if none is, the one asked for.
+  actor, `hand.type01`, is in the cast; if not, and it is one of the
+  candidates (`AD_CANDIDATES`) or none was asked for, the first candidate,
+  in order, whose actor is; if none is, the one asked for. Any other ad is
+  served as asked: `ad=tampered` is never replaced.
   The cast does not go in the VAST: the VAST is the chosen ad's, as above.
   On SSAI the ADS URL carries it, next to `eidr`; on SGAI the VAST URL inside
   `vasturl`, next to `ad` (vast-2-sgai passes it on). Up to 100 IDs, each

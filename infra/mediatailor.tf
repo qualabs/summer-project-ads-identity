@@ -22,13 +22,22 @@ locals {
   # cast is the programme's cast, from the same file: its Type 01 HAND IDs,
   # comma-separated. The ad server picks the ad whose actor is in it (#164),
   # and leaves it out of the VAST. Empty or without the file: no cast.
+  # It is sensitive: plan.yml posts the plan on the pull request and the
+  # Actions log shows the plan and the apply, in a public repository, and real
+  # HAND IDs stay out of it. With a cast, the plan shows the stack's
+  # template_body as (sensitive value), the eidr included. Built with a for,
+  # not a conditional: a conditional with a sensitive branch is sensitive
+  # either way, and without a cast the URL can stay visible.
+  #
+  # Without the file, no eidr and no cast. With it, a missing field stops the
+  # plan: a malformed file must not pass for no file.
   content_ids_key = "bridge/content/content_ids.json"
   content_ids     = one([for o in data.aws_s3_object.content_ids : jsondecode(o.body)])
-  content_eidr    = try(local.content_ids.eidr, null)
-  content_cast    = try([for c in local.content_ids.cast : c.type01], [])
+  content_eidr    = local.content_ids == null ? null : local.content_ids.eidr
+  content_cast    = local.content_ids == null ? [] : [for c in local.content_ids.cast : c.type01]
   ads_url_programme = join("", [
     local.content_eidr == null ? "" : "&eidr=${local.content_eidr}",
-    length(local.content_cast) == 0 ? "" : "&cast=${join(",", local.content_cast)}",
+    join("", [for ids in(length(local.content_cast) == 0 ? [] : [join(",", local.content_cast)]) : "&cast=${sensitive(ids)}"]),
   ])
   mediatailor_ads_url = "${local.vast_url}?ad=[player_params.ad]${local.ads_url_programme}"
   mediatailor_outputs = one(aws_cloudformation_stack.mediatailor[*].outputs)

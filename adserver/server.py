@@ -14,9 +14,9 @@ URL and get the same VAST.
   ...&cast=<HAND IDs>  the programme's cast, Type 01, comma-separated, which
                        whoever places the ad knows too. It picks the ad: the
                        one asked for if its actor (hand.type01) is in the
-                       cast; if not, the first of the candidates whose actor
-                       is; if none is, the one asked for. It does not go in
-                       the VAST
+                       cast; if not, and it is a candidate (or none was asked
+                       for), the first of the candidates whose actor is; if
+                       none is, the one asked for. It does not go in the VAST
 
 It reads only what the bridge wrote. If there is no hand_ids.json for the ad,
 the bridge did not trust the file (or never ran): the answer is an empty VAST,
@@ -36,7 +36,9 @@ The media URLs are <media-base>/<name>/ad.mp4 and <media-base>/<name>/index.m3u8
 --candidates are the ads the cast is compared with when the one asked for
 does not match: names of the bridge output, comma-separated, in order of
 preference. AD_CANDIDATES sets the same thing. None: only the one asked for
-is compared, and it is served either way.
+is compared, and it is served either way. Only a candidate (or the default
+ad, when none is asked for) gives way to another: any other ad is served as
+asked, so ?ad=tampered stays the tampered ad.
 
 This file listens on localhost. The deployed ad server is the same code behind
 a Lambda Function URL: see lambda_handler.py and infra/.
@@ -116,47 +118,54 @@ def actor(hand_ids):
     return None if hand_ids is None else hand_ids["hand"].get("type01")
 
 
-def choose(read_hand_ids, ad, cast=None, candidates=(), log=print):
+def choose(read_hand_ids, build, ad, cast=None, candidates=(), log=print):
     """
-    Which ad goes in the break: (name, hand_ids), hand_ids None when the bridge
-    has no output for it. Without a cast, the one asked for. With one, the
-    first whose actor is in the cast: the one asked for, then the candidates
-    in order. If none is, the one asked for. A candidate that can't be read is
-    skipped; the one asked for fails as before (answer() says "no ad").
+    Which ad goes in the break, and its VAST: (name, vast), vast None when the
+    bridge has no output for it. build(name, hand_ids) makes the VAST.
+
+    Without a cast, the one asked for. With one, the one asked for if its
+    actor is in the cast. If not, and it may give way (it is a candidate, or
+    none was asked for), the first candidate whose actor is in the cast; if
+    none is, the one asked for. Any other ad is served as asked: ?ad=tampered
+    stays the tampered ad, whatever its actor and whether or not the bridge
+    trusted it. A candidate whose bridge output can't be read or made into a
+    VAST is skipped; the one asked for fails as before (answer() says "no ad").
     """
     asked = read_hand_ids(ad)
-    if not cast:
-        return ad, asked
     shown = ad or DEFAULT_AD
-    if actor(asked) in cast:
+    if cast and actor(asked) in cast:
         log(f"cast of {len(cast)}: ad={shown} matches ({actor(asked)}), serving it")
-        return ad, asked
-    for name in candidates:
-        if name == ad:
-            continue
-        try:
-            hand_ids = read_hand_ids(name)
-            matches = actor(hand_ids) in cast
-        except Exception as e:
-            log(f"candidate ad={name} skipped, unusable hand_ids.json: {e!r}")
-            continue
-        if matches:
+    elif cast and ad is not None and ad not in candidates:
+        log(f"cast of {len(cast)}: ad={shown} does not match and is not a candidate, serving it")
+    elif cast:
+        for name in candidates:
+            if name == ad:
+                continue
+            try:
+                hand_ids = read_hand_ids(name)
+                if actor(hand_ids) not in cast:
+                    continue
+                xml = build(name, hand_ids)
+            except Exception as e:
+                log(f"candidate ad={name} skipped, unusable hand_ids.json: {e!r}")
+                continue
             log(f"cast of {len(cast)}: ad={shown} does not match, ad={name} does ({actor(hand_ids)}), serving ad={name}")
-            return name, hand_ids
-    log(f"cast of {len(cast)}: no ad matches, serving ad={shown}, the one asked for")
-    return ad, asked
+            return name, xml
+        log(f"cast of {len(cast)}: no ad matches, serving ad={shown}, the one asked for")
+    return ad, None if asked is None else build(ad, asked)
 
 
 def vast_for(read_hand_ids, media_base, ad, eidr=None, cast=None, candidates=(), log=print):
     """read_hand_ids is a source.reader. eidr: the programme the ad plays in,
     from the ad call, or None. cast and candidates pick the ad (choose).
     Returns (xml, served)."""
-    ad, hand_ids = choose(read_hand_ids, ad, cast, candidates, log)
-    if hand_ids is None:
-        return vast.empty(), False
-    base = f"{media_base.rstrip('/')}/{ad or DEFAULT_AD}"
-    media = {"mp4": f"{base}/ad.mp4", "hls": f"{base}/index.m3u8", "width": WIDTH, "height": HEIGHT}
-    return vast.build(hand_ids, media, schemes(), eidr), True
+    def build(name, hand_ids):
+        base = f"{media_base.rstrip('/')}/{name or DEFAULT_AD}"
+        media = {"mp4": f"{base}/ad.mp4", "hls": f"{base}/index.m3u8", "width": WIDTH, "height": HEIGHT}
+        return vast.build(hand_ids, media, schemes(), eidr)
+
+    _, xml = choose(read_hand_ids, build, ad, cast, candidates, log)
+    return (vast.empty(), False) if xml is None else (xml, True)
 
 
 def answer(read_hand_ids, media_base, path, query, log=print, candidates=()):
@@ -183,7 +192,8 @@ def answer(read_hand_ids, media_base, path, query, log=print, candidates=()):
     except Exception as e:
         # A hand_ids.json we can't read (remote source down) or can't
         # turn into the contract's VAST is not a verified ad either:
-        # answer "no ad" and say why in the log.
+        # answer "no ad" and say why in the log. Only the one asked for
+        # gets here: choose() skips a candidate like that, and says so.
         log(f"unusable hand_ids.json for ad={ad}: {e!r}")
         xml, served = vast.empty(), False
     if not served:

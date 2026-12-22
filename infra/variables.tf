@@ -22,7 +22,7 @@ variable "enable_mediatailor" {
 }
 
 variable "ad_candidates" {
-  description = "The ads the ad server compares the programme's cast with when the one asked for does not match, in order of preference (adserver/README.md). Not the tampered ad: it is served only when asked for."
+  description = "The ads the ad server compares the programme's cast with when the one asked for does not match, in order of preference (adserver/README.md). Only these give way to another ad when they do not match. Not the tampered ad: it is served only when asked for, and then always."
   type        = list(string)
   default     = ["legit"]
 
