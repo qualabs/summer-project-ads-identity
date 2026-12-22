@@ -238,6 +238,14 @@ class ContentOutput(unittest.TestCase):
         self.assertEqual(list(self.out.iterdir()), [])
         bridge.clear_content(self.out)  # nothing left to remove: no error
 
+    def test_a_refused_programme_leaves_its_folder(self):
+        # Also on a first run: the empty folder tells infra/upload.sh that the
+        # bridge refused the programme, so it removes the deployed content_ids.json
+        with self.assertRaises(SystemExit):
+            self.main({"side_effect": extract_hand.NotTrusted("invalid manifest")}, "--out", str(self.out))
+        self.assertTrue(self.out.is_dir())
+        self.assertEqual(list(self.out.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()
