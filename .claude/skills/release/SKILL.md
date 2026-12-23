@@ -89,10 +89,10 @@ In this order:
    open in "Ready to deploy". If either is not the case, the release was left half
    done: say what is missing and offer `/release vX.Y.Z` to reconcile it.
    Then stop.
-2. **Tests**: the "Tests" run of the SHA, event `push`, must have succeeded. A
-   commit that changed only `.md` files has no Tests run (`tests.yml` ignores
-   them): then take the latest "Tests" run on `main` (event `push`) and say
-   which commit it covered. A run still in progress: wait for it. Failed: stop
+2. **Tests**: the "Tests" run of the SHA, event `push`, must have succeeded.
+   Before #195, `tests.yml` skipped commits that changed only `.md` files: if
+   the SHA has no Tests run, take the latest "Tests" run on `main` (event
+   `push`) and say which commit it covered. A run still in progress: wait for it. Failed: stop
    and show which step failed.
 3. **Nothing that deploys**: a tag deploys only `infra/` (not `infra/ci/` or
    `infra/vast2sgai/`), `adserver/`, `player/` and `ids.json`; their `.md`
