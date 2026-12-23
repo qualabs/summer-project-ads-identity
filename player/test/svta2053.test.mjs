@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ATTRIBUTE, CLASSES, byScheme, decode, isSignal } from "../svta2053.js";
+import { ATTRIBUTE, CLASSES, byScheme, decode, isSignal, loadSchemes } from "../svta2053.js";
 
 const ids = JSON.parse(readFileSync(new URL("../../ids.json", import.meta.url)));
 const schemes = ids.svta2053.schemes;
@@ -134,4 +134,20 @@ test("the programme's EIDR is read by its scheme, apart from the HAND IDs", () =
   // A player whose ids.json has no EIDR scheme ignores it, like any unknown scheme
   const { eidr: _, ...without } = schemes;
   assert.deepEqual(byScheme([adId, eidr], without), { adId: adId.value, hand: {}, eidr: null });
+});
+
+// The schemes the page loads before anything else: a server that answers `body`
+const serving = (body, status = 200) => async () => new Response(body, { status });
+
+test("the schemes are the ones of ids.json", async () => {
+  assert.deepEqual(await loadSchemes("../ids.json", serving(JSON.stringify(ids))), schemes);
+});
+
+test("an ids.json that can't be used throws, so the page can say so", async () => {
+  await assert.rejects(loadSchemes("../ids.json", serving("Not found", 404)), /404/);
+  await assert.rejects(loadSchemes("../ids.json", serving("<html>")), SyntaxError);
+  for (const body of ["{}", "null", '{"svta2053": {}}', '{"svta2053": {"schemes": {}}}']) {
+    await assert.rejects(loadSchemes("../ids.json", serving(body)), /no SVTA2053 schemes/, body);
+  }
+  await assert.rejects(loadSchemes("../ids.json", async () => { throw new TypeError("Failed to fetch"); }), /Failed to fetch/);
 });

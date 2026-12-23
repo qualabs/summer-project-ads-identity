@@ -87,12 +87,28 @@ The options are written in `index.html` too, so the selectors are on the page
 from its first paint, on a reload as well: the page's script draws them only
 after it has loaded its modules and fetched `streams.json`. Until then a small
 inline script marks the option the URL asks for (the first one of each
-selector with no parameters). A unit test keeps the written options equal to
-the ones `scenarios.js` gives.
+selector with no parameters; no scenario on an old `?ad=` link, since only
+`scenarios.js` knows which one it opens). Unit tests keep the written options
+equal to the ones `scenarios.js` gives, and that script from marking another
+option than the module will.
 `?src=<url>` still loads any other stream; then no option is marked. A link
 from when the page had two ads still works: `?ad=legit` opens the legitimate
 ad and `?ad=tampered` opens "Swapped HAND ID", the one that shows an ID that
 differs as the tampered ad did.
+
+When the page itself can't do its work, a notice in the middle of the video
+says so (#205):
+
+- `ids.json` doesn't load, or has no SVTA2053 schemes: no ID can be read, so
+  no stream is loaded either. The selectors are plain links then: picking an
+  option loads the page again.
+- The page fails while it works out or draws an ad's result. The error is in
+  the console.
+
+A check that fails to run is not one of these: the ad's own panel says
+"Couldn't check" (see "The result per ID"). That includes a check that
+crashes, on a manifest with a shape nobody expected for example; what the
+other check found still counts.
 
 - **Over the video, while an ad plays** (see "Over the video"): chips with
   the ad's clock, its path and its Ad-ID, the CR icon, and the Content
@@ -137,7 +153,8 @@ from").
 - `hand.js`: the permission check (see "Permission check")
 - `seekguard.js`: on SSAI, what a seek does around the ad (see "The ad can't
   be skipped"): the decision, and `guardSeeks`, which applies it to the video
-- `svta2053.js`: decodes the payload and sorts the identifiers by scheme
+- `svta2053.js`: loads the schemes from `ids.json`, decodes the payload and
+  sorts the identifiers by scheme
 - `timeline.js`: what the control bar shows (the programme's bar, or the
   ad's) and where in the video a seek on it goes. No DOM and no hls.js
 - `pagestate.js`: what the page shows, from what the player reports (see
