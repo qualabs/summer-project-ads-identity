@@ -5,10 +5,11 @@ Reads the HAND IDs out of a C2PA-signed video, before it is packaged
 (packaging re-encodes the video and the signature stops matching).
 Same logic as puente/puente.mjs from the C2PA exploration, in Python:
 
-  1. c2patool reads the manifest store. No manifest -> fail.
-  2. Validation: any failure other than signingCredential.untrusted
-     (the c2patool test certificate) -> fail. A changed byte in the
-     video shows up here as a hash mismatch.
+  1. c2patool reads the manifest store, with the player's trust anchors
+     (player/trustanchors.js: our root CA only). No manifest -> fail.
+  2. Validation: any failure -> fail. A signer our root CA didn't issue
+     shows up as signingCredential.untrusted (the c2patool test
+     certificate too), a changed byte in the video as a hash mismatch.
   3. The org.hand-id.identity assertion, in the active manifest or in
      an ingredient (a re-signed file keeps the original as ingredient).
 
@@ -32,26 +33,51 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
-TOLERATED = {"signingCredential.untrusted"}
 CAST = "org.hand-id.cast"
 PROGRAMME = "org.qualabs.programme"
 # An EIDR content ID: the 10.5240 prefix, five groups of four hex digits and a
 # check character, the same check as the ad server's and make_sgai.py's.
 EIDR = re.compile(r"^10\.5240/[0-9A-F]{4}(-[0-9A-F]{4}){4}-[0-9A-Z]$")
+# The certificates the player trusts: one copy, which the bridge reads too
+PLAYER_TRUST_ANCHORS = Path(__file__).resolve().parent.parent / "player" / "trustanchors.js"
+PEM = re.compile(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", re.S)
+UNTRUSTED = "signingCredential.untrusted"
+# No failure is tolerated: a signer outside our root CA is refused
+TOLERATED = frozenset()
 
 
 class NotTrusted(Exception):
     pass
 
 
+def trust_anchors(js=PLAYER_TRUST_ANCHORS):
+    """The PEM certificates in the player's trustanchors.js."""
+    pems = PEM.findall(Path(js).read_text(encoding="utf-8"))
+    if not pems:
+        raise NotTrusted(f"no certificate in {js}: no signer can be trusted")
+    return "\n".join(pems) + "\n"
+
+
 def read_store(path):
-    """c2patool's report of a file's manifest store: a video, or a detached .c2pa."""
-    try:
-        out = subprocess.run(["c2patool", str(path)], capture_output=True, text=True, check=True).stdout
-        return json.loads(out)
-    except (subprocess.CalledProcessError, json.JSONDecodeError):
-        raise NotTrusted("the file has no C2PA manifest (was it already transcoded?)")
+    """
+    c2patool's report of a file's manifest store: a video, or a detached
+    .c2pa. Validated against the player's trust anchors, given in a
+    settings file: c2patool's trust --trust_anchors takes a Windows path
+    (C:/...) for a URL and refuses it.
+    """
+    settings = {"verify": {"verify_trust": True}, "trust": {"trust_anchors": trust_anchors()}}
+    with tempfile.TemporaryDirectory() as tmp:
+        settings_file = Path(tmp) / "c2pa.json"
+        settings_file.write_text(json.dumps(settings), encoding="utf-8")
+        try:
+            out = subprocess.run(["c2patool", str(path), "--settings", str(settings_file)],
+                                 capture_output=True, text=True, check=True).stdout
+            return json.loads(out)
+        except (subprocess.CalledProcessError, json.JSONDecodeError):
+            raise NotTrusted("the file has no C2PA manifest (was it already transcoded?)")
 
 
 def extract(path):
@@ -67,6 +93,9 @@ def validated(store, tolerated=TOLERATED):
     failures = [f["code"] for f in store.get("validation_results", {})
                 .get("activeManifest", {}).get("failure", [])]
     serious = [c for c in failures if c not in tolerated]
+    if UNTRUSTED in serious:
+        raise NotTrusted("signed by a certificate our root CA did not issue (player/trustanchors.js): "
+                         + ", ".join(serious))
     if serious:
         raise NotTrusted("invalid manifest: " + ", ".join(serious))
 
@@ -90,7 +119,8 @@ def provenance(store, failures, depth):
     return {
         "from": "active manifest" if depth == 0 else f"ingredient level {depth}",
         "signer": active.get("signature_info", {}).get("issuer"),
-        "untrusted_cert": "signingCredential.untrusted" in failures,
+        # Always false now: kept, as contract 1 has it
+        "untrusted_cert": UNTRUSTED in failures,
         "validation_state": store.get("validation_state"),
     }
 
