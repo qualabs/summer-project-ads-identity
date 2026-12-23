@@ -7,15 +7,18 @@ player has to flag?
 ## What it does
 
 `package_ad.py` runs the bridge on the signed mezzanine, encodes it once (a
-720p MP4, then cut into HLS segments without re-encoding) and writes two
-playlists over the same segments:
+720p MP4, then cut into HLS segments without re-encoding) and writes one
+playlist per ad over the same segments. The ads are `demo_ads` in
+[`ids.json`](../ids.json) ([pipeline/](../pipeline/README.md)), `legit` and
+`tampered` today; one added there with a changed type is packaged like
+`tampered`:
 
 | Output (`out/ad/`) | `EXT-X-DATERANGE` |
 |---|---|
 | `legit/index.m3u8` + `seg_*.ts` | SVTA2053, copied from the bridge's `svta2053.json` (`daterange_attributes` + `ID` + `START-DATE`), as in CONTRACTS.md contract 3 |
 | `legit/seg_*.ts` | Every segment also carries the same payload as an ID3 `TXXX` frame (`id3ts.py`): the IDs travel in the video as well as in the playlist (#166) |
 | `legit/ad.mp4` | The same encode as one MP4, for MediaTailor (SSAI) |
-| `tampered/index.m3u8` (points to `../legit/seg_*.ts`) | Same, with one HAND ID changed (`--tamper`, default `type04`): what someone on the path would do. Its segments still carry the real IDs: only the text playlist is edited, so the player sees the two disagree |
+| `tampered/index.m3u8` (points to `../legit/seg_*.ts`) | Same, with one HAND ID changed (`type04`, set in `demo_ads`): what someone on the path would do. Its segments still carry the real IDs: only the text playlist is edited, so the player sees the two disagree |
 | `tampered/ad.mp4` | The same MP4 (a hard link, or a copy where links don't work) |
 | `default/index.m3u8` + `ad.mp4` | The legit ad again (playlist over `../legit/seg_*.ts`), for the ad server's default name |
 | `ad.json` | What went into each playlist |
@@ -176,7 +179,8 @@ Nothing servable is left behind, so the ad server answers an empty VAST:
 - **Packaging fails** (ffmpeg, a missing duration): it exits with an error.
 
 In both cases it removes the bridge output, the packaged folders and the
-manifest. It only removes what it writes (`legit/`, `tampered/`, `default/`,
+manifest. It only removes what it writes (the folders of the listed ads and
+of the ones the last run packaged, so an ad taken off the list goes too; `default/`,
 `ad.json`, the bridge's JSON files, this Ad-ID's `.c2pa` and its copy under
 the watermark ID), never the whole `--out` folder. A manifest with a
 malformed soft binding of ours stops it too: nothing packaged.
@@ -188,8 +192,10 @@ outside git (`media_src/` or anywhere else).
 
 ```bash
 python ad-packaging/package_ad.py media_src/signed_ad.mp4
-python ad-packaging/package_ad.py media_src/signed_ad.mp4 --tamper type02
 ```
+
+Which HAND ID the tampered ad changes is `changed` in `demo_ads`
+([`ids.json`](../ids.json)): `type01`, `type02` or `type04`.
 
 With the watermark, the producer's step comes first (needs `node` too). The
 producer's manifest JSON has the real HAND IDs and the path of the signing

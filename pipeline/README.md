@@ -20,6 +20,32 @@ manifest, and handed to the ad chain only when the signature holds?
 - [`svta2053.py`](svta2053.py): the SVTA2053 payload
   (`{"version": 1, "identifiers": [...]}`, base64) and the
   `EXT-X-DATERANGE` line (contract 3).
+- [`demo_ads.py`](demo_ads.py): the demo's ads, from `demo_ads` in
+  [`ids.json`](../ids.json), checked.
+
+### The demo's ads (`demo_ads` in `ids.json`)
+
+```json
+"demo_ads": {
+  "legit": { "changed": null },
+  "tampered": { "changed": "type04" }
+}
+```
+
+The one list of the ads there are. The name is the ad's `?ad=<name>` and its
+folder in `out/ad/` and `out/bridge/`; `changed` is the type of the HAND ID
+altered on the way, `null` for none. To add an ad, add a line, then run
+`ad-packaging/package_ad.py`, `sgai/make_sgai.py`, `infra/upload.sh media`
+and release a version (or `terraform apply`): each one goes through the list.
+`legit` has to be there, unaltered: the other ads play its segments.
+
+What the list doesn't do:
+
+- An ad's altered ID is made up, so HAND doesn't have it. An ad with another
+  real ID (a swapped one) needs that ID from a signed manifest: #145.
+- The player shows an ad when one of its scenarios plays it
+  (`player/scenarios.js`), and `ad_candidates` (`infra/variables.tf`) says
+  which ads may take another's place. A new ad joins neither by itself.
 
 ## How to run it
 
@@ -90,6 +116,9 @@ the tests with placeholder IDs (`10.23/AAAA-…`). They cover:
   ones refused and named, the test certificate tolerated and reported),
   the IDs in the active manifest or an ingredient, and the refusals (no
   identity assertion, no Type 01 or Type 02).
+- `test_demo_ads.py`: the list in order, the refusals (no list, no unaltered
+  `legit`, a name that can't be a folder, an entry without a known type), and
+  that the repository's own list is valid.
 - `test_bridge.py`: what `hand_ids.json` and `svta2053.json` carry, the
   duration, and that an untrusted file exits 2 and removes the previous
   output. With `--content`: what `content_ids.json` carries (no Ad-ID, no
