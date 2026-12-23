@@ -33,9 +33,8 @@ output "vast_url" {
 output "player_links" {
   description = "The demo player on each stream."
   value = { for label, src in merge({
-    content     = "${local.media_url}/content/index.m3u8"
-    ad_legit    = "${local.media_url}/ad/legit/index.m3u8"
-    ad_tampered = "${local.media_url}/ad/tampered/index.m3u8"
+    content = "${local.media_url}/content/index.m3u8"
+    }, { for ad in local.demo_ads : "ad_${ad}" => "${local.media_url}/ad/${ad}/index.m3u8"
     }, { for ad, url in local.ssai_urls : "ssai_${ad}" => url }
   ) : label => "${local.media_url}/player/index.html?src=${urlencode(src)}" }
 }
