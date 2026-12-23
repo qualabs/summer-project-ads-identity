@@ -227,9 +227,18 @@ function onEvent(text, kind) {
 // page is on the programme, checking an ad or showing a verdict. Everything
 // the page draws reads it in render(); nothing else decides it.
 let state = START;
+// A result the page can't work out or draw must not pass in silence. Caught
+// here, not where the check ends: one that ends before its ad is worked out
+// when the ad starts.
 function dispatch(event) {
-  state = next(state, event);
-  render(state);
+  try {
+    state = next(state, event);
+    render(state);
+  } catch (e) {
+    console.error(e);
+    notice("Couldn't check the ad: the page failed to show the result");
+    onEvent(`Page: couldn't show the result: ${e.message}`, "bad");
+  }
 }
 // The overlay on the video and the "How the IDs travel" section are drawn
 // here (see drawOverlay and drawJourney). The phase is on the page's root for
@@ -416,12 +425,6 @@ function onRead(ad) {
     // "couldn't check" is not a failure: plain style, not red
     const ok = r.signature === "valid" && r.permission === "ok" && !failed(r);
     onEvent(`Checks: ${checksSummary(r)}`, failed(r) ? "bad" : ok ? "ad" : undefined);
-  }).catch((e) => {
-    // checkAd never throws, so it is the page that failed to work out or draw
-    // the result: the verdict on it can't be trusted, and it says so
-    console.error(e);
-    notice("Couldn't check the ad: the page failed to show the result");
-    onEvent(`Checks: couldn't be shown: ${e.message}`, "bad");
   });
 }
 
@@ -509,7 +512,9 @@ const schemes = await loadSchemes("../ids.json").catch((e) => {
 const loading = (on) => { $("loader").hidden = !on; };
 $("video").addEventListener("loadeddata", () => loading(false));
 const player = createPlayer($("video"), {
-  schemes, onRead, onAd, onAdEnd: () => dispatch(adEnded()), onEvent,
+  schemes, onRead, onAd, onEvent,
+  // A notice about an ad goes away with it
+  onAdEnd: () => { notice(""); dispatch(adEnded()); },
   // The ad's segments carry IDs too: the page compares them with the playlist's
   onSegments: (ad) => dispatch(segmentsRead(ad)),
   onFatal: () => loading(false),
@@ -526,11 +531,12 @@ function show(picked) {
   renderSelectors();
   // The new stream waits for the viewer's play, like the page when it opens
   $("video").pause();
-  notice(scenario.src ? "" : "No stream for this scenario");
   loading(Boolean(scenario.src));
   // The player first, so the video's time is the new stream's in the events
   if (scenario.src) player.load(scenario.src);
   else player.unload();
+  // After the player: unloading an ad may end it, which clears the notice
+  notice(scenario.src ? "" : "No stream for this scenario");
   window.__hls = player.hls;
   $("events").replaceChildren();
   window.__ads = [];

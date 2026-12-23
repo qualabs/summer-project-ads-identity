@@ -102,8 +102,9 @@ says so (#205):
 - `ids.json` doesn't load, or has no SVTA2053 schemes: no ID can be read, so
   no stream is loaded either. The selectors are plain links then: picking an
   option loads the page again.
-- The page fails while it works out or draws an ad's result. The error is in
-  the console.
+- The page fails while it works out or draws an ad's result, whether the
+  result came before the ad or during it. The error is in the console, and
+  the notice goes away when the ad ends.
 
 A check that fails to run is not one of these: the ad's own panel says
 "Couldn't check" (see "The result per ID"). That includes a check that
