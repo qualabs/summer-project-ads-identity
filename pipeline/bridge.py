@@ -167,8 +167,6 @@ def main_content(video, out_dir):
     write_content(out_dir, content_ids)
     c = content_ids["source"]["c2pa"]
     print(f"✅ C2PA {c['validation_state']}, signed by \"{c['signer']}\"")
-    if c["untrusted_cert"]:
-        print("⚠️  Not checked against a trust list here: the bridge only checks the signature holds.")
     print(f"   eidr  {content_ids['eidr']}")
     print(f"   cast  {len(content_ids['cast'])} HAND IDs (Type 01)")
     print(f"→ {shown(out_dir) / CONTENT_OUTPUT}  (whoever places the ad: SGAI content playlist, MediaTailor's ADS URL)")
@@ -200,8 +198,6 @@ def main():
     write(out_dir, hand_ids, svta)
     c = hand_ids["source"]["c2pa"]
     print(f"✅ C2PA {c['validation_state']}, signed by \"{c['signer']}\"")
-    if c["untrusted_cert"]:
-        print("⚠️  Test certificate, not on any trust list: in production this would be rejected.")
     for t, v in hand_ids["hand"].items():
         print(f"   {t}  {v}")
     print(f"→ {shown(out_dir) / OUTPUTS[0]}  (ad server → VAST, SSAI path)")

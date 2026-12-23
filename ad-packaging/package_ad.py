@@ -346,8 +346,6 @@ def main():
 
     c = hand_ids["source"]["c2pa"]
     print(f"✅ C2PA {c['validation_state']}, signed by \"{c['signer']}\"")
-    if c["untrusted_cert"]:
-        print("⚠️  Test certificate, not in any trust list: production would reject it.")
     n = sum(1 for l in (out / "legit" / "index.m3u8").read_text().splitlines() if l.endswith(".ts"))
     print(f"→ {out / 'legit' / 'index.m3u8'}  ({n} segments, {attrs['DURATION']} s)")
     print(f"→ {out / 'tampered' / 'index.m3u8'}  ({args.tamper}: {original} → {hand[args.tamper]})")

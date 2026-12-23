@@ -9,6 +9,7 @@ don't cover is c2patool itself and a real signed file.
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -64,31 +65,62 @@ class NoManifest(unittest.TestCase):
                 self.assertRaisesRegex(extract_hand.NotTrusted, "no C2PA manifest"):
             extract_hand.extract("ad.mp4")
 
-    def test_c2patool_is_called_on_the_file(self):
-        with c2patool_prints(store([identity(humanIdentity=T01, licensedHumanLikeness=T02)])) as run:
+    def test_c2patool_is_called_on_the_file_with_the_player_s_trust_anchors(self):
+        seen = {}
+
+        def run(cmd, **kwargs):
+            # The settings file only lives while c2patool runs
+            seen["settings"] = json.loads(Path(cmd[cmd.index("--settings") + 1]).read_text(encoding="utf-8"))
+            seen["cmd"], seen["kwargs"] = cmd, kwargs
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(
+                store([identity(humanIdentity=T01, licensedHumanLikeness=T02)])))
+        with mock.patch.object(extract_hand.subprocess, "run", side_effect=run):
             extract_hand.extract("media_src/ad.mp4")
-        self.assertEqual(run.call_args.args[0], ["c2patool", "media_src/ad.mp4"])
+        self.assertEqual(seen["cmd"][:2], ["c2patool", "media_src/ad.mp4"])
+        self.assertEqual(seen["settings"], {"verify": {"verify_trust": True},
+                                            "trust": {"trust_anchors": player_root_ca()}})
         # The output read as text, and a failing c2patool raising (not an
         # empty output read as a store)
-        self.assertEqual(run.call_args.kwargs, {"capture_output": True, "text": True, "check": True})
+        self.assertEqual(seen["kwargs"], {"capture_output": True, "text": True, "check": True})
+
+
+def player_root_ca():
+    """The PEM in player/trustanchors.js, read here without extract_hand."""
+    js = (Path(__file__).resolve().parent.parent / "player" / "trustanchors.js").read_text(encoding="utf-8")
+    begin, end = "-----BEGIN CERTIFICATE-----", "-----END CERTIFICATE-----"
+    return js[js.index(begin):js.index(end) + len(end)] + "\n"
+
+
+class TrustAnchors(unittest.TestCase):
+    def test_the_player_s_root_ca_and_nothing_else(self):
+        # One copy: what the player trusts is what the bridge trusts
+        self.assertEqual(extract_hand.trust_anchors(), player_root_ca())
+
+    def test_no_certificate_means_nothing_is_trusted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            js = Path(tmp) / "trustanchors.js"
+            js.write_text("export const TRUST_ANCHORS = ``;\n", encoding="utf-8")
+            with self.assertRaisesRegex(extract_hand.NotTrusted, "no certificate"):
+                extract_hand.trust_anchors(js)
 
 
 class Validation(unittest.TestCase):
     def test_a_serious_failure_is_refused_and_named(self):
         s = store([identity(humanIdentity=T01, licensedHumanLikeness=T02)],
-                  failures=["signingCredential.untrusted", "assertion.dataHash.mismatch"])
+                  failures=["assertion.dataHash.mismatch"])
         with c2patool_prints(s), self.assertRaises(extract_hand.NotTrusted) as e:
             extract_hand.extract("ad.mp4")
         self.assertIn("assertion.dataHash.mismatch", str(e.exception))
-        self.assertNotIn("untrusted", str(e.exception))
 
-    def test_the_test_certificate_alone_is_tolerated_and_reported(self):
+    def test_a_signer_outside_our_root_ca_is_refused(self):
+        # What c2patool reports, given our root CA, for any other signer: the
+        # c2patool test certificate, another CA, one that copies our CA's names
         s = store([identity(humanIdentity=T01, licensedHumanLikeness=T02)],
                   failures=["signingCredential.untrusted"], state="Invalid")
-        with c2patool_prints(s):
-            r = extract_hand.extract("ad.mp4")
-        self.assertTrue(r["untrusted_cert"])
-        self.assertEqual(r["validation_state"], "Invalid")
+        with c2patool_prints(s), self.assertRaises(extract_hand.NotTrusted) as e:
+            extract_hand.extract("ad.mp4")
+        self.assertIn("signingCredential.untrusted", str(e.exception))
+        self.assertIn("root CA", str(e.exception))
 
     def test_no_failure_is_not_an_untrusted_certificate(self):
         with c2patool_prints(store([identity(humanIdentity=T01, licensedHumanLikeness=T02)])):
@@ -172,7 +204,8 @@ class Content(unittest.TestCase):
     def test_c2patool_is_called_on_the_file(self):
         with c2patool_prints(store([programme()])) as run:
             extract_hand.extract_content("media_src/programme.mov")
-        self.assertEqual(run.call_args.args[0], ["c2patool", "media_src/programme.mov"])
+        # With the same trust anchors as an ad (read_store is one for both)
+        self.assertEqual(run.call_args.args[0][:3], ["c2patool", "media_src/programme.mov", "--settings"])
 
     def test_the_eidr_and_the_cast_in_order(self):
         with c2patool_prints(store([{"label": "c2pa.actions", "data": {}}, programme(), cast(T01, T04, T02)])):
@@ -196,12 +229,12 @@ class Content(unittest.TestCase):
         self.assertEqual(r["cast"], [{"type01": T01}])
 
     def test_the_same_validation_as_an_ad(self):
-        bad = store([programme(), cast(T01)], failures=["signingCredential.untrusted", "assertion.bmffHash.mismatch"])
+        bad = store([programme(), cast(T01)], failures=["assertion.bmffHash.mismatch"])
         with c2patool_prints(bad), self.assertRaisesRegex(extract_hand.NotTrusted, "bmffHash.mismatch"):
             extract_hand.extract_content("programme.mov")
         untrusted = store([programme()], failures=["signingCredential.untrusted"])
-        with c2patool_prints(untrusted):
-            self.assertTrue(extract_hand.extract_content("programme.mov")["untrusted_cert"])
+        with c2patool_prints(untrusted), self.assertRaisesRegex(extract_hand.NotTrusted, "root CA"):
+            extract_hand.extract_content("programme.mov")
 
     def test_no_programme_assertion_is_refused(self):
         # An ad's manifest, or a cast alone: no EIDR, nothing to place the ad with

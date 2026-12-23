@@ -130,6 +130,17 @@ class Outputs(unittest.TestCase):
         self.assertFalse((self.out / "hand_ids.json").exists())
         self.assertFalse((self.out / "svta2053.json").exists())
 
+    def test_a_signer_outside_our_root_ca_exits_2_and_removes_the_previous_output(self):
+        from test_extract_hand import T01, T02, c2patool_prints, identity, store
+        bridge.write(self.out, {"stale": True}, {"stale": True})
+        other_ca = store([identity(humanIdentity=T01, licensedHumanLikeness=T02)],
+                         failures=["signingCredential.untrusted"])
+        with c2patool_prints(other_ca), self.assertRaises(SystemExit) as e:
+            self.main({"wraps": bridge.run})
+        self.assertEqual(e.exception.code, 2)
+        self.assertEqual(list(self.out.iterdir()), [])
+        self.assertIn("root CA", self.printed)
+
     def test_a_trusted_file_writes_both_outputs(self):
         self.main({"return_value": ({"ad_id": AD_ID, "hand": HAND,
                                      "source": {"c2pa": {"validation_state": "Valid", "signer": "Test Signer",
@@ -230,6 +241,17 @@ class ContentOutput(unittest.TestCase):
         self.assertFalse((self.out / "content_ids.json").exists())
         self.assertTrue((self.out / "hand_ids.json").exists())
         self.assertTrue((self.out / "svta2053.json").exists())
+
+    def test_a_programme_signed_outside_our_root_ca_exits_2_and_removes_the_previous_one(self):
+        # Someone else's EIDR and cast would choose the ads
+        from test_extract_hand import T01, c2patool_prints, cast, programme, store
+        bridge.write_content(self.out, {"stale": True})
+        other_ca = store([programme(), cast(T01)], failures=["signingCredential.untrusted"])
+        with c2patool_prints(other_ca), self.assertRaises(SystemExit) as e:
+            self.main({"wraps": bridge.run_content}, "--out", str(self.out))
+        self.assertEqual(e.exception.code, 2)
+        self.assertEqual(list(self.out.iterdir()), [])
+        self.assertIn("root CA", self.printed)
 
     def test_write_content_then_clear(self):
         bridge.write_content(self.out, {"cast": ["ñ"]})  # the folder doesn't exist yet
