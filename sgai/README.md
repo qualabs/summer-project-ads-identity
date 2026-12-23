@@ -40,20 +40,27 @@ out/sgai/
   change nothing in this player. `JUMP` needs the player's
   `interstitialAppendInPlace: false` (see "What we found").
 - `vasturl` is percent-encoded, so `?ad=` belongs to the VAST URL and not to
-  vast-2-sgai's.
+  vast-2-sgai's. So does `&cast=`: the programme's cast (Type 01 HAND IDs,
+  from the bridge's `content_ids.json`), for the ad server to pick the ad
+  whose actor is in it (#164, [adserver/README.md](../adserver/README.md)).
+  vast-2-sgai calls the VAST URL with it: it rebuilds the URL with the URL
+  API (`src/routes/api.js`), which at most re-encodes `/` and `,`, and the
+  ad server decodes them.
 - Everything else is the content playlist as it is, SCTE-35 tags included. The
   segments are the content's: by default the playlist refers to them as
   `../content/seg_….ts`, so it goes in `sgai/`, next to `content/`, on
   CloudFront. `infra/upload.sh` uploads `out/sgai/` there, and the player's
   SGAI options open it.
-- No HAND IDs here (contract 3 in [CONTRACTS.md](../CONTRACTS.md)). They are in
-  the ad's own playlist, which the asset list points to.
+- None of the ad's HAND IDs here (contract 3 in [CONTRACTS.md](../CONTRACTS.md)).
+  They are in the ad's own playlist, which the asset list points to. The
+  programme's cast is only inside `vasturl`, encoded: no attribute carries
+  it, and the player doesn't read it.
 - `X-CONTENT-EIDR` is the EIDR of the programme, from its signed mezzanine:
   `pipeline/bridge.py --content` verifies it and writes
   `out/bridge/content/content_ids.json` (contract 1), and this reads it
-  there. Without that file the interstitial has no `X-CONTENT-EIDR` and it
-  says so: the ad is placed without the EIDR rather than with one nobody
-  verified. This playlist places the ad, so it says which programme the ad
+  there. Without that file the interstitial has no `X-CONTENT-EIDR`, the
+  VAST URL no cast, and it says so: the ad is placed without them rather
+  than with ones nobody verified. This playlist places the ad, so it says which programme the ad
   plays in; the ad's own playlist doesn't, since the same ad can play in
   another programme (contract 3). The player doesn't read it.
 
@@ -78,7 +85,7 @@ python sgai/make_sgai.py <content media.m3u8, path or URL> \
 | `--ads` | `legit tampered` | one playlist per ad |
 | `--segments` | `../content/` | where the content's segments are, seen from the written playlist. A URL (`https://<cloudfront>/content/`) for a playlist served from somewhere else, such as locally |
 | `--out` | `out/sgai` | output folder; only `<ad>.m3u8` is written |
-| `--content-ids` | `out/bridge/content/content_ids.json` | the bridge's output for this content: its `eidr` is written as `X-CONTENT-EIDR` on the interstitial. Another programme passes its own; an `eidr` that is not an EIDR stops it |
+| `--content-ids` | `out/bridge/content/content_ids.json` | the bridge's output for this content: its `eidr` is written as `X-CONTENT-EIDR` on the interstitial, and its `cast` goes in the VAST URL (`&cast=`). Another programme passes its own; an `eidr` that is not an EIDR, or a cast the ad server would refuse, stops it |
 
 It stops and writes nothing if the playlist has no break with `START-DATE` and
 `DURATION`, already has an interstitial, or is a multivariant playlist.
@@ -96,7 +103,8 @@ No network and no video: a hand-written content playlist with the break as
 `content/make_stream.py` writes it. They check the interstitial's timing and
 place, the encoded `vasturl`, the programme's `X-CONTENT-EIDR` (from the
 bridge's `content_ids.json`, left out without it, refused when it is not an
-EIDR), that the rest of the playlist is
+EIDR), its cast in the VAST URL (left out when empty or without the file,
+refused when the ad server would refuse it), that the rest of the playlist is
 unchanged, the segment paths, and the inputs it refuses.
 
 ## What we found

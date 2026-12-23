@@ -40,6 +40,7 @@ seg_0003.ts
 VAST2SGAI = "https://vast2sgai.example/"
 VAST = "https://adserver.example/vast"
 EIDR = "10.5240/AAAA-AAAA-AAAA-AAAA-AAAA-C"  # placeholder, not the programme's
+CAST = ["10.23/AAAA-AAAA-AAAA-AAAA-0011", "10.23/AAAA-AAAA-AAAA-AAAA-0012"]  # placeholders
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -60,6 +61,13 @@ class AssetListUrl(unittest.TestCase):
     def test_vast_with_its_own_query(self):
         url = make_sgai.asset_list_url(VAST2SGAI, f"{VAST}?x=1", "legit")
         self.assertEqual(parse_qs(urlsplit(url).query)["vasturl"], [f"{VAST}?x=1&ad=legit"])
+
+    def test_the_programme_cast_goes_in_the_vast_url(self):
+        # For the ad server to pick the ad whose actor is in it (#164)
+        url = make_sgai.asset_list_url(VAST2SGAI, VAST, "legit", CAST)
+        [vasturl] = parse_qs(urlsplit(url).query)["vasturl"]
+        self.assertEqual(parse_qs(urlsplit(vasturl).query), {"ad": ["legit"], "cast": [",".join(CAST)]})
+        self.assertNotIn("10.23/", url)  # inside vasturl, encoded
 
 
 class SgaiPlaylist(unittest.TestCase):
@@ -91,6 +99,12 @@ class SgaiPlaylist(unittest.TestCase):
     def test_no_hand_ids(self):
         self.assertNotIn("X-AD-CREATIVE-SIGNALING", self.text)
         self.assertNotIn("10.23/", self.text)
+        # The programme's cast only inside the VAST URL, for the ad server
+        text = make_sgai.sgai_playlist(CONTENT, make_sgai.asset_list_url(VAST2SGAI, VAST, "legit", CAST))
+        self.assertNotIn("10.23/", text)
+        [i] = interstitials(text)
+        self.assertEqual(set(i), {"ID", "CLASS", "START-DATE", "DURATION", "X-ASSET-LIST",
+                                  "X-RESUME-OFFSET", "X-RESTRICT"})
 
     def test_the_programme_eidr_on_the_interstitial(self):
         # The content playlist places the ad, so it says which programme the
@@ -141,6 +155,27 @@ class SgaiPlaylist(unittest.TestCase):
         self.assertNotIn("X-CONTENT-EIDR", self.main())
         said = " ".join(str(c.args[0]) for c in self.printed.call_args_list if c.kwargs.get("file") is sys.stderr)
         self.assertIn("bridge.py --content", said)
+
+    def vast_url(self, interstitial):
+        [asset_list] = [interstitial["X-ASSET-LIST"]]
+        [vasturl] = parse_qs(urlsplit(asset_list).query)["vasturl"]
+        return parse_qs(urlsplit(vasturl).query)
+
+    def test_the_cast_of_the_bridge_in_the_vast_url(self):
+        i = self.main(content_ids={"eidr": EIDR, "cast": [{"type01": c} for c in CAST]})
+        self.assertEqual(self.vast_url(i), {"ad": ["legit"], "cast": [",".join(CAST)]})
+        # An empty cast, or no bridge output: no cast in the ad call
+        self.assertEqual(self.vast_url(self.main(content_ids={"eidr": EIDR, "cast": []})), {"ad": ["legit"]})
+        self.assertEqual(self.vast_url(self.main()), {"ad": ["legit"]})
+        said = " ".join(str(c.args[0]) for c in self.printed.call_args_list if c.kwargs.get("file") is sys.stderr)
+        self.assertIn("no cast", said)
+
+    def test_refuses_what_is_not_a_cast(self):
+        too_many = [{"type01": f"10.23/AAAA-AAAA-AAAA-AAAA-{n:04d}"} for n in range(make_sgai.MAX_CAST + 1)]
+        for cast in ("x", [CAST[0]], [{"type02": CAST[0]}], [{"type01": "x"}], [{"type01": CAST[0] + "\n"}],
+                     [{"type01": 'x",X-RESTRICT="NONE'}], too_many):
+            with self.subTest(cast=str(cast)[:40]), self.assertRaises(ValueError):
+                self.main(content_ids={"eidr": EIDR, "cast": cast})
 
     def test_refuses_what_is_not_an_eidr(self):
         for eidr in ("10.23/AAAA-AAAA-AAAA-AAAA-0001", "10.5240/AAAA", 'x",X-RESTRICT="NONE', EIDR + "\n", None, 5):
