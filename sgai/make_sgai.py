@@ -5,8 +5,8 @@ Writes the content playlists of the SGAI path: the content's media playlist,
 unchanged, plus one HLS Interstitial at each ad break, pointing at
 vast-2-sgai. One playlist per ad, since the ad is chosen in the VAST URL:
 
-  out/sgai/legit.m3u8      ...?vasturl=<ad server>/vast?ad=legit
-  out/sgai/tampered.m3u8   ...?vasturl=<ad server>/vast?ad=tampered
+  out/sgai/legit.m3u8      ...?vasturl=<ad server>/vast?ad=legit&cast=...
+  out/sgai/tampered.m3u8   ...?vasturl=<ad server>/vast?ad=tampered&cast=...
 
 The interstitial goes right after the break's SCTE35-OUT EXT-X-DATERANGE
 (content/make_stream.py), with the same START-DATE and DURATION:
@@ -19,14 +19,19 @@ X-RESUME-OFFSET is the break's duration, not the ad's: after the ad the player
 resumes past the colour bars. X-RESTRICT="JUMP" makes a seek past the break
 play the ad first. Without it, seeking past the break never loads the ad, so
 the player never reads its HAND IDs. No SKIP: hls.js applies it only to its
-own skip API, not to the video's seek bar, so it would change nothing here. The playlist carries no HAND IDs (contract 3):
+own skip API, not to the video's seek bar, so it would change nothing here. The playlist carries none of the ad's HAND IDs (contract 3):
 they are in the ad's own playlist, which the asset list points to.
+The VAST URL carries the programme's cast (Type 01 HAND IDs, &cast=), for
+the ad server to pick the ad whose actor is in it (adserver/server.py). It
+travels percent-encoded inside vasturl, never as an attribute of its own,
+and the player does not read it.
 X-CONTENT-EIDR is the EIDR of the programme: this playlist places the ad, so
 it says which programme the ad plays in. The ad's own playlist doesn't. It
 comes from the programme's signed mezzanine, through the bridge
 (`pipeline/bridge.py --content` writes out/bridge/content/content_ids.json),
-never typed in. Without that file the interstitial carries no EIDR: the ad is
-placed without it rather than with one nobody verified.
+never typed in, and so does the cast. Without that file the interstitial
+carries no EIDR and the VAST URL no cast: the ad is placed without them
+rather than with ones nobody verified.
 
   python sgai/make_sgai.py <content media playlist, path or URL>
       --vast2sgai <vast-2-sgai URL> --vast <ad server /vast URL>
@@ -48,22 +53,34 @@ ADS = ["legit", "tampered"]
 # An EIDR content ID: the 10.5240 prefix, five groups of four hex digits and a
 # check character. It goes inside a quoted attribute, so nothing else gets in.
 EIDR = re.compile(r"^10\.5240/[0-9A-F]{4}(-[0-9A-F]{4}){4}-[0-9A-Z]$")
+# A HAND ID of the cast, as the ad server accepts it in the ad call
+# (adserver/server.py): the 10.23 prefix and up to 64 letters, digits or
+# hyphens, at most MAX_CAST of them.
+HAND_ID = re.compile(r"10\.23/[0-9A-Za-z-]{1,64}")
+MAX_CAST = 100
 ROOT = Path(__file__).resolve().parent.parent
 CONTENT_IDS = ROOT / "out" / "bridge" / "content" / "content_ids.json"
 
 
-def content_eidr(path):
+def content_ids(path):
     """
-    The programme's EIDR from the bridge's content_ids.json; None when there
-    is no such file (the bridge did not verify the programme's mezzanine).
+    The programme's (eidr, cast) from the bridge's content_ids.json: the cast
+    as its Type 01 HAND IDs, in order. (None, []) when there is no such file
+    (the bridge did not verify the programme's mezzanine).
     """
     path = Path(path)
     if not path.is_file():
-        return None
-    eidr = json.loads(path.read_text(encoding="utf-8")).get("eidr")
+        return None, []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    eidr = data.get("eidr")
     if not isinstance(eidr, str) or not EIDR.fullmatch(eidr):
         raise ValueError(f"{path} has no EIDR (10.5240/XXXX-XXXX-XXXX-XXXX-XXXX-C): {eidr!r}")
-    return eidr
+    cast = data.get("cast", [])
+    ids = [c.get("type01") for c in cast if isinstance(c, dict)] if isinstance(cast, list) else None
+    if (ids is None or len(ids) != len(cast) or len(ids) > MAX_CAST
+            or not all(isinstance(i, str) and HAND_ID.fullmatch(i) for i in ids)):
+        raise ValueError(f"{path}: the cast is not a list of up to {MAX_CAST} Type 01 HAND IDs (10.23/...)")
+    return eidr, ids
 
 
 def attributes(line):
@@ -71,9 +88,12 @@ def attributes(line):
     return {k: v.strip('"') for k, v in ATTRIBUTE.findall(line.split(":", 1)[1])}
 
 
-def asset_list_url(vast2sgai, vast, ad):
-    """vast-2-sgai's asset list for one ad. The VAST URL travels percent-encoded in vasturl."""
+def asset_list_url(vast2sgai, vast, ad, cast=()):
+    """vast-2-sgai's asset list for one ad. The VAST URL travels percent-encoded in vasturl,
+    with the programme's cast (Type 01 HAND IDs) when there is one."""
     vast_for_ad = f"{vast}{'&' if '?' in vast else '?'}ad={quote(ad)}"
+    if cast:
+        vast_for_ad += f"&cast={','.join(cast)}"
     return f"{vast2sgai.rstrip('/')}/api/asset-list?vasturl={quote(vast_for_ad, safe='')}"
 
 
@@ -145,7 +165,7 @@ def main():
                          "(default ../content/, as on CloudFront); a URL for a local test")
     ap.add_argument("--out", default="out/sgai", help="output folder (default out/sgai)")
     ap.add_argument("--content-ids", default=str(CONTENT_IDS),
-                    help="the bridge's output for this content, with its EIDR "
+                    help="the bridge's output for this content, with its EIDR and cast "
                          "(default out/bridge/content/content_ids.json)")
     args = ap.parse_args()
 
@@ -153,22 +173,21 @@ def main():
         if not url.startswith(("http://", "https://")):
             sys.exit(f"{name} must be an http(s) URL")
 
-    eidr = content_eidr(args.content_ids)
+    eidr, cast = content_ids(args.content_ids)
     if eidr is None:
         print(f"no {args.content_ids}: run pipeline/bridge.py --content on the programme's signed "
-              "mezzanine. The interstitial carries no X-CONTENT-EIDR.", file=sys.stderr)
+              "mezzanine. The interstitial carries no X-CONTENT-EIDR, and the VAST URL no cast.",
+              file=sys.stderr)
     content = read(args.content)
     # Build every playlist before writing any: a bad input writes nothing
-    playlists = {
-        ad: sgai_playlist(content, asset_list_url(args.vast2sgai, args.vast, ad), args.segments, eidr)
-        for ad in args.ads
-    }
+    asset_lists = {ad: asset_list_url(args.vast2sgai, args.vast, ad, cast) for ad in args.ads}
+    playlists = {ad: sgai_playlist(content, url, args.segments, eidr) for ad, url in asset_lists.items()}
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     for ad, text in playlists.items():
         path = out / f"{ad}.m3u8"
         path.write_text(text, encoding="utf-8", newline="\n")
-        print(f"{path}  X-ASSET-LIST {asset_list_url(args.vast2sgai, args.vast, ad)}")
+        print(f"{path}  X-ASSET-LIST {asset_lists[ad]}")
 
 
 if __name__ == "__main__":

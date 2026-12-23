@@ -20,3 +20,14 @@ variable "enable_mediatailor" {
   type        = bool
   default     = true
 }
+
+variable "ad_candidates" {
+  description = "The ads the ad server compares the programme's cast with when the one asked for does not match, in order of preference (adserver/README.md). Only these give way to another ad when they do not match. Not the tampered ad: it is served only when asked for, and then always."
+  type        = list(string)
+  default     = ["legit"]
+
+  validation {
+    condition     = alltrue([for n in var.ad_candidates : can(regex("^[A-Za-z0-9_-]{1,64}$", n))])
+    error_message = "Ad names: letters, digits, _ and -, at most 64 characters (the folder of the bridge output)."
+  }
+}
