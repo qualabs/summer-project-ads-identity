@@ -140,11 +140,19 @@ const failed = (result, known) =>
   result.signature === "invalid" || result.permission === "failed"
   || known.some((f) => f.match === false || f.inHand === false || f.segment !== null);
 
+// Every ID was compared with a manifest whose signature is valid, and is the
+// signed one. Only then may a sentence call the IDs signed.
+const allSigned = (result, known) =>
+  result.signature === "valid" && known.length > 0 && known.every((f) => f.match);
+
+// Neither the playlist nor the segments carry a HAND ID. The manifest's own
+// may still be among the facts.
+const noIds = (known) => known.every((f) => f.id === null && f.segment === null);
+
 // Verified only when every check ran and passed: an ad with nothing to check
 // is not verified by default.
 const passed = (result, known) =>
-  result.signature === "valid" && result.permission === "ok"
-  && known.length > 0 && known.every((f) => f.match && f.inHand);
+  allSigned(result, known) && result.permission === "ok" && known.every((f) => f.inHand);
 
 function verdictOf(result, known) {
   if (failed(result, known)) return "notVerified";
@@ -177,6 +185,13 @@ const CHANGES = {
   }),
 };
 
+// The producer signed n IDs and none arrived
+const missing = (n) => ({
+  state: "changed",
+  sentence: oneOr(n, "The signed ID did not reach the player.", `The ${n} signed IDs did not reach the player.`),
+  chip: `${ids(n)} missing`,
+});
+
 function change(changed) {
   if (changed.every((f) => f.inHand === true)) return "swapped";
   return changed.every((f) => f.inHand === false) ? "toUnknown" : "changed";
@@ -188,6 +203,7 @@ function change(changed) {
 // none, those the segments disagree on.
 function deliveryOf(known) {
   const notSigned = known.filter((f) => f.match === false);
+  if (notSigned.length && noIds(known)) return missing(notSigned.length);
   const changed = notSigned.length ? notSigned : known.filter((f) => f.segment !== null);
   if (changed.length) return { state: "changed", ...CHANGES[change(changed)](changed.length) };
   if (!known.length || known.some((f) => f.match !== true)) {
@@ -198,6 +214,11 @@ function deliveryOf(known) {
 
 const COMPARES = "Reads the IDs and compares them with the signed manifest.";
 const NOT_VERIFIED = "Not verified";
+const NO_PERMISSION = {
+  sentence: "HAND does not confirm the permission: not verified.",
+  after: "Last ad: HAND did not confirm the permission. Not verified.",
+  step: { text: "Reads the IDs and checks their permission in HAND.", note: "permission not confirmed", chip: NOT_VERIFIED },
+};
 
 // Why the check came to its verdict → the panel's banner and the check's
 // sentences. Each takes the checked rows and the facts behind them.
@@ -213,6 +234,12 @@ const CHECKS = {
     sentence: "The manifest's signature is not valid: not verified.",
     after: "Last ad: the manifest's signature was not valid. Not verified.",
     step: { text: COMPARES, note: "signature not valid", chip: NOT_VERIFIED },
+  }),
+  noIds: () => ({
+    banner: "This ad reached the player with no talent IDs.",
+    sentence: "The ad has no talent IDs: not verified.",
+    after: "Last ad: it had no talent IDs. Not verified.",
+    step: { text: COMPARES, note: "no IDs received", chip: NOT_VERIFIED },
   }),
   differs: (checked, known) => {
     // Only the IDs that are not the signed ones: a row can also differ
@@ -249,9 +276,11 @@ const CHECKS = {
   },
   permission: () => ({
     banner: "The talent IDs are the signed ones, but HAND does not confirm the permission to use them.",
-    sentence: "HAND does not confirm the permission: not verified.",
-    after: "Last ad: HAND did not confirm the permission. Not verified.",
-    step: { text: "Reads the IDs and checks their permission in HAND.", note: "permission not confirmed", chip: NOT_VERIFIED },
+    ...NO_PERMISSION,
+  }),
+  permissionNotCompared: () => ({
+    banner: "HAND does not confirm the permission to use the talent IDs, and whether they are the signed ones could not be checked.",
+    ...NO_PERMISSION,
   }),
   couldntCheck: () => ({
     banner: "The talent IDs of this ad could not be checked.",
@@ -262,16 +291,18 @@ const CHECKS = {
 };
 
 // Which of CHECKS explains the verdict. Of several failures, the first one
-// the player's checks would meet: the signature, the comparison with the
-// manifest, the look-up in HAND, then the segments (so the three scenarios
-// keep the design's sentences when the segments disagree too), the
-// permission.
+// the player's checks would meet: the signature, an ad with no IDs, the
+// comparison with the manifest, the look-up in HAND, then the segments (so
+// the three scenarios keep the design's sentences when the segments disagree
+// too), the permission.
 function reason(verdict, result, checked, known) {
   if (verdict !== "notVerified") return verdict;
   if (result.signature === "invalid") return "signature";
+  if (noIds(known)) return "noIds";
   if (known.some((f) => f.match === false && f.inHand !== false)) return "differs";
   if (count(checked, NOT_IN_HAND)) return "notInHand";
-  return known.some((f) => f.segment !== null) ? "segments" : "permission";
+  if (known.some((f) => f.segment !== null)) return "segments";
+  return allSigned(result, known) ? "permission" : "permissionNotCompared";
 }
 
 function outcome(verdict, count, signature, delivery, { banner, ...check }) {

@@ -7,6 +7,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { joinChecks } from "../checks.js";
+import { checkPermission, CONSENTED, TYPE02 } from "../hand.js";
 import { adEnded, adStarted, checkFinished, next, panelToggled, reset, segmentsRead, START } from "../pagestate.js";
 
 const HAND = {
@@ -309,10 +311,84 @@ test("a failure wins over a check that could not run", () => {
                "notVerified");
 });
 
-test("an ad with no IDs to check is not verified by default", () => {
-  const s = checked(result({}, { ids: {} }), ad({ hand: {} }));
-  assert.equal(s.phase, "couldntCheck");
-  assert.equal(s.last.delivery.state, "unknown");
+// --- The permission fails: the results here are the real checks' (hand.js and
+// checks.js), with a stand-in for the registry and for the signature check
+
+const registry = (consentStatus) => async () => ({
+  ok: true, status: 200,
+  json: async () => ({ id: HAND.type02, type: TYPE02, attributes: { content: {
+    licensedHuman: HAND.type01, productionEntity: HAND.type04, consent: { consentStatus } } } }),
+});
+const signatureCheck = (ok, signed) => ({
+  signature: { ok, problems: [] }, match: { ok: null, problems: [] }, signed, manifest: MANIFEST,
+});
+const SIGNED = signatureCheck(true, HAND);
+const NO_MANIFEST = signatureCheck(null, null);
+const reallyChecked = async (a, signature, consent = CONSENTED) =>
+  checked(joinChecks(a, signature, await checkPermission(a.hand, registry(consent))), a);
+
+const NOT_COMPARED = { state: "unknown", sentence: "Whether the IDs travelled intact could not be checked.",
+                       chip: "Couldn't check" };
+
+test("consent revoked, every ID is the signed one: the banner says so", async () => {
+  const s = await reallyChecked(ad(), SIGNED, "revoked");
+  assert.equal(s.phase, "notVerified");
+  assert.equal(s.last.banner, "The talent IDs are the signed ones, but HAND does not confirm the permission to use them.");
+  assert.equal(s.last.delivery.state, "kept");
+});
+
+test("consent revoked and no manifest to compare with: the banner does not say the IDs are signed", async () => {
+  const s = await reallyChecked(ad(), NO_MANIFEST, "revoked");
+  assert.equal(s.phase, "notVerified");
+  assert.equal(s.last.banner, "HAND does not confirm the permission to use the talent IDs, "
+                              + "and whether they are the signed ones could not be checked.");
+  assert.equal(s.last.check.sentence, "HAND does not confirm the permission: not verified.");
+  assert.deepEqual(s.last.delivery, NOT_COMPARED);
+});
+
+test("IDs that match a manifest whose signature was not checked are not called signed", () => {
+  const s = checked(result({}, { signature: "unknown", permission: "failed" }));
+  assert.match(s.last.banner, /could not be checked/);
+});
+
+const NO_IDS = {
+  sentence: "The ad has no talent IDs: not verified.",
+  after: "Last ad: it had no talent IDs. Not verified.",
+  step: { text: "Reads the IDs and compares them with the signed manifest.", note: "no IDs received", chip: "Not verified" },
+};
+
+test("an ad with no IDs and no manifest: not verified, and only the missing IDs are the reason", async () => {
+  const s = await reallyChecked(ad({ hand: {} }), NO_MANIFEST);
+  assert.equal(s.phase, "notVerified");
+  assert.deepEqual(s.ids, []);
+  assert.deepEqual(s.last, {
+    verdict: "notVerified", count: 0, signature: "unknown",
+    banner: "This ad reached the player with no talent IDs.", delivery: NOT_COMPARED, check: NO_IDS,
+  });
+});
+
+test("an ad with no IDs whose manifest has them: the signed IDs are missing, not changed", async () => {
+  const s = await reallyChecked(ad({ hand: {} }), SIGNED);
+  assert.equal(s.phase, "notVerified");
+  assert.equal(s.last.banner, "This ad reached the player with no talent IDs.");
+  assert.deepEqual(s.last.check, NO_IDS);
+  assert.deepEqual(s.last.delivery, {
+    state: "changed", sentence: "The 3 signed IDs did not reach the player.", chip: "3 IDs missing",
+  });
+  const one = await reallyChecked(ad({ hand: {} }), signatureCheck(true, { type02: HAND.type02 }));
+  assert.equal(one.last.delivery.sentence, "The signed ID did not reach the player.");
+  assert.equal(one.last.delivery.chip, "1 ID missing");
+});
+
+test("an ad with no IDs and a signature that is not valid: the signature is the reason", async () => {
+  const s = await reallyChecked(ad({ hand: {} }), signatureCheck(false, HAND));
+  assert.equal(s.last.banner, "The manifest's signature is not valid, so the talent IDs cannot be trusted.");
+});
+
+test("IDs only in the ad's segments: the disagreement is the reason, not that there are none", async () => {
+  const s = await reallyChecked(ad({ hand: {}, segments: { hand: { ...HAND } } }), NO_MANIFEST);
+  assert.equal(s.phase, "notVerified");
+  assert.equal(s.last.banner, "The talent IDs in the playlist are not the ones in the ad's segments.");
 });
 
 // --- Around the ad
