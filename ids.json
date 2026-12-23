@@ -1,9 +1,13 @@
 {
-  "_note": "Only what is NOT in a C2PA manifest. The ad's HAND IDs come from the ad's manifest, and the programme's EIDR and cast from the programme's (pipeline/bridge.py and bridge.py --content extract them). PLACEHOLDER values are marked with placeholder:true.",
+  "_note": "Only what is NOT in a C2PA manifest. The ad's HAND IDs come from the ad's manifest, and the programme's EIDR and cast from the programme's (pipeline/bridge.py and bridge.py --content extract them). demo_ads is the demo's ads by name (?ad=<name>): what ad-packaging, sgai and Terraform each build one of (pipeline/README.md); changed is the HAND ID type altered on the way, null for none. PLACEHOLDER values are marked with placeholder:true.",
   "ad_id": {
     "id": "QLAB0000002H",
     "placeholder": true,
     "label": "Test Ad-ID for the creative (replace once the real one arrives). A new one when the ad's picture changes: MediaTailor keeps its transcode per Creative id, which is the Ad-ID (ad-packaging/README.md)"
+  },
+  "demo_ads": {
+    "legit": { "changed": null },
+    "tampered": { "changed": "type04" }
   },
   "svta2053": {
     "_note": "SVTA2053 defines no scheme for HAND or EIDR: the urn:hand-id:* and urn:eidr schemes are PROVISIONAL, to be agreed with HAND. The Ad-ID one is taken from the spec's example.",
