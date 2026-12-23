@@ -38,14 +38,17 @@
     <!-- The selectors' options are in the page itself, so they are there from
          the first paint, on a reload too: the module below draws them again
          (scenarios.js) only once it has loaded and fetched streams.json. Until
-         then this marks the option the URL asks for, or the first one. -->
+         then this marks the option the URL asks for, or the first one. On an
+         old ?ad= link it marks no scenario: only scenarios.js knows which one
+         that opens. -->
     <script>
       {
         const asked = new URLSearchParams(location.search);
+        const unknown = { path: asked.has("src"), scenario: asked.has("src") || asked.has("ad") };
         for (const name of ["path", "scenario"]) {
           const options = [...document.getElementById(name).children];
           const key = (a) => new URLSearchParams(a.search).get(name);
-          const current = asked.get(name) ?? (asked.has("src") ? null : key(options[0]));
+          const current = asked.get(name) ?? (unknown[name] ? null : key(options[0]));
           for (const a of options) a.setAttribute("aria-current", String(key(a) === current));
         }
       }
