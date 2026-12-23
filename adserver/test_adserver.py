@@ -573,7 +573,7 @@ class Choice(unittest.TestCase):
     def test_an_ad_that_is_not_a_candidate_is_served_as_asked(self):
         # ?ad=tampered is the SSAI scenario of an ad that must not verify: a
         # matching candidate must not take its place. Neither when its actor
-        # was tampered with (ad-packaging --tamper type01)...
+        # was tampered with ("changed": "type01" in ids.json)...
         self.ads["tampered"] = hand_ids({"type01": T01.replace("0001", "9999"), "type02": T02})
         self.assertEqual(self.choose("tampered", [T01]), ("tampered", self.ads["tampered"]))
         self.assertEqual(self.logged, ["cast of 1: ad=tampered does not match and is not a candidate, serving it"])
