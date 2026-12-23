@@ -391,6 +391,24 @@ test("IDs only in the ad's segments: the disagreement is the reason, not that th
   assert.equal(s.last.banner, "The talent IDs in the playlist are not the ones in the ad's segments.");
 });
 
+test("an ad with no IDs is not verified, even with a permission that is ok", () => {
+  // checkPermission never gives this today: the guard is in pagestate.js too
+  const s = checked(result({}, { ids: {} }), ad({ hand: {} }));
+  assert.equal(s.phase, "couldntCheck");
+});
+
+test("no IDs in the playlist and unreadable ones in the segments: they could not be read, not that there are none", async () => {
+  for (const signature of [NO_MANIFEST, SIGNED]) {
+    const s = await reallyChecked(ad({ hand: {}, segments: { error: "not a version 1 payload" } }), signature);
+    assert.equal(s.phase, "notVerified");
+    assert.equal(s.last.banner, "The talent IDs of this ad could not be read.");
+    assert.equal(s.last.check.step.note, "IDs unreadable");
+    assert.deepEqual(s.last.delivery, {
+      state: "changed", sentence: "The ad's talent IDs did not reach the player in a form it can read.", chip: "Unreadable",
+    });
+  }
+});
+
 // --- Around the ad
 
 test("the ad ends: the page is back to the programme look and keeps the last ad's result", () => {

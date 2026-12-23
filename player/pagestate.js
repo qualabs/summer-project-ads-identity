@@ -149,6 +149,10 @@ const allSigned = (result, known) =>
 // may still be among the facts.
 const noIds = (known) => known.every((f) => f.id === null && f.segment === null);
 
+// The only IDs the ad may carry are in its segments, and can't be read:
+// whether it has any is not known
+const unreadable = (ad, known) => noIds(known) && Boolean(ad.segments?.error);
+
 // Verified only when every check ran and passed: an ad with nothing to check
 // is not verified by default.
 const passed = (result, known) =>
@@ -235,6 +239,12 @@ const CHECKS = {
     after: "Last ad: the manifest's signature was not valid. Not verified.",
     step: { text: COMPARES, note: "signature not valid", chip: NOT_VERIFIED },
   }),
+  unreadable: () => ({
+    banner: "The talent IDs of this ad could not be read.",
+    sentence: "The ad's talent IDs could not be read: not verified.",
+    after: "Last ad: its talent IDs could not be read. Not verified.",
+    step: { text: COMPARES, note: "IDs unreadable", chip: NOT_VERIFIED },
+  }),
   noIds: () => ({
     banner: "This ad reached the player with no talent IDs.",
     sentence: "The ad has no talent IDs: not verified.",
@@ -291,13 +301,14 @@ const CHECKS = {
 };
 
 // Which of CHECKS explains the verdict. Of several failures, the first one
-// the player's checks would meet: the signature, an ad with no IDs, the
-// comparison with the manifest, the look-up in HAND, then the segments (so
-// the three scenarios keep the design's sentences when the segments disagree
-// too), the permission.
-function reason(verdict, result, checked, known) {
+// the player's checks would meet: the signature, an ad whose IDs
+// can't be read, one with no IDs, the comparison with the manifest, the
+// look-up in HAND, then the segments (so the three scenarios keep the
+// design's sentences when the segments disagree too), the permission.
+function reason(verdict, ad, result, checked, known) {
   if (verdict !== "notVerified") return verdict;
   if (result.signature === "invalid") return "signature";
+  if (unreadable(ad, known)) return "unreadable";
   if (noIds(known)) return "noIds";
   if (known.some((f) => f.match === false && f.inHand !== false)) return "differs";
   if (count(checked, NOT_IN_HAND)) return "notInHand";
@@ -309,19 +320,12 @@ function outcome(verdict, count, signature, delivery, { banner, ...check }) {
   return { verdict, count, signature, banner, delivery, check };
 }
 
+const UNREADABLE_DELIVERY = {
+  state: "changed", sentence: "The ad's talent IDs did not reach the player in a form it can read.", chip: "Unreadable",
+};
+
 // Nothing to check: there are no IDs to compare with the signed ones
-const UNREADABLE = outcome(
-  "notVerified",
-  0,
-  "unknown",
-  { state: "changed", sentence: "The ad's talent IDs did not reach the player in a form it can read.", chip: "Unreadable" },
-  {
-    banner: "The talent IDs of this ad could not be read.",
-    sentence: "The ad's talent IDs could not be read: not verified.",
-    after: "Last ad: its talent IDs could not be read. Not verified.",
-    step: { text: COMPARES, note: "IDs unreadable", chip: NOT_VERIFIED },
-  },
-);
+const UNREADABLE = outcome("notVerified", 0, "unknown", UNREADABLE_DELIVERY, CHECKS.unreadable());
 
 // --- The events
 
@@ -330,13 +334,14 @@ function checked(state, result) {
   const known = facts(state.ad, result);
   const done = known.map(row);
   const verdict = verdictOf(result, known);
+  const delivery = unreadable(state.ad, known) ? UNREADABLE_DELIVERY : deliveryOf(known);
   return {
     ...state, phase: verdict, ids: done,
     signature: result.signature, manifest: result.manifest ?? null,
     problems: [...(result.problems ?? []),
                ...(state.ad.segments?.error ? [`the IDs in the segments couldn't be read: ${state.ad.segments.error}`] : [])],
-    last: outcome(verdict, known.filter((f) => !f.onlyInSegments).length, result.signature, deliveryOf(known),
-                  CHECKS[reason(verdict, result, done, known)](done, known)),
+    last: outcome(verdict, known.filter((f) => !f.onlyInSegments).length, result.signature, delivery,
+                  CHECKS[reason(verdict, state.ad, result, done, known)](done, known)),
   };
 }
 

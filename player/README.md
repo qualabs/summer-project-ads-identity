@@ -252,7 +252,7 @@ about is "Couldn't check".
 | Part | Values | Rule |
 |---|---|---|
 | `delivery.state` (milestone 2, steps 4 and 5) | `kept` | every `match` is true |
-| | `changed` | a `match` is false (also when none of the signed IDs arrived: "3 IDs missing"), or the segments carry another ID |
+| | `changed` | a `match` is false (also when none of the signed IDs arrived: "3 IDs missing"), the segments carry another ID, or the only IDs are in the segments and can't be read |
 | | `unknown` | neither: something was not compared |
 | `verdict`, also the phase (CR icon, banner, milestone 3, step 6) | `verified` | the signature is valid, every ID matches and is in HAND, and the permission is ok |
 | | `notVerified` | anything failed. An ad with no HAND IDs is here too: with no Type 02 the permission check fails |
@@ -267,7 +267,8 @@ So the delivery and the check are two results: "Non-existent HAND ID" is
 (step 6: `text`, `note`, `chip`). Those of the three scenarios are the
 design's (#118, #119). Of several failures the sentences name the first one
 the checks meet: the signature, an ad with no IDs (neither in the playlist nor
-in the segments), the comparison, the look-up in HAND, the segments, the
+in the segments; if the segments' can't be read, the sentences are those of an
+unreadable ad, since it may have some), the comparison, the look-up in HAND, the segments, the
 permission. The segments come after HAND so that the three scenarios keep the
 design's sentences when the segments disagree too (on SGAI the tampered ad's
 do). When only the permission fails, the banner calls the IDs "the signed
