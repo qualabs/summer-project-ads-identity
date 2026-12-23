@@ -55,6 +55,11 @@ python pipeline/bridge.py media_src/signed_ad.mp4
 python content/make_stream.py media_src/tears_of_steel_720p.mov
 ```
 
+The programme's EIDR is not in the repository: it is signed into the
+programme's mezzanine with its cast, and `pipeline/bridge.py --content`
+reads it (`pipeline/README.md`). The stream is a re-encode of the
+mezzanine, so the signature doesn't reach it (#164).
+
 | Option | Default | What it is |
 |--------|---------|------------|
 | `--break-at` | `60` | where the break goes, in seconds of programme; repeat it for more breaks |

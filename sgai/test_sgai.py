@@ -101,31 +101,51 @@ class SgaiPlaylist(unittest.TestCase):
         [i] = interstitials(self.text)
         self.assertNotIn("X-CONTENT-EIDR", i)
 
-    def main(self, *extra):
-        """Runs make_sgai.py on CONTENT; returns the interstitial of legit.m3u8."""
+    def main(self, *extra, content_ids=None):
+        """
+        Runs make_sgai.py on CONTENT; returns the interstitial of legit.m3u8.
+        content_ids: what the bridge wrote for the programme (written to a
+        temporary content_ids.json, the default path), or None for no file.
+        """
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         content = Path(tmp.name) / "media.m3u8"
         content.write_text(CONTENT, encoding="utf-8")
+        default = Path(tmp.name) / "bridge" / "content" / "content_ids.json"
+        if content_ids is not None:
+            default.parent.mkdir(parents=True)
+            default.write_text(json.dumps(content_ids), encoding="utf-8")
         argv = ["make_sgai.py", str(content), "--vast2sgai", VAST2SGAI, "--vast", VAST,
                 "--ads", "legit", "--out", tmp.name, *extra]
-        with mock.patch.object(sys, "argv", argv), mock.patch("builtins.print"):
+        with mock.patch.object(sys, "argv", argv), mock.patch.object(make_sgai, "CONTENT_IDS", default), \
+                mock.patch("builtins.print") as self.printed:
             make_sgai.main()
         [i] = interstitials((Path(tmp.name) / "legit.m3u8").read_text(encoding="utf-8"))
         return i
 
-    def test_the_eidr_of_the_content_given(self):
-        # Each content has its own EIDR: the one it is written for
-        self.assertEqual(self.main("--eidr", EIDR)["X-CONTENT-EIDR"], EIDR)
+    def test_by_default_the_eidr_is_the_bridge_s(self):
+        # From the programme's signed mezzanine, through the bridge: never typed in
+        self.assertEqual(make_sgai.CONTENT_IDS, ROOT / "out" / "bridge" / "content" / "content_ids.json")
+        self.assertEqual(self.main(content_ids={"eidr": EIDR, "cast": []})["X-CONTENT-EIDR"], EIDR)
 
-    def test_by_default_the_eidr_is_ids_json_s(self):
-        ids = json.loads((ROOT / "ids.json").read_text(encoding="utf-8"))
-        self.assertEqual(self.main()["X-CONTENT-EIDR"], ids["content"]["eidr"])
+    def test_the_content_ids_of_the_content_given(self):
+        # Each content has its own EIDR: the one it is written for
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        other = Path(tmp.name) / "content_ids.json"
+        other.write_text(json.dumps({"eidr": EIDR}), encoding="utf-8")
+        i = self.main("--content-ids", str(other), content_ids={"eidr": "10.5240/BBBB-BBBB-BBBB-BBBB-BBBB-D"})
+        self.assertEqual(i["X-CONTENT-EIDR"], EIDR)
+
+    def test_no_bridge_output_places_the_ad_without_an_eidr_and_says_so(self):
+        self.assertNotIn("X-CONTENT-EIDR", self.main())
+        said = " ".join(str(c.args[0]) for c in self.printed.call_args_list if c.kwargs.get("file") is sys.stderr)
+        self.assertIn("bridge.py --content", said)
 
     def test_refuses_what_is_not_an_eidr(self):
-        for eidr in ("10.23/AAAA-AAAA-AAAA-AAAA-0001", "10.5240/AAAA", 'x",X-RESTRICT="NONE'):
-            with self.subTest(eidr=eidr), self.assertRaises(SystemExit):
-                self.main("--eidr", eidr)
+        for eidr in ("10.23/AAAA-AAAA-AAAA-AAAA-0001", "10.5240/AAAA", 'x",X-RESTRICT="NONE', EIDR + "\n", None, 5):
+            with self.subTest(eidr=eidr), self.assertRaises(ValueError):
+                self.main(content_ids={"eidr": eidr})
 
     def test_segments_base(self):
         text = make_sgai.sgai_playlist(CONTENT, self.asset_list, "../content/")

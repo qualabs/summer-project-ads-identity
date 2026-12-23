@@ -16,7 +16,12 @@
 #
 # In the media part, what is not in out/ is removed from the bucket too. That
 # matters for bridge/: a missing hand_ids.json means "do not serve this ad",
-# so an ad the bridge refused locally stops being served once this runs.
+# so an ad the bridge refused locally stops being served once this runs. The
+# same for content/content_ids.json, but only when out/bridge/content/ is
+# there: the bridge leaves that folder empty when it refuses the programme,
+# and then the next apply leaves the EIDR out of MediaTailor's ADS URL.
+# Without the folder the programme was never bridged here (only the ad was,
+# say): the deployed content_ids.json is left as it is, and this says so.
 #
 # Needs the AWS CLI and terraform, with the same credentials as the apply.
 
@@ -80,10 +85,19 @@ upload_media() {
     echo "no out/c2pa: run ad-packaging/package_ad.py (the player can't check the signature)" >&2
   fi
 
-  # Only the hand_ids.json files: all the ad server reads.
+  # Only the hand_ids.json files: all the ad server reads. And the
+  # programme's content_ids.json (bridge/content/), with its EIDR: Terraform
+  # reads it for MediaTailor's ADS URL (infra/mediatailor.tf), so it reaches
+  # the SSAI path with the next apply. Removed here when the bridge removed
+  # it, left as it is when the programme was never bridged here (see above).
   if [ -d "$root/out/bridge" ]; then
     echo "bridge output   out/bridge -> s3://$bucket/bridge"
     sync "$root/out/bridge" bridge "*hand_ids.json" "application/json"
+    if [ -d "$root/out/bridge/content" ]; then
+      sync "$root/out/bridge" bridge "content/content_ids.json" "application/json"
+    else
+      echo "no out/bridge/content: run pipeline/bridge.py --content (s3://$bucket/bridge/content/content_ids.json left as it is)" >&2
+    fi
   else
     echo "no out/bridge: removing s3://$bucket/bridge, so no ad is served" >&2
     aws s3 rm "s3://$bucket/bridge" --recursive --only-show-errors

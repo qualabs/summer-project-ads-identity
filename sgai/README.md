@@ -48,8 +48,12 @@ out/sgai/
   SGAI options open it.
 - No HAND IDs here (contract 3 in [CONTRACTS.md](../CONTRACTS.md)). They are in
   the ad's own playlist, which the asset list points to.
-- `X-CONTENT-EIDR` is the EIDR of the programme (`--eidr`, by default
-  `content.eidr` in `ids.json`). This playlist places the ad, so it says which programme the ad
+- `X-CONTENT-EIDR` is the EIDR of the programme, from its signed mezzanine:
+  `pipeline/bridge.py --content` verifies it and writes
+  `out/bridge/content/content_ids.json` (contract 1), and this reads it
+  there. Without that file the interstitial has no `X-CONTENT-EIDR` and it
+  says so: the ad is placed without the EIDR rather than with one nobody
+  verified. This playlist places the ad, so it says which programme the ad
   plays in; the ad's own playlist doesn't, since the same ad can play in
   another programme (contract 3). The player doesn't read it.
 
@@ -74,7 +78,7 @@ python sgai/make_sgai.py <content media.m3u8, path or URL> \
 | `--ads` | `legit tampered` | one playlist per ad |
 | `--segments` | `../content/` | where the content's segments are, seen from the written playlist. A URL (`https://<cloudfront>/content/`) for a playlist served from somewhere else, such as locally |
 | `--out` | `out/sgai` | output folder; only `<ad>.m3u8` is written |
-| `--eidr` | `content.eidr` in `ids.json` | the EIDR of this content, written as `X-CONTENT-EIDR` on the interstitial. Another programme passes its own; something that is not an EIDR stops it |
+| `--content-ids` | `out/bridge/content/content_ids.json` | the bridge's output for this content: its `eidr` is written as `X-CONTENT-EIDR` on the interstitial. Another programme passes its own; an `eidr` that is not an EIDR stops it |
 
 It stops and writes nothing if the playlist has no break with `START-DATE` and
 `DURATION`, already has an interstitial, or is a multivariant playlist.
@@ -90,8 +94,9 @@ python -m unittest discover sgai
 
 No network and no video: a hand-written content playlist with the break as
 `content/make_stream.py` writes it. They check the interstitial's timing and
-place, the encoded `vasturl`, the programme's `X-CONTENT-EIDR` (from
-`--eidr` or `ids.json`, left out without one, refused when it is not an EIDR), that the rest of the playlist is
+place, the encoded `vasturl`, the programme's `X-CONTENT-EIDR` (from the
+bridge's `content_ids.json`, left out without it, refused when it is not an
+EIDR), that the rest of the playlist is
 unchanged, the segment paths, and the inputs it refuses.
 
 ## What we found

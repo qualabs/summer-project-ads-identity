@@ -23,7 +23,8 @@ What goes where in the bucket:
 content/   out/content     index.m3u8, media.m3u8, seg_*.ts
 ad/        out/ad          legit/, tampered/, default/  (ad.mp4, index.m3u8, seg_*.ts)
 c2pa/      out/c2pa        <Ad-ID>.c2pa: the ad's signed C2PA manifest (CONTRACTS.md contract 4)
-bridge/    out/bridge      hand_ids.json, legit/hand_ids.json, tampered/hand_ids.json (one HAND ID changed)
+bridge/    out/bridge      hand_ids.json, legit/hand_ids.json, tampered/hand_ids.json (one HAND ID changed),
+                           content/content_ids.json (the programme's EIDR and cast: only Terraform reads it)
 player/    player/         index.html, the player's *.js, its page.css and the
                            logo (*.svg), test/ (playlists),
                            streams.json (written by upload.sh: the ssai_urls output)
@@ -61,11 +62,29 @@ Then write `out/` and copy it:
 
 ```bash
 python3 ad-packaging/package_ad.py media_src/signed_ad.mp4
+python3 pipeline/bridge.py --content media_src/signed_programme.mov
 python3 content/make_stream.py media_src/tears_of_steel_720p.mov
 python3 player/test/make_test_media.py
-python3 sgai/make_sgai.py out/content/media.m3u8 \n  --vast2sgai "$(terraform -chdir=infra/vast2sgai output -raw url)" \n  --vast "$(terraform -chdir=infra output -raw vast_url)"
+python3 sgai/make_sgai.py out/content/media.m3u8 \
+  --vast2sgai "$(terraform -chdir=infra/vast2sgai output -raw url)" \
+  --vast "$(terraform -chdir=infra output -raw vast_url)"
 infra/upload.sh
 ```
+
+`bridge.py --content` reads the programme's EIDR from its signed mezzanine
+(`pipeline/README.md`). `make_sgai.py` takes it from there, and so does
+MediaTailor's ADS URL, through the bucket: `upload.sh` puts
+`bridge/content/content_ids.json` there and `mediatailor.tf` reads it, so
+it reaches the SSAI path with the next `terraform apply` (or deploy), not
+before. `upload.sh` removes it from the bucket only when
+`out/bridge/content/` is there without it (the bridge refused the
+programme). Without that folder (only the ad was bridged on this machine) it
+leaves the deployed one and says so, so the EIDR is not lost by uploading
+from somewhere else.
+
+On a new account, the bucket has to exist before `mediatailor.tf` can look
+in it: the first time, `terraform apply -target=aws_s3_bucket.media`, then
+`terraform apply`.
 
 `upload.sh` syncs `out/` and the player to the bucket and invalidates
 CloudFront. Run it again whenever `out/` changes. What is no longer in `out/`
@@ -180,10 +199,16 @@ terraform destroy
   plus `ids.json` (the SVTA2053 schemes). A new module there has to be added
   to that list.
 - **The programme's EIDR is in the ADS URL.** `mediatailor.tf` adds
-  `&eidr=` with `ids.json`'s `content.eidr` to the ad server's URL: the
-  playback configuration stitches ads into one programme, so it is the one
-  that says which (CONTRACTS.md, contract 2). The ad server puts it in the
-  VAST and MediaTailor copies it into the stitched playlist.
+  `&eidr=` to the ad server's URL: the playback configuration stitches ads
+  into one programme, so it is the one that says which (CONTRACTS.md,
+  contract 2). The ad server puts it in the VAST and MediaTailor copies it
+  into the stitched playlist. The EIDR is not typed in anywhere: it is read
+  from `s3://<bucket>/bridge/content/content_ids.json`, what the bridge
+  verified in the programme's signed mezzanine (contract 1). The workflow's
+  runner has no `out/`, so the bucket is where it can read it: the plan role
+  reads it with `ReadOnlyAccess`, the deploy role with `s3:*`. Without the
+  file the URL has no `&eidr=`, and the precondition on the stack stops an
+  apply whose value is not an EIDR (every ad call would get a 400).
 - **Ad ID signaling is asked for in the URL.** MediaTailor has no setting for
   it on the playback configuration: each session turns it on with
   `aws.adSignalingEnabled=true`, so the parameter is part of every URL in

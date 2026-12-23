@@ -54,7 +54,7 @@ parallel and share everything else:
   tickets that went out to "done" (see `infra/README.md`, "Releasing a
   version"). `board.py` is the script both use to read and move the columns
   of the repository's GitHub Project
-- `ids.json` — only what is not in the C2PA manifest (test Ad-ID, the programme's EIDR, SVTA2053 schemes)
+- `ids.json` — only what is not in a C2PA manifest (test Ad-ID, SVTA2053 schemes)
 - `media_src/`, `out/` — local only, never committed
 
 ## Running the bridge
@@ -64,9 +64,12 @@ packaging: a re-encode breaks the signature.
 
 ```bash
 python pipeline/bridge.py media_src/signed_ad.mp4
+python pipeline/bridge.py --content media_src/signed_programme.mov
 ```
 
-Exit code 2 means the file can't be trusted and nothing was written.
+The first is an ad; `--content` is the programme the ads play in (its EIDR
+and its cast). Exit code 2 means the file can't be trusted and nothing was
+written.
 
 ## Contracts between the pieces
 
@@ -87,7 +90,9 @@ are in @CONTRACTS.md. They are common to the SSAI and SGAI paths.
 ## Rules
 
 - HAND IDs come only from the C2PA manifest. Don't hardcode them in code,
-  tests or docs; use placeholders (`10.23/AAAA-…`) in examples.
+  tests or docs; use placeholders (`10.23/AAAA-…`) in examples. The same for
+  the programme's EIDR: it comes from the programme's signed mezzanine,
+  through `bridge.py --content` (placeholder `10.5240/AAAA-…`).
 - Never commit media, real people's data or likenesses, or credentials
   (see CONTRIBUTING.md).
 - Code, comments and docs in this repo are in English.

@@ -127,9 +127,10 @@ test("a known scheme of a kind that is not a HAND type is not taken for a HAND I
 });
 
 test("the programme's EIDR is read by its scheme, apart from the HAND IDs", () => {
-  const eidr = { scheme: schemes.eidr, value: ids.content.eidr };
+  // A placeholder, not the programme's: that one is in the programme's signed manifest
+  const eidr = { scheme: schemes.eidr, value: "10.5240/AAAA-AAAA-AAAA-AAAA-AAAA-C" };
   assert.deepEqual(byScheme([adId, hand[0], eidr], schemes),
-                   { adId: adId.value, hand: { type01: hand[0].value }, eidr: ids.content.eidr });
+                   { adId: adId.value, hand: { type01: hand[0].value }, eidr: eidr.value });
   // A player whose ids.json has no EIDR scheme ignores it, like any unknown scheme
   const { eidr: _, ...without } = schemes;
   assert.deepEqual(byScheme([adId, eidr], without), { adId: adId.value, hand: {}, eidr: null });

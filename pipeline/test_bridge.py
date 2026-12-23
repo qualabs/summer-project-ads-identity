@@ -145,5 +145,107 @@ class Outputs(unittest.TestCase):
         self.assertIn("svta2053.json", next(line for line in lines if "DATERANGE" in line))
 
 
+# The programme's mezzanine (--content)
+EIDR = "10.5240/AAAA-AAAA-AAAA-AAAA-AAAA-C"  # placeholder, not the programme's
+CAST = [{"type01": "10.23/AAAA-0000-0000-0000-0001"}, {"type01": "10.23/AAAA-0000-0000-0000-0011"}]
+CONTENT_C2PA = {"eidr": EIDR, "cast": CAST, "from": "active manifest", "signer": "Test Signer",
+                "untrusted_cert": True, "validation_state": "Valid"}
+
+
+class RunContent(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.video = Path(tmp.name) / "signed_programme.mov"
+        self.video.write_bytes(b"not a real programme")
+        for patch in (mock.patch.object(bridge.extract_hand, "extract_content", return_value=CONTENT_C2PA),
+                      mock.patch.object(bridge.extract_hand, "extract", side_effect=AssertionError("an ad's read")),
+                      mock.patch.object(bridge, "duration", return_value=734.167)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_content_ids_carry_the_eidr_the_cast_and_where_they_came_from(self):
+        c = bridge.run_content(self.video)
+        self.assertEqual(c["eidr"], EIDR)
+        self.assertEqual(c["cast"], CAST)
+        self.assertEqual(c["resolver"], "https://doi.org/")
+        self.assertEqual(c["source"]["file"], "signed_programme.mov")
+        self.assertEqual(c["source"]["sha256"], hashlib.sha256(b"not a real programme").hexdigest())
+        self.assertEqual(c["source"]["duration"], 734.167)
+        self.assertEqual(c["source"]["c2pa"], {"validation_state": "Valid", "signer": "Test Signer",
+                                               "untrusted_cert": True, "ids_from": "active manifest"})
+
+    def test_no_ad_id_and_no_svta2053(self):
+        # The programme is not an ad: nothing for the ad server's VAST or the ad's playlist
+        self.assertEqual(set(bridge.run_content(self.video)), {"eidr", "cast", "resolver", "source"})
+
+    def test_an_untrusted_programme_raises(self):
+        bridge.extract_hand.extract_content.side_effect = extract_hand.NotTrusted("invalid manifest")
+        with self.assertRaises(extract_hand.NotTrusted):
+            bridge.run_content(self.video)
+
+
+class ContentOutput(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = Path(tmp.name) / "bridge" / "content"
+
+    def main(self, run, *extra):
+        stdout = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        argv = ["bridge.py", "--content", "signed_programme.mov", *extra]
+        try:
+            with mock.patch.object(sys, "argv", argv), mock.patch.object(sys, "stdout", stdout), \
+                    mock.patch.object(bridge, "run_content", **run) as self.run_mock, \
+                    mock.patch.object(bridge, "run", side_effect=AssertionError("an ad's run")):
+                bridge.main()
+        finally:
+            stdout.flush()
+            self.printed = stdout.buffer.getvalue().decode("utf-8")
+
+    def content_ids(self):
+        return {"eidr": EIDR, "cast": CAST,
+                "source": {"c2pa": {"validation_state": "Valid", "signer": "Test Signer", "untrusted_cert": False}}}
+
+    def test_a_trusted_programme_writes_content_ids_json(self):
+        self.main({"return_value": self.content_ids()}, "--out", str(self.out))
+        self.assertEqual(self.run_mock.call_args.args, ("signed_programme.mov",))
+        written = json.loads((self.out / "content_ids.json").read_text(encoding="utf-8"))
+        self.assertEqual((written["eidr"], written["cast"]), (EIDR, CAST))
+        self.assertIn(EIDR, self.printed)
+        self.assertIn("content_ids.json", next(line for line in self.printed.splitlines() if "places the ad" in line))
+
+    def test_the_default_output_is_out_bridge_content(self):
+        with mock.patch.object(bridge, "write_content") as write:
+            self.main({"return_value": self.content_ids()})
+        self.assertEqual(write.call_args.args[0], bridge.ROOT / "out" / "bridge" / "content")
+
+    def test_an_untrusted_programme_exits_2_and_removes_only_the_previous_content_ids(self):
+        # Same folder as an ad's outputs: those are not the content's to remove
+        bridge.write(self.out, {"ad": True}, {"ad": True})
+        bridge.write_content(self.out, {"stale": True})
+        with self.assertRaises(SystemExit) as e:
+            self.main({"side_effect": extract_hand.NotTrusted("invalid manifest")}, "--out", str(self.out))
+        self.assertEqual(e.exception.code, 2)
+        self.assertFalse((self.out / "content_ids.json").exists())
+        self.assertTrue((self.out / "hand_ids.json").exists())
+        self.assertTrue((self.out / "svta2053.json").exists())
+
+    def test_write_content_then_clear(self):
+        bridge.write_content(self.out, {"cast": ["ñ"]})  # the folder doesn't exist yet
+        self.assertIn('"ñ"', (self.out / "content_ids.json").read_text(encoding="utf-8"))  # not escaped
+        bridge.clear_content(self.out)
+        self.assertEqual(list(self.out.iterdir()), [])
+        bridge.clear_content(self.out)  # nothing left to remove: no error
+
+    def test_a_refused_programme_leaves_its_folder(self):
+        # Also on a first run: the empty folder tells infra/upload.sh that the
+        # bridge refused the programme, so it removes the deployed content_ids.json
+        with self.assertRaises(SystemExit):
+            self.main({"side_effect": extract_hand.NotTrusted("invalid manifest")}, "--out", str(self.out))
+        self.assertTrue(self.out.is_dir())
+        self.assertEqual(list(self.out.iterdir()), [])
+
+
 if __name__ == "__main__":
     unittest.main()

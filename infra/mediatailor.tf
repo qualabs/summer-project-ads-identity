@@ -10,12 +10,17 @@ locals {
   # legit and the tampered ad.
   #
   # eidr is the programme this configuration stitches ads into: its one
-  # content source, so the EIDR is fixed here (ids.json's content.eidr), not
-  # sent by the player. The ad server puts it in the VAST's
-  # creative_signaling, which MediaTailor copies into the stitched playlist
-  # (CONTRACTS.md, contracts 2 and 3).
-  content_eidr        = jsondecode(file("${path.module}/../ids.json")).content.eidr
-  mediatailor_ads_url = "${local.vast_url}?ad=[player_params.ad]&eidr=${local.content_eidr}"
+  # content source, so the EIDR is fixed here, not sent by the player. It
+  # comes from that programme's signed mezzanine: `pipeline/bridge.py
+  # --content` verifies it and writes out/bridge/content/content_ids.json
+  # (CONTRACTS.md, contract 1), upload.sh puts that file in the bucket, and
+  # this reads it there. Without the file the ADS URL has no eidr: the ad is
+  # placed without one rather than with one nobody verified. The ad server
+  # puts it in the VAST's creative_signaling, which MediaTailor copies into
+  # the stitched playlist (contracts 2 and 3).
+  content_ids_key     = "bridge/content/content_ids.json"
+  content_eidr        = one([for o in data.aws_s3_object.content_ids : jsondecode(o.body).eidr])
+  mediatailor_ads_url = "${local.vast_url}?ad=[player_params.ad]${local.content_eidr == null ? "" : "&eidr=${local.content_eidr}"}"
   mediatailor_outputs = one(aws_cloudformation_stack.mediatailor[*].outputs)
 
   # aws.adSignalingEnabled: ad ID signaling is off unless the session asks for
@@ -28,9 +33,38 @@ locals {
   ssai_urls = { for ad in(var.enable_mediatailor ? ["legit", "tampered"] : []) : ad => "${local.ssai_base}&ads.ad=${ad}" }
 }
 
+# The bridge's content output, if upload.sh put it in the bucket: listed
+# first, because aws_s3_object fails on a key that is not there. Read at plan
+# time, so a new content_ids.json reaches the ADS URL with the next apply
+# (infra/README.md). By the bucket's name, not aws_s3_bucket.media.id: a data
+# source that references a resource with changes is read only at apply, and
+# for_each needs the keys at plan. So the bucket has to exist first (on a new
+# account, infra/README.md). bridge/ is private: only Terraform and the ad
+# server read it, CloudFront does not.
+data "aws_s3_objects" "content_ids" {
+  count  = var.enable_mediatailor ? 1 : 0
+  bucket = local.media_bucket
+  prefix = local.content_ids_key
+}
+
+data "aws_s3_object" "content_ids" {
+  for_each = toset([for k in flatten(data.aws_s3_objects.content_ids[*].keys) : k if k == local.content_ids_key])
+  bucket   = local.media_bucket
+  key      = each.key
+}
+
 resource "aws_cloudformation_stack" "mediatailor" {
   count = var.enable_mediatailor ? 1 : 0
   name  = "${var.name}-mediatailor"
+
+  lifecycle {
+    # The bridge already checked it. Checked again because a value that is
+    # not an EIDR would make the ad server refuse every ad call (400).
+    precondition {
+      condition     = local.content_eidr == null || can(regex("^10\\.5240/[0-9A-F]{4}(-[0-9A-F]{4}){4}-[0-9A-Z]$", local.content_eidr))
+      error_message = "The eidr of s3://<bucket>/${local.content_ids_key} is not an EIDR (10.5240/XXXX-XXXX-XXXX-XXXX-XXXX-C)."
+    }
+  }
 
   template_body = jsonencode({
     Resources = {
