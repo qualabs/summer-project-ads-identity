@@ -3,7 +3,8 @@ make_sgai.py
 
 Writes the content playlists of the SGAI path: the content's media playlist,
 unchanged, plus one HLS Interstitial at each ad break, pointing at
-vast-2-sgai. One playlist per ad, since the ad is chosen in the VAST URL:
+vast-2-sgai. One playlist per ad of demo_ads (ids.json), since the ad is chosen
+in the VAST URL:
 
   out/sgai/legit.m3u8      ...?vasturl=<ad server>/vast?ad=legit&cast=...
   out/sgai/tampered.m3u8   ...?vasturl=<ad server>/vast?ad=tampered&cast=...
@@ -46,10 +47,13 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import quote, urljoin
 
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "pipeline"))
+import demo_ads  # noqa: E402
+
 ATTRIBUTE = re.compile(r'([A-Z0-9-]+)=("[^"]*"|[^,]*)')
 INTERSTITIAL = "com.apple.hls.interstitial"
 RESTRICT = "JUMP"
-ADS = ["legit", "tampered"]
 # An EIDR content ID: the 10.5240 prefix, five groups of four hex digits and a
 # check character. It goes inside a quoted attribute, so nothing else gets in.
 EIDR = re.compile(r"^10\.5240/[0-9A-F]{4}(-[0-9A-F]{4}){4}-[0-9A-Z]$")
@@ -58,7 +62,7 @@ EIDR = re.compile(r"^10\.5240/[0-9A-F]{4}(-[0-9A-F]{4}){4}-[0-9A-Z]$")
 # hyphens, at most MAX_CAST of them.
 HAND_ID = re.compile(r"10\.23/[0-9A-Za-z-]{1,64}")
 MAX_CAST = 100
-ROOT = Path(__file__).resolve().parent.parent
+IDS_JSON = ROOT / "ids.json"
 CONTENT_IDS = ROOT / "out" / "bridge" / "content" / "content_ids.json"
 
 
@@ -159,7 +163,7 @@ def main():
     ap.add_argument("content", help="the content's media playlist (media.m3u8), a path or a URL")
     ap.add_argument("--vast2sgai", required=True, help="vast-2-sgai's base URL")
     ap.add_argument("--vast", required=True, help="the ad server's /vast URL, without ?ad=")
-    ap.add_argument("--ads", nargs="+", default=ADS, help=f"one playlist per ad (default: {' '.join(ADS)})")
+    ap.add_argument("--ads", nargs="+", help="one playlist per ad (default: every ad of demo_ads in ids.json)")
     ap.add_argument("--segments", default="../content/",
                     help="where the content's segments are, from the written playlist "
                          "(default ../content/, as on CloudFront); a URL for a local test")
@@ -173,6 +177,7 @@ def main():
         if not url.startswith(("http://", "https://")):
             sys.exit(f"{name} must be an http(s) URL")
 
+    ads = args.ads or list(demo_ads.read(json.loads(IDS_JSON.read_text(encoding="utf-8"))))
     eidr, cast = content_ids(args.content_ids)
     if eidr is None:
         print(f"no {args.content_ids}: run pipeline/bridge.py --content on the programme's signed "
@@ -180,7 +185,7 @@ def main():
               file=sys.stderr)
     content = read(args.content)
     # Build every playlist before writing any: a bad input writes nothing
-    asset_lists = {ad: asset_list_url(args.vast2sgai, args.vast, ad, cast) for ad in args.ads}
+    asset_lists = {ad: asset_list_url(args.vast2sgai, args.vast, ad, cast) for ad in ads}
     playlists = {ad: sgai_playlist(content, url, args.segments, eidr) for ad, url in asset_lists.items()}
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
