@@ -5,6 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { pickScenario, scenarioSources, selectors } from "../scenarios.js";
 
 const STREAMS = { ssai: { legit: "https://mt.example/legit.m3u8", tampered: "https://mt.example/tampered.m3u8" } };
@@ -122,4 +123,32 @@ test("the options written in index.html are the ones selectors() gives", () => {
   const linkOf = ({ label, href }) => ({ label, href });
   assert.deepEqual(written("path"), drawn.path.map(linkOf));
   assert.deepEqual(written("scenario"), drawn.scenario.map(linkOf));
+});
+
+// The options index.html's inline script marks before the module has loaded,
+// on a stand-in for the two navs
+function markedEarly(search) {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const { path, scenario } = selectors(pick("", scenarioSources(STREAMS, "..")), scenarioSources(STREAMS, ".."));
+  const link = ({ label, href }) => ({ label, search: href, setAttribute(_, value) { this.current = value === "true"; } });
+  const navs = { path: { children: path.map(link) }, scenario: { children: scenario.map(link) } };
+  runInNewContext(script, { URLSearchParams, location: { search }, document: { getElementById: (id) => navs[id] } });
+  const marked = (id) => navs[id].children.filter((a) => a.current).map((a) => a.label);
+  return { path: marked("path"), scenario: marked("scenario") };
+}
+
+test("until the module loads, the option marked is the one it will mark", () => {
+  const sources = scenarioSources(STREAMS, "..");
+  for (const search of ["", "?path=sgai", "?path=sgai&scenario=swapped", "?scenario=nonexistent&ad=legit", "?src=x.m3u8"]) {
+    const drawn = selectors(pick(search, sources), sources);
+    const marked = (options) => options.filter((o) => o.current).map((o) => o.label);
+    assert.deepEqual(markedEarly(search), { path: marked(drawn.path), scenario: marked(drawn.scenario) }, search);
+  }
+});
+
+test("until the module loads, a link from when the page had two ads marks no scenario, never a wrong one", () => {
+  for (const ad of ["legit", "tampered"]) {
+    assert.deepEqual(markedEarly(`?path=sgai&ad=${ad}`), { path: ["SGAI"], scenario: [] });
+  }
 });

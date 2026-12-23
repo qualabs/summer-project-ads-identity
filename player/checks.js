@@ -66,12 +66,17 @@ export function joinChecks(ad, sig, perm) {
   };
 }
 
-// Both checks for one ad, joined. Never throws (neither check does).
+// A check that threw, as the check itself says it couldn't run. Each one is
+// caught on its own, so what the other one found still counts.
+const crashed = (e) => ({ ok: null, error: e.message, problems: [],
+                          signature: { ok: null, problems: [] }, match: { ok: null, problems: [] } });
+
+// Both checks for one ad, joined. Never throws: a check that does couldn't run.
 // base: where the pipeline's output is, seen from the page (signature.js).
 export async function checkAd(ad, { base, fetchImpl = fetch, read } = {}) {
   const [sig, perm] = await Promise.all([
-    checkSignature(ad, { base, fetchImpl, ...(read ? { read } : {}) }),
-    checkPermission(ad?.hand, fetchImpl),
+    checkSignature(ad, { base, fetchImpl, ...(read ? { read } : {}) }).catch(crashed),
+    checkPermission(ad?.hand, fetchImpl).catch(crashed),
   ]);
   return joinChecks(ad, sig, perm);
 }
