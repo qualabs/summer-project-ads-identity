@@ -31,6 +31,8 @@ T01 = "10.23/AAAA-AAAA-AAAA-AAAA-0001"
 T02 = "10.23/AAAA-AAAA-AAAA-AAAA-0002"
 T04 = "10.23/AAAA-AAAA-AAAA-AAAA-0004"
 EIDR = "10.5240/AAAA-AAAA-AAAA-AAAA-AAAA-C"  # placeholder, not the programme's
+OTHER = "10.23/AAAA-AAAA-AAAA-AAAA-0011"  # another ad's actor
+EXTRA = "10.23/AAAA-AAAA-AAAA-AAAA-0021"  # in the programme's cast, in no ad
 SCHEMES = {"ad_id": "urn:test:ad-id", "type01": "urn:test:type01", "type02": "urn:test:type02",
            "type04": "urn:test:type04"}
 MEDIA = {"mp4": "https://cdn.test/ad.mp4", "hls": "https://cdn.test/index.m3u8", "width": 1280, "height": 720}
@@ -142,7 +144,10 @@ class Server(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.bridge = Path(tmp.name)
-        handler = server.make_handler(self.bridge, "https://cdn.test/ads/")
+        self.start()
+
+    def start(self, candidates=()):
+        handler = server.make_handler(self.bridge, "https://cdn.test/ads/", candidates)
         handler.log_message = lambda *a: None
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
@@ -213,6 +218,34 @@ class Server(unittest.TestCase):
                 self.assertEqual(self.get(f"/vast?ad=legit&eidr={eidr}")[0], 400)
         # A blank value is dropped, as for ad: no EIDR
         self.assertEqual(self.get("/vast?ad=legit&eidr=")[0], 200)
+
+    def test_the_programme_cast_picks_the_ad(self):
+        # #164: the ad call brings the programme's cast, and the ad whose actor
+        # is in it is served, with its own media and its own IDs
+        self.write(self.bridge / "legit", json.dumps(hand_ids()))
+        self.write(self.bridge / "other", json.dumps(hand_ids({"type01": OTHER, "type02": T02})))
+        self.start(candidates=["legit", "other"])
+        root = ET.fromstring(self.get(f"/vast?ad=legit&eidr={EIDR}&cast={EXTRA},{OTHER}")[2])
+        self.assertEqual([f.text for f in root.iter("MediaFile")],
+                         ["https://cdn.test/ads/other/ad.mp4", "https://cdn.test/ads/other/index.m3u8"])
+        self.assertEqual([h.text for h in root.iter("HandId")], [f"https://doi.org/{v}" for v in (OTHER, T02)])
+        # The cast does not go in the VAST: the ad's HAND IDs and the EIDR, as before
+        signaling = next(e for e in root.iter("Extension") if e.get("type") == "creative_signaling")
+        identifiers = json.loads(base64.b64decode(signaling.text))["identifiers"]
+        self.assertEqual([i["value"] for i in identifiers], [OTHER, T02, EIDR])
+        # The actor of the one asked for is in the cast: that one
+        root = ET.fromstring(self.get(f"/vast?ad=legit&cast={T01},{OTHER}")[2])
+        self.assertEqual(next(root.iter("MediaFile")).text, "https://cdn.test/ads/legit/ad.mp4")
+
+    def test_rejects_what_is_not_a_cast(self):
+        self.write(self.bridge / "legit", json.dumps(hand_ids()))
+        ids = [f"10.23/AAAA-AAAA-AAAA-AAAA-{i:04d}" for i in range(server.MAX_CAST + 1)]
+        for cast in (EIDR, "x", f"{T01},,{T02}", f"{T01},", "%3Cx%3E", f"{T01}%0A", "10.23/", ",".join(ids)):
+            with self.subTest(cast=cast[:40]):
+                self.assertEqual(self.get(f"/vast?ad=legit&cast={cast}")[0], 400)
+        self.assertEqual(self.get("/vast?ad=legit&cast=" + ",".join(ids[:-1]))[0], 200)
+        # A blank value is dropped, as for eidr: no cast
+        self.assertEqual(self.get("/vast?ad=legit&cast=")[0], 200)
 
     def test_no_bridge_output_means_no_ad(self):
         self.write(self.bridge / "legit", json.dumps(hand_ids()))
@@ -369,6 +402,29 @@ class Lambda(unittest.TestCase):
         self.assertEqual(self.ask("/other")["statusCode"], 404)
         self.assertEqual(self.ask("/vast", method="POST")["statusCode"], 405)
 
+    def test_the_candidates_reach_the_choice(self):
+        ads = {"legit": hand_ids(), "other": hand_ids({"type01": OTHER, "type02": T02})}
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            response = lambda_handler.respond(self.event("/vast", f"ad=legit&cast={OTHER}"), ads.get,
+                                              "https://cdn.test/ad", ["legit", "other"])
+        self.assertEqual(next(ET.fromstring(response["body"]).iter("MediaFile")).text, "https://cdn.test/ad/other/ad.mp4")
+        self.assertIn("serving ad=other", out.getvalue())
+        self.assertEqual(self.ask("/vast", f"ad=legit&cast={OTHER}")["statusCode"], 200)  # no candidates: legit
+        self.assertEqual(self.ask("/vast", "ad=legit&cast=x")["statusCode"], 400)
+
+    def test_handler_reads_its_candidates_from_the_environment(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for name, hand in (("legit", None), ("other", {"type01": OTHER, "type02": T02})):
+            (Path(tmp.name) / name).mkdir()
+            (Path(tmp.name) / name / "hand_ids.json").write_text(json.dumps(hand_ids(hand)), encoding="utf-8")
+        lambda_handler._read_hand_ids = None
+        self.addCleanup(setattr, lambda_handler, "_read_hand_ids", None)
+        env = {"BRIDGE_OUTPUT": tmp.name, "AD_MEDIA_BASE": "https://cdn.test/ad", "AD_CANDIDATES": "legit,other"}
+        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(io.StringIO()):
+            response = lambda_handler.handler(self.event("/vast", f"ad=legit&cast={OTHER}"), None)
+        self.assertEqual(next(ET.fromstring(response["body"]).iter("MediaFile")).text, "https://cdn.test/ad/other/ad.mp4")
+
     def test_handler_reads_its_settings_from_the_environment(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -442,6 +498,130 @@ class Served(unittest.TestCase):
                 status, _, logged = self.answer(reader)
                 self.assertEqual(status, 200)
                 self.assertEqual(logged, expected)
+
+    def test_a_broken_candidate_leaves_the_ad_asked_for(self):
+        # Its actor is in the cast but its VAST can't be made (no Ad-ID): it is
+        # skipped, the ad asked for is served, and the log names the candidate
+        broken = hand_ids({"type01": OTHER, "type02": T02})
+        del broken["ad_id"]
+        ads = {"legit": hand_ids(), "other": broken}
+        logged = []
+        _, body, _ = server.answer(ads.get, "https://cdn.test/ad", "/vast", f"ad=legit&cast={OTHER}",
+                                   log=logged.append, candidates=["legit", "other"])
+        self.assertEqual(next(ET.fromstring(body).iter("MediaFile")).text, "https://cdn.test/ad/legit/ad.mp4")
+        self.assertEqual(logged, ["candidate ad=other skipped, unusable hand_ids.json: KeyError('ad_id')",
+                                  "cast of 1: no ad matches, serving ad=legit, the one asked for"])
+
+
+class Choice(unittest.TestCase):
+    """#164: the ad call brings the programme's cast (Type 01), and the ad
+    server picks the ad whose actor, hand.type01, is in it."""
+
+    def setUp(self):
+        self.ads = {
+            "legit": hand_ids(),  # actor T01
+            "other": hand_ids({"type01": OTHER, "type02": T02}),
+            "third": hand_ids({"type01": OTHER, "type02": T04}),
+        }
+        self.logged = []
+
+    def choose(self, ad, cast, candidates=("legit", "other", "third"), read=None):
+        return server.choose(read or self.ads.get, self.build, ad, cast, list(candidates), self.logged.append)
+
+    @staticmethod
+    def build(name, hand_ids):
+        # The real VAST, so it fails where the ad server's would; the test
+        # compares the bridge output it was made from
+        vast.build(hand_ids, MEDIA, SCHEMES)
+        return hand_ids
+
+    def test_without_a_cast_the_ad_asked_for(self):
+        self.assertEqual(self.choose("legit", None), ("legit", self.ads["legit"]))
+        self.assertEqual(self.logged, [])
+
+    def test_the_ad_asked_for_first_when_its_actor_is_in_the_cast(self):
+        # The candidates' actor is in the cast too: the one asked for wins
+        self.assertEqual(self.choose("legit", [EXTRA, T01, OTHER]), ("legit", self.ads["legit"]))
+        self.assertEqual(self.logged, [f"cast of 3: ad=legit matches ({T01}), serving it"])
+
+    def test_else_the_first_candidate_whose_actor_is_in_the_cast(self):
+        self.assertEqual(self.choose("legit", [EXTRA, OTHER]), ("other", self.ads["other"]))
+        self.assertEqual(self.logged,
+                         [f"cast of 2: ad=legit does not match, ad=other does ({OTHER}), serving ad=other"])
+        self.assertEqual(self.choose("legit", [OTHER], candidates=("legit", "third", "other"))[0], "third")
+
+    def test_no_match_serves_the_ad_asked_for(self):
+        self.assertEqual(self.choose("legit", [EXTRA]), ("legit", self.ads["legit"]))
+        self.assertEqual(self.logged, ["cast of 1: no ad matches, serving ad=legit, the one asked for"])
+
+    def test_without_candidates_only_the_ad_asked_for_is_compared(self):
+        self.assertEqual(self.choose("legit", [OTHER], candidates=())[0], "legit")
+        self.assertEqual(self.logged, ["cast of 1: ad=legit does not match and is not a candidate, serving it"])
+
+    def test_only_the_actor_counts(self):
+        # The cast is Type 01: an ad's likeness (type02) or other types are not its actor
+        self.assertEqual(self.choose("other", [T01.replace("0001", "9999"), T02, T04], candidates=("other", "third"))[0],
+                         "other")
+        self.assertIn("no ad matches", self.logged[-1])
+
+    def test_the_default_ad(self):
+        self.ads[None] = hand_ids({"type01": EXTRA, "type02": T02})
+        self.assertEqual(self.choose(None, [OTHER])[0], "other")
+        self.assertIn("ad=default does not match", self.logged[-1])
+        self.assertEqual(self.choose(None, [EXTRA])[0], None)
+
+    def test_an_ad_that_is_not_a_candidate_is_served_as_asked(self):
+        # ?ad=tampered is the SSAI scenario of an ad that must not verify: a
+        # matching candidate must not take its place. Neither when its actor
+        # was tampered with (ad-packaging --tamper type01)...
+        self.ads["tampered"] = hand_ids({"type01": T01.replace("0001", "9999"), "type02": T02})
+        self.assertEqual(self.choose("tampered", [T01]), ("tampered", self.ads["tampered"]))
+        self.assertEqual(self.logged, ["cast of 1: ad=tampered does not match and is not a candidate, serving it"])
+        # ...nor when the bridge refused it: no ad, as without a cast
+        del self.ads["tampered"]
+        self.assertEqual(self.choose("tampered", [OTHER]), ("tampered", None))
+
+    def test_a_candidate_without_bridge_output_gives_way_to_a_match(self):
+        # The bridge refused it, or never ran: a verified ad whose actor is in the cast instead
+        del self.ads["legit"]
+        self.assertEqual(self.choose("legit", [OTHER]), ("other", self.ads["other"]))
+        # None matches: no ad, as before
+        self.assertEqual(self.choose("legit", [EXTRA]), ("legit", None))
+
+    def test_a_candidate_that_cant_be_read_is_skipped(self):
+        def read(ad):
+            if ad == "other":
+                raise OSError("S3 is down")
+            return self.ads.get(ad)
+        self.assertEqual(self.choose("legit", [OTHER], read=read)[0], "third")
+        self.assertEqual(self.logged[0], "candidate ad=other skipped, unusable hand_ids.json: OSError('S3 is down')")
+        self.ads["other"] = {"ad_id": "QLAB0000001H"}  # no hand
+        self.assertEqual(self.choose("legit", [OTHER])[0], "third")
+        self.assertIn("candidate ad=other skipped", self.logged[-2])
+
+    def test_a_candidate_whose_vast_cant_be_made_is_skipped(self):
+        # Its actor is in the cast, but the VAST needs what its bridge output lacks
+        del self.ads["other"]["ad_id"]
+        self.assertEqual(self.choose("legit", [OTHER])[0], "third")
+        self.assertEqual(self.logged[0], "candidate ad=other skipped, unusable hand_ids.json: KeyError('ad_id')")
+
+    def test_an_ad_asked_for_that_cant_be_read_fails_as_before(self):
+        # answer() turns it into "no ad" and says why (Served)
+        def down(ad):
+            raise OSError("S3 is down")
+        with self.assertRaises(OSError):
+            self.choose("legit", [T01], read=down)
+
+
+class Candidates(unittest.TestCase):
+    def test_names_in_order_of_preference(self):
+        self.assertEqual(server.candidates_of(" legit, other ,,"), ["legit", "other"])
+        self.assertEqual(server.candidates_of(""), [])
+        self.assertEqual(server.candidates_of(None), [])
+
+    def test_refuses_what_is_not_an_ad_name(self):
+        with self.assertRaises(ValueError):
+            server.candidates_of("legit,../secret")
 
 
 class HandType(unittest.TestCase):

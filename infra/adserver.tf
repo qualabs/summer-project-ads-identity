@@ -82,6 +82,7 @@ resource "aws_lambda_function" "adserver" {
     variables = {
       BRIDGE_OUTPUT = "s3://${aws_s3_bucket.media.bucket}/bridge"
       AD_MEDIA_BASE = "${local.media_url}/ad"
+      AD_CANDIDATES = join(",", var.ad_candidates)
     }
   }
 

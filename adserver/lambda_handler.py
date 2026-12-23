@@ -12,6 +12,8 @@ sets them):
 
   BRIDGE_OUTPUT   where the bridge output is, normally s3://bucket/bridge
   AD_MEDIA_BASE   where the packaged ad is served from
+  AD_CANDIDATES   the ads the ad call's cast is compared with (server.py),
+                  comma-separated; none when unset
 """
 
 import os
@@ -26,7 +28,7 @@ import source  # noqa: E402
 _read_hand_ids = None
 
 
-def respond(event, read_hand_ids, media_base):
+def respond(event, read_hand_ids, media_base, candidates=()):
     """event is a Function URL request (payload format 2.0)."""
     def reply(status, body, content_type):
         return {"statusCode": status, "headers": {"Content-Type": content_type, **server.HEADERS}, "body": body}
@@ -35,7 +37,7 @@ def respond(event, read_hand_ids, media_base):
     if method != "GET":
         return reply(405, "method not allowed\n", server.TEXT)
     return reply(*server.answer(read_hand_ids, media_base, event.get("rawPath", "/"),
-                                event.get("rawQueryString", "")))
+                                event.get("rawQueryString", ""), candidates=candidates))
 
 
 def _ms(start, end):
@@ -55,7 +57,8 @@ def _reader():
 def handler(event, context):
     read_hand_ids = _reader()
     started = time.perf_counter()
-    response = respond(event, read_hand_ids, os.environ["AD_MEDIA_BASE"])
+    candidates = server.candidates_of(os.environ.get("AD_CANDIDATES", ""))
+    response = respond(event, read_hand_ids, os.environ["AD_MEDIA_BASE"], candidates)
     # MediaTailor gives up after ~3 s: say where a slow answer spent its time.
     print(f"timing: answer {_ms(started, time.perf_counter())} ms")
     return response

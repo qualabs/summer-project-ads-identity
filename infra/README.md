@@ -208,7 +208,21 @@ terraform destroy
   runner has no `out/`, so the bucket is where it can read it: the plan role
   reads it with `ReadOnlyAccess`, the deploy role with `s3:*`. Without the
   file the URL has no `&eidr=`, and the precondition on the stack stops an
-  apply whose value is not an EIDR (every ad call would get a 400).
+  apply whose value is not an EIDR (every ad call would get a 400). A file
+  without `eidr` or `cast` stops the plan: only a missing file means "no
+  EIDR, no cast", never a malformed one.
+- **The programme's cast is in the ADS URL too.** From the same file,
+  `&cast=` with its Type 01 HAND IDs, comma-separated: the ad server picks
+  the ad whose actor is in it (#164, adserver/README.md). Without the file,
+  or with an empty cast, no `&cast=`. Another precondition stops a cast the
+  ad server would refuse. The ad server compares it with the ad asked for
+  and then with its candidates, `AD_CANDIDATES`, from the `ad_candidates`
+  variable: `legit` by default. Not the tampered ad: it is served only when
+  the session asks for it, and then always. The cast is a sensitive value:
+  `plan.yml` posts the plan on the pull request, and the plan and the apply
+  are in the Actions log, of a public repository. With a cast, the plan
+  shows the stack's `template_body` as `(sensitive value)`, the EIDR
+  included.
 - **Ad ID signaling is asked for in the URL.** MediaTailor has no setting for
   it on the playback configuration: each session turns it on with
   `aws.adSignalingEnabled=true`, so the parameter is part of every URL in
