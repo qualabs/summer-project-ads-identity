@@ -36,7 +36,10 @@ The one list of the ads there are. The name is the ad's `?ad=<name>` and its
 folder in `out/ad/` and `out/bridge/`; `changed` is the type of the HAND ID
 altered on the way, `null` for none. To add an ad, add a line, then run
 `ad-packaging/package_ad.py`, `sgai/make_sgai.py`, `infra/upload.sh media`
-and release a version (or `terraform apply`): each one goes through the list.
+and release a version (or `terraform apply`, then `infra/upload.sh code`):
+each one goes through the list. To take one off, remove its line and run the
+same; delete its `out/sgai/<name>.m3u8` by hand, `make_sgai.py` only writes.
+`package_ad.py` removes what its last run packaged, as `out/ad/ad.json` says.
 `legit` has to be there, unaltered: the other ads play its segments.
 
 What the list doesn't do:
