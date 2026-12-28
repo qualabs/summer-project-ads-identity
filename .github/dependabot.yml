@@ -1,9 +1,12 @@
 # The workflows' actions are pinned to commit SHAs, with the version as a
-# comment. Dependabot opens a pull request when a new version comes out, with
-# the new SHA and the new comment.
+# comment. Dependabot opens a pull request when new versions come out, with
+# the new SHAs and the new comments: one for all of them, not one per action.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
