@@ -51,6 +51,16 @@ function parse(b64) {
   return obj;
 }
 
+// The schemes of ids.json, at url. Throws when they can't be had: without them
+// no ID can be read, so the page has to say so rather than play on.
+export async function loadSchemes(url, fetchImpl = fetch) {
+  const res = await fetchImpl(url);
+  if (!res.ok) throw new Error(`${url} answered ${res.status}`);
+  const schemes = (await res.json())?.svta2053?.schemes;
+  if (!Object.keys(schemes ?? {}).length) throw new Error(`${url} has no SVTA2053 schemes`);
+  return schemes;
+}
+
 // schemes: ids.json's svta2053.schemes, e.g. {ad_id: "urn:smpte:…", type01: "urn:hand-id:type01"}
 // Returns {adId, hand: {type01, type02, type04}, eidr}: eidr is the EIDR of
 // the programme the ad plays in, not an ID of the ad. Throws on a repeated scheme:

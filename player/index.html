@@ -38,14 +38,17 @@
     <!-- The selectors' options are in the page itself, so they are there from
          the first paint, on a reload too: the module below draws them again
          (scenarios.js) only once it has loaded and fetched streams.json. Until
-         then this marks the option the URL asks for, or the first one. -->
+         then this marks the option the URL asks for, or the first one. On an
+         old ?ad= link it marks no scenario: only scenarios.js knows which one
+         that opens. -->
     <script>
       {
         const asked = new URLSearchParams(location.search);
+        const unknown = { path: asked.has("src"), scenario: asked.has("src") || asked.has("ad") };
         for (const name of ["path", "scenario"]) {
           const options = [...document.getElementById(name).children];
           const key = (a) => new URLSearchParams(a.search).get(name);
-          const current = asked.get(name) ?? (asked.has("src") ? null : key(options[0]));
+          const current = asked.get(name) ?? (unknown[name] ? null : key(options[0]));
           for (const a of options) a.setAttribute("aria-current", String(key(a) === current));
         }
       }
@@ -160,6 +163,7 @@ import { adEnded, adStarted, checkFinished, next, panelToggled, reset, segmentsR
 import { checkAd } from "./checks.js";
 import { createPlayer } from "./player.js";
 import { pickScenario, scenarioSources, selectors } from "./scenarios.js";
+import { loadSchemes } from "./svta2053.js";
 import { clock, seekTarget, timeline } from "./timeline.js";
 
 // What the pipeline wrote is in out/ when the repo is served locally, and at
@@ -202,6 +206,12 @@ function renderSelectors() {
   renderSelector($("scenario"), options.scenario);
 }
 
+// A sentence in the middle of the video, for what stops the page from working
+function notice(text) {
+  $("notice").textContent = text;
+  $("notice").hidden = !text;
+}
+
 function onEvent(text, kind) {
   if (!DEBUG) return;
   const div = document.createElement("div");
@@ -217,9 +227,18 @@ function onEvent(text, kind) {
 // page is on the programme, checking an ad or showing a verdict. Everything
 // the page draws reads it in render(); nothing else decides it.
 let state = START;
+// A result the page can't work out or draw must not pass in silence. Caught
+// here, not where the check ends: one that ends before its ad is worked out
+// when the ad starts.
 function dispatch(event) {
-  state = next(state, event);
-  render(state);
+  try {
+    state = next(state, event);
+    render(state);
+  } catch (e) {
+    console.error(e);
+    notice("Couldn't check the ad: the page failed to show the result");
+    onEvent(`Page: couldn't show the result: ${e.message}`, "bad");
+  }
 }
 // The overlay on the video and the "How the IDs travel" section are drawn
 // here (see drawOverlay and drawJourney). The phase is on the page's root for
@@ -479,13 +498,23 @@ function showControls(video, player) {
 }
 
 $("debug").hidden = !DEBUG;
-const ids = await (await fetch("../ids.json")).json();
+// Without the schemes no ID can be read, so no stream is loaded: an ad would
+// play with nothing said about it. The script stops here, and the selectors
+// stay plain links: picking an option loads the page again.
+const schemes = await loadSchemes("../ids.json").catch((e) => {
+  renderSelectors();
+  render(state);
+  notice("Couldn't load what the player needs to check the talent IDs. Reload the page to try again.");
+  throw e;
+});
 // The loader is over the video from the moment a stream is asked for until
 // its first picture is there, or until hls.js gives up on it.
 const loading = (on) => { $("loader").hidden = !on; };
 $("video").addEventListener("loadeddata", () => loading(false));
 const player = createPlayer($("video"), {
-  schemes: ids.svta2053.schemes, onRead, onAd, onAdEnd: () => dispatch(adEnded()), onEvent,
+  schemes, onRead, onAd, onEvent,
+  // A notice about an ad goes away with it
+  onAdEnd: () => { notice(""); dispatch(adEnded()); },
   // The ad's segments carry IDs too: the page compares them with the playlist's
   onSegments: (ad) => dispatch(segmentsRead(ad)),
   onFatal: () => loading(false),
@@ -502,12 +531,12 @@ function show(picked) {
   renderSelectors();
   // The new stream waits for the viewer's play, like the page when it opens
   $("video").pause();
-  $("notice").textContent = scenario.src ? "" : "No stream for this scenario";
-  $("notice").hidden = Boolean(scenario.src);
   loading(Boolean(scenario.src));
   // The player first, so the video's time is the new stream's in the events
   if (scenario.src) player.load(scenario.src);
   else player.unload();
+  // After the player: unloading an ad may end it, which clears the notice
+  notice(scenario.src ? "" : "No stream for this scenario");
   window.__hls = player.hls;
   $("events").replaceChildren();
   window.__ads = [];
