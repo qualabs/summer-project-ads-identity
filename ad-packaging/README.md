@@ -243,6 +243,10 @@ python pipeline/svta2053.py <base64 of X-AD-CREATIVE-SIGNALING>
   `manifest_data.c2pa`, 14 KB, and `c2patool` reads it on its own with only
   `signingCredential.untrusted` (the test certificate) and
   `assertion.bmffHash.mismatch` (the hash is of the video, which isn't there).
+  With our root CA as trust anchor (22 December 2026, #189), the demo ad's
+  manifest (`out/c2pa/<Ad-ID>.c2pa`) reads with `signingCredential.trusted` and only
+  `assertion.bmffHash.mismatch`, which `recover.py` accepts; a manifest from
+  another CA is refused.
   It carries the HAND IDs, the actions and the mezzanine's file title, which
   names the talent. No thumbnail. Published, it is public, like the ad.
 - `EXT-X-PROGRAM-DATE-TIME` is fixed (`2026-01-01T00:00:00.000Z`), and

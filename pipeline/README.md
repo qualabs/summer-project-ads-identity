@@ -12,9 +12,11 @@ manifest, and handed to the ad chain only when the signature holds?
   plays in is written by whoever places the ad (contract 3). Their formats are contract 1 in
   [`CONTRACTS.md`](../CONTRACTS.md).
 - [`extract_hand.py`](extract_hand.py): the C2PA read. `c2patool` reads the
-  manifest store; any validation failure other than
-  `signingCredential.untrusted` (the c2patool test certificate) refuses the
-  file; the `org.hand-id.identity` assertion is looked up in the active
+  manifest store, with the player's trust anchors (our root CA, read out of
+  `player/trustanchors.js`: one copy for both); any validation failure
+  refuses the file, `signingCredential.untrusted` too (a signer our root CA
+  didn't issue, the c2patool test certificate among them); the
+  `org.hand-id.identity` assertion is looked up in the active
   manifest, then in its ingredients (a re-signed file keeps the original as
   ingredient).
 - [`svta2053.py`](svta2053.py): the SVTA2053 payload
@@ -67,8 +69,10 @@ c2patool media_src/tears_of_steel_720p.mov -m <manifest.json> -o media_src/signe
 ```
 
 As for the ad, the manifest and the key stay outside the repository. In the
-demo we sign it with our own CA's producer certificate (#111); in a real
-deployment the programme's owner would sign it with theirs.
+demo we sign it with our own CA's producer certificate (#111). In a real
+deployment the programme's owner would sign it with theirs, and that signer's
+CA would have to be among the trust anchors: the bridge refuses any other
+signer, for a programme as for an ad.
 
 To decode a payload: `python pipeline/svta2053.py <base64>`.
 
@@ -86,15 +90,17 @@ the tests with placeholder IDs (`10.23/AAAA-…`). They cover:
   a type with no scheme in `ids.json` refused), its decoding (other
   versions and identifiers without scheme or value refused), the round trip
   and the `EXT-X-DATERANGE` line.
-- `test_extract_hand.py`: no manifest, the validation failures (serious
-  ones refused and named, the test certificate tolerated and reported),
+- `test_extract_hand.py`: no manifest, the trust anchors (the player's,
+  given to c2patool), the validation failures (refused and named, a signer
+  outside our root CA too),
   the IDs in the active manifest or an ingredient, and the refusals (no
   identity assertion, no Type 01 or Type 02).
 - `test_bridge.py`: what `hand_ids.json` and `svta2053.json` carry, the
-  duration, and that an untrusted file exits 2 and removes the previous
-  output. With `--content`: what `content_ids.json` carries (no Ad-ID, no
-  SVTA2053), its default folder, and that an untrusted programme exits 2
-  and removes only its own previous output.
+  duration, and that an untrusted file (a signer outside our root CA
+  among them) exits 2 and removes the previous output. With `--content`:
+  what `content_ids.json` carries (no Ad-ID, no SVTA2053), its default
+  folder, and that an untrusted programme (same) exits 2 and removes only
+  its own previous output.
 - `test_extract_hand.py`, the programme: the EIDR and the cast in order, a
   missing cast as an empty list, both from an ingredient, the same
   validation as an ad, and the refusals (no `org.qualabs.programme`, an
@@ -105,10 +111,22 @@ mezzanine in `media_src/` and a run of the bridge by hand.
 
 ## What we found
 
-- The c2patool test certificate fails validation as
-  `signingCredential.untrusted`: it is tolerated, and reported as
-  `untrusted_cert`, so the demo can use it. In production it would be
-  rejected.
+- Without trust anchors, c2patool reports every signer as
+  `signingCredential.untrusted`, ours too. Given our root CA (22 December
+  2026, c2patool 0.27.22), it reports the producer's manifest as
+  `signingCredential.trusted`, with `validation_state` `Trusted` instead of
+  `Valid`, and as `signingCredential.untrusted` the
+  player's two other-CA signer cases (`player/test/make_signer_cases.py`:
+  another chain, and one that copies our CA's names) and a clip signed
+  with c2patool's own test certificate: the bridge exits 2 on all three,
+  and with `--content` on a programme signed with that test certificate.
+  Until then the bridge tolerated `untrusted`, so any signer
+  passed it. `untrusted_cert` stays in `hand_ids.json` and
+  `content_ids.json` (contract 1), now always false.
+- On Windows, `c2patool <file> trust --trust_anchors C:/…/anchors.pem`
+  fails: it takes the drive letter for a URL scheme ("URL scheme is not
+  allowed"). The anchors go in a settings file instead (`--settings`,
+  `trust.trust_anchors`), which also keeps a user's own `c2pa.toml` out.
 - A changed byte in the video shows up as a hash-mismatch failure, which
   refuses the file.
 - With these tests (ub-mode's tools, 2 December 2026): coverage 90% (the

@@ -21,8 +21,9 @@ HAND = {"humanIdentity": "10.23/AAAA-AAAA-AAAA-AAAA-0001", "licensedHumanLikenes
         "productionEntity": "10.23/AAAA-AAAA-AAAA-AAAA-0004"}
 
 
-def store(soft=None, failure=("signingCredential.untrusted",), extra=()):
-    """A c2patool report shaped like the signed mezzanine's (placeholder IDs)."""
+def store(soft=None, failure=(), extra=()):
+    """A c2patool report shaped like the signed mezzanine's (placeholder IDs),
+    its signer issued by our root CA."""
     assertions = [{"label": "c2pa.actions.v2", "data": {"actions": [{"action": "c2pa.created"}]}},
                   {"label": "org.hand-id.identity", "data": HAND}, *extra]
     if soft:
@@ -116,12 +117,12 @@ class Recover(unittest.TestCase):
 
     def test_from_the_picture_to_the_hand_ids(self):
         r = self.run_recover({"id": "3fa9c1", "ok": True, "strength": 1.2, "frames": 96},
-                             store(ours(), failure=("signingCredential.untrusted", "assertion.bmffHash.mismatch")))
+                             store(ours(), failure=("assertion.bmffHash.mismatch",)))
         self.assertEqual(r["hand"], {"type01": HAND["humanIdentity"], "type02": HAND["licensedHumanLikeness"],
                                      "type04": HAND["productionEntity"]})
         self.assertEqual(r["watermark"]["id"], "3fa9c1")
         self.assertTrue(r["manifest"].endswith("3fa9c1.c2pa"))
-        self.assertEqual(r["accepted"], ["signingCredential.untrusted", "assertion.bmffHash.mismatch"])
+        self.assertEqual(r["accepted"], ["assertion.bmffHash.mismatch"])
 
     def test_no_watermark(self):
         with self.assertRaisesRegex(recover.NotFound, "no watermark"):
@@ -137,6 +138,12 @@ class Recover(unittest.TestCase):
             self.run_recover({"id": "3fa9c1"}, store(ours(softbinding.to_value("0000ab"))))
         with self.assertRaisesRegex(extract_hand.NotTrusted, "binds to no watermark"):
             self.run_recover({"id": "3fa9c1"}, store())
+
+    def test_a_manifest_signed_outside_our_root_ca_is_refused(self):
+        # As the bridge and the player: another signer under the same watermark ID
+        with self.assertRaisesRegex(extract_hand.NotTrusted, "root CA"):
+            self.run_recover({"id": "3fa9c1"}, store(ours(), failure=(
+                "signingCredential.untrusted", "assertion.bmffHash.mismatch")))
 
     def test_any_other_validation_failure_is_untrusted(self):
         with self.assertRaisesRegex(extract_hand.NotTrusted, "claimSignature.mismatch"):
