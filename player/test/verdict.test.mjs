@@ -36,3 +36,8 @@ for (const [name, a, r, verdict, reason] of CASES) {
     assert.deepEqual([judged.verdict, judged.reason], [verdict, reason]);
   });
 }
+
+test("an ad with one HAND ID is verified like any other", () => {
+  const one = { type01: HAND.type01 };
+  assert.equal(judge(ad({ hand: one }), result({ ids: { type01: signed() } })).verdict, "verified");
+});

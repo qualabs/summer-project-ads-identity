@@ -721,3 +721,15 @@ test("an ID only the segments carry is not counted among the signed IDs", () => 
   assert.equal(s.ids.length, 3);
   assert.equal(s.last.count, 2);
 });
+
+test("an ID the checks say nothing about still counts as one the ad had", () => {
+  const { type04, ...two } = LEGIT.ids;
+  const s = checked({ ...LEGIT, ids: two });
+  assert.equal(s.phase, "couldntCheck");
+  assert.equal(s.last.count, 3);
+});
+
+test("the segments of another ad change nothing while the ad playing is being checked", () => {
+  const s = after(adStarted(ad()));
+  assert.equal(next(s, segmentsRead(ad({ hand: {}, segments: inSegments() }))), s);
+});
