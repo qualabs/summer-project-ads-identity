@@ -28,9 +28,7 @@
 
 import { checkPermission } from "./hand.js";
 import { HAND_FIELDS } from "./handtypes.js";
-import { checkSignature } from "./signature.js";
-
-const NO_MANIFEST = Object.freeze({ signer: null, issuedOn: null, app: null });
+import { checkSignature, NO_MANIFEST } from "./signature.js";
 
 // A check's ok (true, false or null) as the result's word for it
 const word = (ok, yes, no) => (ok === true ? yes : ok === false ? no : "unknown");

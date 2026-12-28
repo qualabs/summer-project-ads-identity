@@ -23,6 +23,8 @@
 // Which seeks are allowed is not decided here: a seek goes to the video, and
 // the seek guard (SSAI) or hls.js (SGAI) has the last word.
 
+import { inBreak } from "./breaks.js";
+
 const length = (b) => b.end - b.start;
 const sorted = (breaks) => [...breaks].sort((a, b) => a.start - b.start);
 const total = (breaks) => breaks.reduce((sum, b) => sum + length(b), 0);
@@ -51,7 +53,7 @@ function marks(out, duration) {
 //   marks     where the ads are on the programme's bar, each from 0 to 1
 export function timeline({ time, duration, breaks = [], interstitial = false, replaced = [] }) {
   if (interstitial) return AD_BAR(time, known(duration));
-  const ad = breaks.find((b) => time >= b.start && time < b.end);
+  const ad = breaks.find((b) => inBreak(b, time));
   if (ad) return AD_BAR(time - ad.start, length(ad));
 
   // What the video has that the programme does not
@@ -78,7 +80,7 @@ function inVideo(out, position) {
 // video's currentTime to seek to.
 export function seekTarget({ time, breaks = [], interstitial = false, replaced = [] }, position) {
   if (interstitial) return position;
-  const ad = breaks.find((b) => time >= b.start && time < b.end);
+  const ad = breaks.find((b) => inBreak(b, time));
   if (ad) return Math.min(ad.start + position, ad.end - AD_END_MARGIN);
   return inVideo([...breaks, ...replaced], position);
 }
