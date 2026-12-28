@@ -143,6 +143,11 @@ from").
   and fonts are its CSS variables (Poppins for the title and the text,
   Manrope for the small labels, a monospace face for the IDs)
 - `qualabs-logo.svg`: the logo
+- `page.js`: the script of `index.html`, which has only the markup and the
+  small inline script of the selectors. It wires the player, the checks and
+  the state to the page
+- `draw.js`: the page's DOM. It draws what the modules with no DOM decided
+- `eventlog.js`: the lines of `?debug=1`'s Events list. No DOM
 - `player.js`: the hls.js wiring of the two paths. It hands each playlist
   hls.js loads to `adreader.js` and tells `seekguard.js` where the ads are
 - `adreader.js`: reads the ads of a playlist, each one once. It calls
@@ -159,8 +164,14 @@ from").
   sorts the identifiers by scheme
 - `timeline.js`: what the control bar shows (the programme's bar, or the
   ad's) and where in the video a seek on it goes. No DOM and no hls.js
+- `breaks.js`: whether a time is inside an ad break, for the three modules
+  that ask it (`timeline.js`, `seekguard.js`, `adreader.js`)
 - `pagestate.js`: what the page shows, from what the player reports (see
   "The state of the page"). No DOM and no hls.js
+- `verdict.js`: what the checks' result makes of an ad: its rows, the verdict
+  and why. The only place with that rule. No DOM
+- `sentences.js`: the words for it: the panel's banner, the delivery and the
+  check. No DOM
 - `signature.js`: the signature check (see "The signature check"). No DOM;
   c2pa-js is loaded only when a manifest is read
 - `overlay.js`: what is drawn over the video while an ad plays, worded from
@@ -169,7 +180,7 @@ from").
   from the page state. No DOM
 - `test/`: hand-written playlists with placeholder IDs (`10.23/AAAA-…`, not in
   HAND, so their permission check fails), and the unit tests of the modules
-  above, all but `player.js`
+  above, all but `player.js`, `page.js` and `draw.js`
 
 ## The three scenarios
 
@@ -197,7 +208,8 @@ The new page (the overlay on the video, the Content Credentials panel, the
 "How the IDs travel" section) shows one state, so its parts can't disagree
 and none shows a result the player has not reached. `pagestate.js` decides
 it: the page gives each thing that happens to `next(state, event)` and draws
-the state it gets back.
+the state it gets back. The verdict in it is `verdict.js`'s, and its
+sentences are `sentences.js`'s.
 
 | Event | Where it comes from | Phase after it |
 |---|---|---|
@@ -237,23 +249,25 @@ scenario.
 
 ### From the result to the page
 
-**Each row** (`ids`: `{type, label, id, result, signed, segment}`), first
-rule that applies. A known failure wins over a check that did not run:
+**Each row** (`ids`: `{type, label, id, result, signed, segment,
+notInSegments}`), first rule that applies. A known failure wins over a check that did not run:
 
 | `match` | `inHand` | Row |
 |---|---|---|
 | any | `false` | Not in HAND |
 | `false` | `true` or `null` | Differs, with the signed ID when the check knows it |
-| any | `true` or `null`, and the segments carry another ID | Differs |
+| any | `true` or `null`, and the segments carry another ID, or none of that type | Differs |
 | `null` | `true` or `null` | Couldn't check |
 | `true` | `null` | Couldn't check |
 | `true` | `true` | Match |
 
 `segment` is the ID the ad's segments carry for that type when it is not
-the playlist's ("Not in the segments" if they carry none of that type), and
-null when they agree or no segment carried IDs. A type only the segments
-carry gets a row of its own, with no ID: "Differs". The panel shows it on a
-line of its own, "In the segments", whatever the row's result. Segments
+the playlist's, and null when they agree or no segment carried IDs.
+`notInSegments` is true when the segments carry IDs but none of that type,
+and the playlist has one. A type only the segments carry gets a row of its
+own, with no ID: "Differs". Whatever the row's result, the panel shows the
+disagreement on a line of its own: the ID with "In the segments", or just
+"Not in the segments". Segments
 whose payload can't be read are a problem in `problems`, not a failure.
 Segments read after the check finished (`segmentsRead(ad)`) update the ad
 that is playing, on purpose: a verdict already shown (Verified, or Couldn't
@@ -326,7 +340,7 @@ panel, while the ad plays.
 
 While an ad plays the page draws three things over the video. `overlay.js`
 takes the page state and the video's bar and says what they show;
-`index.html` only draws that, every value as text. On programme content,
+`draw.js` only draws that, every value as text. On programme content,
 before an ad or after it, there is nothing.
 
 - **Chips**, top left: the ad's clock ("Ad · 0:12 / 1:18", the same bar as
@@ -391,13 +405,13 @@ chooses the stream.
 | "Match" / "Differs", and the signed ID under a row that differs | The stream's ID compared with the manifest's, only when the signature is valid (`signature.js`) |
 | "Not in HAND" | The look-up of each ID in the HAND registry (`hand.js`) |
 | "Couldn't check" | A check that could not run: the manifest or the registry did not answer |
-| The banner, the CR icon, the milestones and the steps | `pagestate.js`, from those facts and the permission the registry gives (`hand.js`) |
+| The banner, the CR icon, the milestones and the steps | `verdict.js` and `sentences.js`, from those facts and the permission the registry gives (`hand.js`) |
 
 ## How the IDs travel
 
 The card under the player says what happened to the IDs on the way.
 `journey.js` takes the page state and the ad path and says what it shows;
-`index.html` only draws that.
+`draw.js` only draws that.
 
 - **Three milestones**: Signed by the producer, Delivered through SSAI (or
   SGAI, as the selector says) and Checked in the player. Each is teal with a
@@ -800,9 +814,9 @@ send a hash of the signature to DigiCert's public time stamp authority
 (`--tsa` for another, `--no-tsa` to skip them).
 
 `player.js` itself has none: it needs hls.js and a video. It is checked in
-the browser with the three test playlists above. Neither has the page's own
-script in `index.html`, which only draws what `scenarios.js`, `overlay.js`,
-`journey.js` and `timeline.js` decided.
+the browser with the three test playlists above. Two more have
+none: `page.js`, which wires the page, and `draw.js`, which only draws what
+`scenarios.js`, `overlay.js`, `journey.js` and `timeline.js` decided.
 
 The player has no `package.json`, so for crapper and mutator the coverage
 comes from Node's own test runner, written as LCOV where they read it. Node
@@ -823,6 +837,15 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
 (`../ad/`, `../content/`): the page picks the path from the hostname.
 
 ## What we found
+
+- Up to v0.7.1 the player's files had no `Cache-Control`, so Chrome used its
+  copies of them for a while without asking. With v0.7.1's modules cached, a
+  new page that imports something they don't export stops with a
+  `SyntaxError` before anything runs (tried in headless Chrome). The upload
+  now says `no-cache`, and the import map in `index.html` gives those modules
+  a new URL (`?v=2`) for the browsers that still hold the old ones. It doesn't
+  need a new number at each version. The desktop app's built-in browser
+  doesn't show this: it always fetches again.
 
 - In SGAI the main player never sees the ad's playlist: the IDs have to be read
   from the interstitial's asset player. The ad's playlist is preloaded, so the

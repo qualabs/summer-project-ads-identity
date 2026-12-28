@@ -124,12 +124,19 @@ upload_media() {
 
 # What is in the repository: player/ and ids.json in the bucket. Touches
 # nothing else, so it is safe where there is no out/.
+#
+# no-cache: the browser keeps its copy but asks if it is still the one before
+# using it. The player's modules import each other, so an old one next to a
+# new one can stop the page, and the CloudFront invalidation at the end does
+# not reach browsers. (sync only sends this header with a file it uploads: one
+# that did not change since the last upload keeps the headers it had.)
 upload_code() {
+  local fresh=(--cache-control "no-cache")
   echo "player          player -> s3://$bucket/player"
-  sync "$root/player" player "*.html" "text/html; charset=utf-8" --exclude "test/*"
-  sync "$root/player" player "*.js" "text/javascript; charset=utf-8" --exclude "test/*"
-  sync "$root/player" player "*.css" "text/css; charset=utf-8" --exclude "test/*"
-  sync "$root/player" player "*.svg" "image/svg+xml" --exclude "test/*"
+  sync "$root/player" player "*.html" "text/html; charset=utf-8" --exclude "test/*" "${fresh[@]}"
+  sync "$root/player" player "*.js" "text/javascript; charset=utf-8" --exclude "test/*" "${fresh[@]}"
+  sync "$root/player" player "*.css" "text/css; charset=utf-8" --exclude "test/*" "${fresh[@]}"
+  sync "$root/player" player "*.svg" "image/svg+xml" --exclude "test/*" "${fresh[@]}"
 
   # Where the streams MediaTailor stitched are, one per ad: the player's SSAI
   # options. Written in player/ too (git-ignored), so the player served
@@ -139,7 +146,7 @@ upload_code() {
   if [ -n "$ssai" ] && [ "$ssai" != "{}" ]; then
     printf '{"ssai": %s}\n' "$ssai" > "$root/player/streams.json"
     aws s3 cp "$root/player/streams.json" "s3://$bucket/player/streams.json" --only-show-errors \
-      --content-type "application/json"
+      --content-type "application/json" "${fresh[@]}"
   else
     echo "no ssai_urls (MediaTailor is off): the player gets no SSAI options" >&2
     rm -f "$root/player/streams.json"
@@ -151,7 +158,8 @@ upload_code() {
   sync "$root/player/test" player/test "*.m3u8" "application/vnd.apple.mpegurl"
   sync "$root/player/test" player/test "*.json" "application/json"
 
-  aws s3 cp "$root/ids.json" "s3://$bucket/ids.json" --only-show-errors --content-type "application/json"
+  aws s3 cp "$root/ids.json" "s3://$bucket/ids.json" --only-show-errors \
+    --content-type "application/json" "${fresh[@]}"
 }
 
 if [ "$what" != code ]; then upload_media; fi

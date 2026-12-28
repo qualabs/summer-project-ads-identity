@@ -64,12 +64,15 @@ export function signedHand(store) {
   return hand;
 }
 
+// The details of a manifest that wasn't read, or that has none
+export const NO_MANIFEST = Object.freeze({ signer: null, issuedOn: null, app: null });
+
 // What the page's panel shows of the manifest: "Signed by", "Issued on" and
 // "App or device used". Each value or null when the manifest doesn't have it:
 // the signature carries no time (signed with no timestamp authority).
 export function manifestInfo(store) {
   const active = store?.manifests?.[store?.active_manifest];
-  if (!active) return { signer: null, issuedOn: null, app: null };
+  if (!active) return NO_MANIFEST;
   const info = active.signature_info ?? {};
   const generator = active.claim_generator_info?.[0];
   const app = generator?.name

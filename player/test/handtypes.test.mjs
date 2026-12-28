@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { checkAd } from "../checks.js";
 import { HAND_FIELDS, typeLabel } from "../handtypes.js";
-import { adStarted, checkFinished, COULDNT_CHECK, DIFFERS, MATCH, next, NOT_IN_HAND, START } from "../pagestate.js";
+import { adStarted, checkFinished, next, START } from "../pagestate.js";
+import { COULDNT_CHECK, DIFFERS, MATCH, NOT_IN_HAND } from "../verdict.js";
 
 const SIGNED = {
   type01: "10.23/AAAA-0000-0000-0000-0001",

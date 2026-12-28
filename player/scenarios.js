@@ -27,6 +27,11 @@ const stream = (sources, path, scenario) => sources[path][AD[scenario]] ?? null;
 // SGAI has a stream for every ad (scenarioSources), so one is always found.
 const firstPathWith = (sources, scenario) => PATHS.find(([path]) => stream(sources, path, scenario))[0];
 
+// What the pipeline wrote is in out/ when the repo is served locally, and at
+// the root once infra/upload.sh published it (the bucket has no out/ level).
+const LOCAL = ["localhost", "127.0.0.1", "[::1]"];
+export const outBase = (hostname) => (LOCAL.includes(hostname) ? "../out" : "..");
+
 // streams: the page's streams.json ({"ssai": {"legit": url, "tampered": url}},
 // written by infra/upload.sh; {} without it). out: where the pipeline's
 // output is, seen from the page.

@@ -8,8 +8,10 @@
 // decideSeek and markPlayed are the decisions: pure functions of the breaks
 // and two times. guardSeeks applies them to a video element.
 //
-// A break is {start, end, played}: seconds of the video, start included, end
-// not; played once playback has run through its end.
+// A break is {start, end, played}: seconds of the video (breaks.js says what is
+// inside it); played once playback has run through its end.
+
+import { inBreak } from "./breaks.js";
 
 // from: where playback was before the seek. to: where the viewer asked to go.
 // Returns one of
@@ -21,12 +23,11 @@
 //                                     is past the ad, null when it was inside
 export function decideSeek(breaks, from, to) {
   const unplayed = breaks.filter((b) => !b.played).sort((a, b) => a.start - b.start);
-  const inside = (b, t) => t >= b.start && t < b.end;
 
   // In the ad: the seek stays in it, as in SGAI, where the seek bar is the
   // ad's while it plays.
-  const current = unplayed.find((b) => inside(b, from));
-  if (current) return inside(current, to) ? { action: "allow" } : { action: "block", to: from };
+  const current = unplayed.find((b) => inBreak(b, from));
+  if (current) return inBreak(current, to) ? { action: "allow" } : { action: "block", to: from };
 
   // The first unplayed ad the seek would skip, or land in the middle of
   for (const b of unplayed) {
@@ -39,7 +40,7 @@ export function decideSeek(breaks, from, to) {
 // Playback (not a seek) moved from `from` to `to`: the breaks whose end it
 // ran through, played before or not.
 export const ranThrough = (breaks, from, to) =>
-  breaks.filter((b) => from >= b.start && from < b.end && to >= b.end);
+  breaks.filter((b) => inBreak(b, from) && to >= b.end);
 
 // Playback (not a seek) moved from `from` to `to`. Marks as played the breaks
 // whose end it ran through, and returns them.
@@ -52,7 +53,7 @@ export function markPlayed(breaks, from, to) {
 // A seek from `from` to `to` that leaves a break: only a played one can be
 // left that way, the guard sends a seek out of an unplayed ad back.
 const leaves = (breaks, from, to) =>
-  breaks.some((b) => from >= b.start && from < b.end && !(to >= b.start && to < b.end));
+  breaks.some((b) => inBreak(b, from) && !inBreak(b, to));
 
 // A seek this short is not the viewer's: hls.js nudges currentTime over small
 // gaps (a stitched ad starts and ends at a discontinuity). Sending those back

@@ -3,7 +3,7 @@
 //
 // It only words and arranges what the page state (pagestate.js) already
 // decided: no result is worked out here. No DOM, so it runs under Node's
-// test runner; index.html draws what overlay() returns.
+// test runner; draw.js draws what overlay() returns.
 //
 //   overlay(state, video) → null on programme content, or
 //     chips  [{kind, text, id?}]: the ad's clock, its path and its Ad-ID
@@ -20,8 +20,8 @@
 // A tone is how a result looks: "ok" (teal), "bad" (red), "neutral" (grey:
 // the check could not run) or "plain".
 
-import { COULDNT_CHECK, MATCH } from "./pagestate.js";
 import { clock } from "./timeline.js";
+import { COULDNT_CHECK, MATCH } from "./verdict.js";
 
 const TONE = { verified: "ok", notVerified: "bad", couldntCheck: "neutral" };
 const ICON = {
@@ -73,11 +73,17 @@ function manifestValue(signature, value, format = (v) => v) {
 const rowTone = (result) => (result === MATCH ? "ok" : result === COULDNT_CHECK ? "neutral" : "bad");
 
 // Each ID is a link to its HAND record. An ID the producer signed that the
-// stream does not carry has none. segment: the ID the ad's segments carry
-// when it is not the playlist's (pagestate.js), or null.
-const row = ({ label, id, result, signed, segment }) => ({
+// stream does not carry has none. segment: {id, text}, what the ad's segments
+// carry when they disagree with the playlist (id is null when it is nothing),
+// or null.
+function segmentLine({ segment, notInSegments }) {
+  if (notInSegments) return { id: null, text: "Not in the segments" };
+  return segment ? { id: segment, text: "In the segments" } : null;
+}
+
+const row = ({ label, id, result, signed, ...segments }) => ({
   label, id: id ?? "Not in the stream", href: id ? `https://doi.org/${id}` : null,
-  result, tone: rowTone(result), signed, segment,
+  result, tone: rowTone(result), signed, segment: segmentLine(segments),
 });
 
 function panel(state) {

@@ -3,7 +3,7 @@
 // The state of the page (player/pagestate.js): what the page shows after
 // each thing the player reports. An ad here is what adreader.js gives to
 // onAd, a result is what the player's checks give back for it (the shape is
-// in pagestate.js and in the README). The IDs are placeholders.
+// in verdict.js and in the README). The IDs are placeholders.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -59,9 +59,9 @@ test("an ad that starts is being checked: its IDs are listed with no result yet"
   assert.equal(s.phase, "checking");
   assert.equal(s.ad, a);
   assert.deepEqual(s.ids, [
-    { type: "type01", label: "Type 01", id: HAND.type01, result: null, signed: null, segment: null },
-    { type: "type02", label: "Type 02", id: HAND.type02, result: null, signed: null, segment: null },
-    { type: "type04", label: "Type 04", id: HAND.type04, result: null, signed: null, segment: null },
+    { type: "type01", label: "Type 01", id: HAND.type01, result: null, signed: null, segment: null, notInSegments: false },
+    { type: "type02", label: "Type 02", id: HAND.type02, result: null, signed: null, segment: null, notInSegments: false },
+    { type: "type04", label: "Type 04", id: HAND.type04, result: null, signed: null, segment: null, notInSegments: false },
   ]);
   assert.equal(s.last, null);
 });
@@ -116,7 +116,7 @@ test("only a row that differs has the signed ID", () => {
 
 test("a differing ID whose signed value is not known has no signed ID", () => {
   const row = rowOf({ signed: null, match: false, inHand: true });
-  assert.deepEqual(row, { type: "type04", label: "Type 04", id: HAND.type04, result: "Differs", signed: null, segment: null });
+  assert.deepEqual(row, { type: "type04", label: "Type 04", id: HAND.type04, result: "Differs", signed: null, segment: null, notInSegments: false });
 });
 
 test("a row's ID is the one the stream carried, whatever ID the result has for it", () => {
@@ -128,14 +128,14 @@ test("an ID the producer signed that the stream does not carry gets a row of its
   const { type04, ...two } = HAND;
   const r = result({ type04: { id: null, signed: SIGNED_04, match: false, inHand: null } });
   const s = checked(r, ad({ hand: two }));
-  assert.deepEqual(s.ids[2], { type: "type04", label: "Type 04", id: null, result: "Differs", signed: SIGNED_04, segment: null });
+  assert.deepEqual(s.ids[2], { type: "type04", label: "Type 04", id: null, result: "Differs", signed: SIGNED_04, segment: null, notInSegments: false });
   assert.equal(s.phase, "notVerified");
 });
 
 test("an ID of the ad the checks say nothing about could not be checked", () => {
   const { type04, ...two } = result().ids;
   const s = checked(result({}, { ids: two }));
-  assert.deepEqual(s.ids[2], { type: "type04", label: "Type 04", id: HAND.type04, result: "Couldn't check", signed: null, segment: null });
+  assert.deepEqual(s.ids[2], { type: "type04", label: "Type 04", id: HAND.type04, result: "Couldn't check", signed: null, segment: null, notInSegments: false });
   assert.equal(s.phase, "couldntCheck");
 });
 
@@ -392,7 +392,7 @@ test("IDs only in the ad's segments: the disagreement is the reason, not that th
 });
 
 test("an ad with no IDs is not verified, even with a permission that is ok", () => {
-  // checkPermission never gives this today: the guard is in pagestate.js too
+  // checkPermission never gives this today: the guard is in verdict.js too
   const s = checked(result({}, { ids: {} }), ad({ hand: {} }));
   assert.equal(s.phase, "couldntCheck");
 });
@@ -621,7 +621,7 @@ test("the tampered ad: the row shows the ID its segments carry, the real one", (
   assert.equal(s.phase, "notVerified");
   // "Not in HAND" wins, as without segments; the segments still show the real ID
   assert.deepEqual(s.ids[2], { type: "type04", label: "Type 04", id: CHANGED_04, result: "Not in HAND",
-                               signed: null, segment: HAND.type04 });
+                               signed: null, segment: HAND.type04, notInSegments: false });
 });
 
 test("only the segments disagree with the playlist: not verified, and the delivery changed an ID", () => {
@@ -637,7 +637,11 @@ test("an ID the playlist has and the segments don't is a disagreement", () => {
   const { type04, ...two } = HAND;
   const s = checked(LEGIT, ad({ segments: inSegments(two) }));
   assert.equal(s.phase, "notVerified");
-  assert.equal(s.ids[2].segment, "Not in the segments");
+  assert.equal(s.ids[2].result, "Differs");
+  assert.equal(s.ids[2].notInSegments, true);
+  assert.equal(s.ids[2].segment, null, "no ID: only an ID goes in segment");
+  assert.match(s.last.banner, /segments/);
+  assert.equal(s.last.delivery.state, "changed");
 });
 
 test("segments that can't be read are a problem, not a failure", () => {
@@ -695,7 +699,7 @@ test("an ID the segments carry and the playlist doesn't is a row of its own that
   const s = checked(noSignature, ad({ hand: two, segments: inSegments() }));
   assert.equal(s.phase, "notVerified");
   assert.deepEqual(s.ids[2], { type: "type04", label: "Type 04", id: null, result: "Differs",
-                               signed: null, segment: HAND.type04 });
+                               signed: null, segment: HAND.type04, notInSegments: false });
 });
 
 test("a swap plus a segment that disagrees on a signed ID: only the swap is counted as not signed", () => {
@@ -716,4 +720,16 @@ test("an ID only the segments carry is not counted among the signed IDs", () => 
   const s = checked(r, ad({ hand: two, segments: inSegments() }));
   assert.equal(s.ids.length, 3);
   assert.equal(s.last.count, 2);
+});
+
+test("an ID the checks say nothing about still counts as one the ad had", () => {
+  const { type04, ...two } = LEGIT.ids;
+  const s = checked({ ...LEGIT, ids: two });
+  assert.equal(s.phase, "couldntCheck");
+  assert.equal(s.last.count, 3);
+});
+
+test("the segments of another ad change nothing while the ad playing is being checked", () => {
+  const s = after(adStarted(ad()));
+  assert.equal(next(s, segmentsRead(ad({ hand: {}, segments: inSegments() }))), s);
 });

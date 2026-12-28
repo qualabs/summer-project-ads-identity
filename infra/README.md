@@ -94,6 +94,11 @@ server answers an empty VAST.
 
 `upload.sh media` uploads only what is in `out/`, and `upload.sh code` only
 what is in the repository (the player, its test playlists and `ids.json`).
+The player's files and `ids.json` go up with `Cache-Control: no-cache`: a
+browser asks before it uses its copy, so it never mixes the modules of two
+versions. `aws s3 sync` sends the header only with the files it uploads. In
+the deploy workflow that is every file, since a fresh checkout is newer than
+the bucket.
 
 ## Deploy on a version tag
 

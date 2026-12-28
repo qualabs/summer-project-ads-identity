@@ -20,6 +20,7 @@
 // is: MAIN, the playlist the player loads (SSAI, or an ad's own playlist), or
 // one interstitial asset (SGAI).
 
+import { inBreak } from "./breaks.js";
 import { segmentIds } from "./id3.js";
 import { ATTRIBUTE, byScheme, decode, isSignal } from "./svta2053.js";
 
@@ -118,7 +119,7 @@ const reached = (now) => (ad) => !now || !(ad.start instanceof Date) || now >= a
 // Whether playback at `now` is inside the main playlist's ad: from its
 // START-DATE for its DURATION. Without both, playback can't be placed in it.
 const inside = (now) => (ad) => ad.start instanceof Date && Number.isFinite(ad.duration)
-  && now >= ad.start && now < ad.start.getTime() + ad.duration * 1000;
+  && inBreak({ start: ad.start.getTime(), end: ad.start.getTime() + ad.duration * 1000 }, now.getTime());
 
 // Playback of the main playlist is at `now`. The ads that are reached start;
 // one already shown starts again when playback comes back into it.

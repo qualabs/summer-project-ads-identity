@@ -4,9 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkAd, joinChecks } from "../checks.js";
-import {
-  adStarted, checkFinished, COULDNT_CHECK, DIFFERS, MATCH, next, NOT_IN_HAND, START,
-} from "../pagestate.js";
+import { adStarted, checkFinished, next, START } from "../pagestate.js";
+import { COULDNT_CHECK, DIFFERS, MATCH, NOT_IN_HAND } from "../verdict.js";
 
 const T01 = "10.23/AAAA-0000-0000-0000-0001";
 const T02 = "10.23/AAAA-0000-0000-0000-0002";
