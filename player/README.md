@@ -152,6 +152,7 @@ from").
 - `checks.js`: both checks for one ad, joined into the result per ID the page
   state takes (see "The result per ID"). No DOM
 - `hand.js`: the permission check (see "Permission check")
+- `handtypes.js`: the HAND types the player checks (see "The HAND types")
 - `seekguard.js`: on SSAI, what a seek does around the ad (see "The ad can't
   be skipped"): the decision, and `guardSeeks`, which applies it to the video
 - `svta2053.js`: loads the schemes from `ids.json`, decodes the payload and
@@ -577,6 +578,29 @@ from what the signer tests showed ("What we found"):
 The panel says only "Not valid" when the signature fails: it does not tell an
 expired signer from one the player doesn't know.
 
+## The HAND types
+
+`handtypes.js` has the one list of the HAND types the player checks: each
+type and its field in the manifest's `org.hand-id.identity`. The signature
+check, the look-up in HAND, the result per ID and the labels all use it, so
+to the player a new type is one line there (#200).
+
+Two things about a type are outside it:
+
+- Its scheme in the stream is in `ids.json`, which the pipeline reads too. A
+  unit test fails when the two don't have the same types. An ID in the
+  stream whose type is only in `ids.json` is shown as "Couldn't check", and
+  its ad is not verified. If the producer signed that ID and it was dropped
+  on the way, the player doesn't notice: it only looks for the types of its
+  list.
+- What the Type 02's record says about the others (its `licensedHuman` and
+  `productionEntity`) is a rule of the permission check, in `hand.js`. A new
+  type is looked up in HAND, but has no such rule until one is written.
+
+The pipeline reads the manifest with a list of its own
+(`pipeline/extract_hand.py`): a new type has to be added there to reach the
+stream.
+
 ## The result per ID
 
 `checks.js` runs both checks for one ad in parallel (`checkAd(ad, {base})`)
@@ -706,6 +730,9 @@ on a stand-in video, the reading of a playlist's ads, the state of the page
 (`pagestate.test.mjs`: each phase, each change from one to the next, every
 row result, the three scenarios with their sentences, and that nothing
 reports a failure before the check finishes, the panel opening and closing),
+the list of HAND types (`handtypes.test.mjs`: a type added to it is
+compared and looked up, an ID in the stream of a type missing from it is
+"Couldn't check"),
 what is drawn over the video
 (`overlay.test.mjs`: each phase, the three scenarios, a manifest's missing
 values, an invalid signature, nothing on programme content), the "How the

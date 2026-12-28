@@ -19,6 +19,7 @@
 // No DOM here. c2pa-web (the C2PA SDK for the browser) is loaded only when a
 // manifest is read; the tests pass a stand-in for it.
 
+import { HAND_FIELDS, typeLabel } from "./handtypes.js";
 import { TRUST_ANCHORS } from "./trustanchors.js";
 
 export const C2PA_WEB_VERSION = "0.17.1";
@@ -27,9 +28,6 @@ export const HAND_ASSERTION = "org.hand-id.identity";
 export const SIGNED = "claimSignature.validated";
 export const TRUSTED = "signingCredential.trusted";
 export const ACCEPTED_FAILURES = ["assertion.bmffHash.mismatch"];
-// The assertion's field for each HAND type, as the producer signs it
-const FIELDS = { type01: "humanIdentity", type02: "licensedHumanLikeness", type04: "productionEntity" };
-const NAME = { type01: "Type 01", type02: "Type 02", type04: "Type 04" };
 
 // base: where the pipeline's output is, seen from the page ("../out" served
 // locally, ".." deployed).
@@ -62,7 +60,7 @@ export function signedHand(store) {
   if (!data) return null;
   const bare = (v) => (typeof v === "string" ? v.replace(/^https?:\/\/[^/]+\//, "") : v);
   const hand = {};
-  for (const [type, field] of Object.entries(FIELDS)) if (data[field]) hand[type] = bare(data[field]);
+  for (const [type, field] of Object.entries(HAND_FIELDS)) if (data[field]) hand[type] = bare(data[field]);
   return hand;
 }
 
@@ -85,12 +83,12 @@ export function manifestInfo(store) {
 export function compareWithManifest(hand, signed) {
   if (!signed) return { ok: false, problems: [`the manifest has no ${HAND_ASSERTION} assertion`] };
   const problems = [];
-  for (const type of Object.keys(FIELDS)) {
+  for (const type of Object.keys(HAND_FIELDS)) {
     const got = hand?.[type], want = signed[type];
     if (!got && !want) continue;
-    if (!got) problems.push(`the ${NAME[type]} the producer signed is not in the stream`);
-    else if (!want) problems.push(`the producer signed no ${NAME[type]}, but the stream carries one`);
-    else if (got !== want) problems.push(`the ${NAME[type]} is not the one the producer signed`);
+    if (!got) problems.push(`the ${typeLabel(type)} the producer signed is not in the stream`);
+    else if (!want) problems.push(`the producer signed no ${typeLabel(type)}, but the stream carries one`);
+    else if (got !== want) problems.push(`the ${typeLabel(type)} is not the one the producer signed`);
   }
   return { ok: problems.length === 0, problems };
 }

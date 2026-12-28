@@ -27,9 +27,9 @@
 // No DOM. The tests give the two checks' results to joinChecks directly.
 
 import { checkPermission } from "./hand.js";
+import { HAND_FIELDS } from "./handtypes.js";
 import { checkSignature } from "./signature.js";
 
-const TYPES = ["type01", "type02", "type04"];
 const NO_MANIFEST = Object.freeze({ signer: null, issuedOn: null, app: null });
 
 // A check's ok (true, false or null) as the result's word for it
@@ -41,7 +41,7 @@ export function joinChecks(ad, sig, perm) {
   const signed = sig.signed ?? {};
   const compared = sig.signature.ok === true;
   const ids = {};
-  for (const type of TYPES.filter((t) => hand[t] || signed[t])) {
+  for (const type of Object.keys(HAND_FIELDS).filter((t) => hand[t] || signed[t])) {
     const id = hand[type] ?? null;
     const signedId = signed[type] ?? null;
     ids[type] = {

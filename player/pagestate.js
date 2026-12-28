@@ -66,6 +66,8 @@
 // The state is worked out from these facts only, never from the name of the
 // demo scenario.
 
+import { typeLabel } from "./handtypes.js";
+
 export const MATCH = "Match";
 export const NOT_IN_HAND = "Not in HAND";
 export const DIFFERS = "Differs";
@@ -86,7 +88,6 @@ export const panelToggled = () => ({ type: "panelToggled" }); // a click on the 
 export const reset = () => ({ type: "reset" }); // a new stream
 export const segmentsRead = (ad) => ({ type: "segmentsRead", ad }); // ad.segments was just read
 
-const label = (type) => `Type ${type.slice("type".length)}`;
 const types = (ad) => Object.keys(ad.hand ?? {});
 
 // The ID the ad's segments carry for a type, when it is not the playlist's;
@@ -101,7 +102,7 @@ function segmentOf(ad, type, id) {
 }
 
 const rows = (ad) => types(ad).sort().map((type) => ({
-  type, label: label(type), id: ad.hand[type], result: null, signed: null, segment: null,
+  type, label: typeLabel(type), id: ad.hand[type], result: null, signed: null, segment: null,
 }));
 
 // --- From the result to the rows
@@ -130,7 +131,7 @@ function rowResult({ match, inHand, segment }) {
 
 function row(fact) {
   const result = rowResult(fact);
-  return { type: fact.type, label: label(fact.type), id: fact.id, result,
+  return { type: fact.type, label: typeLabel(fact.type), id: fact.id, result,
            signed: result === DIFFERS && fact.match === false ? fact.signed : null, segment: fact.segment };
 }
 

@@ -217,3 +217,11 @@ test("checkPermission: the Type 02 unreachable is 'couldn't check', the others s
   assert.equal(r.ok, null);
   assert.deepEqual(r.inHand, { type01: true, type02: null, type04: true });
 });
+
+test("checkPermission: an ad with no HAND IDs at all fails, and nothing is looked up", async () => {
+  const f = known();
+  const r = await checkPermission(undefined, f);
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.inHand, {});
+  assert.equal(f.calls.length, 0);
+});
