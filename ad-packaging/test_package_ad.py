@@ -4,6 +4,7 @@ Tests for package_ad.py that need no mezzanine, c2patool or ffmpeg.
   python -m unittest discover ad-packaging
 """
 
+import base64
 import json
 import re
 import sys
@@ -27,6 +28,7 @@ seg_000.ts
 seg_001.ts
 #EXT-X-ENDLIST
 """
+ADS = {"legit": None, "tampered": "type04"}
 DATERANGE = '#EXT-X-DATERANGE:ID="ad-1",CLASS="x",START-DATE="2026-01-01T00:00:00.000Z"'
 HAND_ID = re.compile(r"^10\.\d+/[0-9A-F]{4}(-[0-9A-F]{4}){4}$")
 
@@ -96,7 +98,7 @@ class ClearOutputs(unittest.TestCase):
             wm_manifest.write_bytes(b"x")
             (wm_manifest.parent / "0000ab.c2pa").write_bytes(b"another ad's")
 
-            package_ad.clear_outputs(bridge_dir, out, manifest, wm_manifest)
+            package_ad.clear_outputs(bridge_dir, out, ADS, manifest, wm_manifest)
 
             self.assertEqual(sorted(p.name for p in out.iterdir()), ["mezzanine.mp4", "other"])
             self.assertEqual(list(bridge_dir.rglob("*.json")), [])
@@ -120,7 +122,7 @@ class TheLastRunsWatermarkCopy(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_is_removed_by_any_run_even_one_refused_before_reading_its_own(self):
-        package_ad.clear_outputs(self.bridge_dir, self.out, self.manifest)
+        package_ad.clear_outputs(self.bridge_dir, self.out, ADS, self.manifest)
         self.assertFalse(self.old.exists())
 
     def test_an_id_the_last_run_used_is_free_another_ads_is_taken(self):
@@ -172,26 +174,27 @@ class WriteBridgeOutput(unittest.TestCase):
     HAND = {"type01": "10.23/AAAA-AAAA-AAAA-AAAA-0001", "type02": "10.23/AAAA-AAAA-AAAA-AAAA-0002",
             "type04": "10.23/AAAA-AAAA-AAAA-AAAA-0004"}
 
-    def test_only_the_tampered_ad_gets_the_changed_id(self):
-        hand_ids = {"ad_id": "QLAB0000001H", "hand": self.HAND, "resolver": "https://doi.org/",
+    def test_each_changed_ad_gets_its_own_changed_id_and_no_other(self):
+        hand_ids = {"ad_id": "QLAB0000001H", "hand": dict(self.HAND), "resolver": "https://doi.org/",
                     "source": {"file": "signed_ad.mp4", "duration": 78.047}}
-        changed = {**self.HAND, "type04": package_ad.tampered_id(self.HAND["type04"])}
+        ads = {**ADS, "other": "type01"}
         with tempfile.TemporaryDirectory() as tmp:
             bridge_dir = Path(tmp)
-            package_ad.write_bridge_output(bridge_dir, hand_ids, {"payload": {}}, changed)
+            package_ad.write_bridge_output(bridge_dir, hand_ids, {"payload": {}}, ads)
 
             def read(*parts):
                 return json.loads(bridge_dir.joinpath(*parts, "hand_ids.json").read_text())
             self.assertEqual(read(), hand_ids)
             self.assertEqual(read("legit"), hand_ids)
-            tampered = read("tampered")
-            self.assertEqual(tampered["hand"], changed)
-            self.assertNotEqual(tampered["hand"]["type04"], self.HAND["type04"])
-            # Everything else is the legit ad's: same Ad-ID, same media, same duration
-            self.assertEqual({**tampered, "hand": self.HAND}, hand_ids)
-            # The tampered ad still has no svta2053.json: nothing reads one there
+            for name, changed in (("tampered", "type04"), ("other", "type01")):
+                ad = read(name)
+                self.assertNotEqual(ad["hand"][changed], self.HAND[changed])
+                # Everything else is the legit ad's: the other IDs, the Ad-ID, the media, the duration
+                self.assertEqual({**ad, "hand": {**ad["hand"], changed: self.HAND[changed]}}, hand_ids)
+            # Only the default ad has a svta2053.json: nothing reads one of a named ad
             self.assertEqual(sorted(p.relative_to(bridge_dir).as_posix() for p in bridge_dir.rglob("*.json")),
-                             ["hand_ids.json", "legit/hand_ids.json", "svta2053.json", "tampered/hand_ids.json"])
+                             ["hand_ids.json", "legit/hand_ids.json", "other/hand_ids.json",
+                              "svta2053.json", "tampered/hand_ids.json"])
         self.assertEqual(hand_ids["hand"], self.HAND)  # the legit IDs are not touched
 
 
@@ -228,7 +231,7 @@ def fake_write_manifest(mezzanine, dst, run=None):
     dst.write_bytes(b"signed store")
 
 
-def run_package(out, c2pa_dir, wm=None):
+def run_package(out, c2pa_dir, wm=None, ads=ADS):
     """package() with the encode and c2patool replaced: no media, no tools."""
     import types
     from unittest import mock
@@ -240,8 +243,8 @@ def run_package(out, c2pa_dir, wm=None):
              package_ad.svta2053.ATTRIBUTE: PAYLOAD}
     with mock.patch.object(package_ad, "encode", fake_encode), \
             mock.patch.object(package_ad, "write_manifest", fake_write_manifest):
-        args = types.SimpleNamespace(mezzanine="signed_ad.mp4", tamper="type04", ad_id="QLAB0000001H")
-        package_ad.package(args, ids, out, hand_ids, attrs, c2pa_dir / "QLAB0000001H.c2pa", wm)
+        args = types.SimpleNamespace(mezzanine="signed_ad.mp4", ad_id="QLAB0000001H")
+        package_ad.package(args, ids, ads, out, hand_ids, attrs, c2pa_dir / "QLAB0000001H.c2pa", wm)
 
 
 class PackageWritesTheManifestUnderTheWatermark(unittest.TestCase):
@@ -279,6 +282,69 @@ class PackageTagsTheSegments(unittest.TestCase):
             tampered = (out / "tampered" / "index.m3u8").read_text()
             self.assertIn("../legit/seg_000.ts", tampered)
             self.assertNotIn(f'X-AD-CREATIVE-SIGNALING="{legit_b64}"', tampered)
+
+
+def identifiers(playlist):
+    """The payload of a playlist's X-AD-CREATIVE-SIGNALING, as {scheme: value}."""
+    b64 = re.search(r'X-AD-CREATIVE-SIGNALING="([^"]+)"', playlist).group(1)
+    return {i["scheme"]: i["value"] for i in json.loads(base64.b64decode(b64))["identifiers"]}
+
+
+class PackageEveryListedAd(unittest.TestCase):
+    """An ad added to demo_ads (ids.json) is packaged, with no other change."""
+
+    def test_each_ad_has_its_mp4_and_playlist_with_only_its_own_id_changed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            run_package(out, out, ads={**ADS, "other": "type01", "copy": None})
+            playlists = {ad: (out / ad / "index.m3u8").read_text()
+                         for ad in ("legit", "tampered", "other", "copy", "default")}
+            for ad, playlist in playlists.items():
+                self.assertEqual((out / ad / "ad.mp4").read_bytes(), b"mp4")
+                self.assertIn("seg_000.ts" if ad == "legit" else "../legit/seg_000.ts", playlist.splitlines())
+            for ad in ("copy", "default"):
+                self.assertEqual(playlists[ad].replace("../legit/", ""), playlists["legit"])
+            # tampered and other differ from each other in just the two IDs they change
+            tampered, other = identifiers(playlists["tampered"]), identifiers(playlists["other"])
+            self.assertEqual({s for s in tampered if tampered[s] != other[s]},
+                             {"urn:hand-id:type01", "urn:hand-id:type04"})
+            self.assertEqual(tampered["urn:hand-id:type01"], "10.23/AAAA-AAAA-AAAA-AAAA-0001")
+            self.assertEqual(other["urn:hand-id:type04"], "10.23/AAAA-AAAA-AAAA-AAAA-0004")
+
+    def test_an_ad_taken_off_the_list_stops_being_servable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out, bridge_dir = Path(tmp) / "ad", Path(tmp) / "bridge"
+            run_package(out, out, ads={**ADS, "other": "type01"})
+            (bridge_dir / "other").mkdir(parents=True)
+            (bridge_dir / "other" / "hand_ids.json").write_text("{}")
+            package_ad.clear_outputs(bridge_dir, out, ADS)
+            self.assertFalse((bridge_dir / "other" / "hand_ids.json").exists())
+            self.assertFalse((out / "other").exists())
+
+    def test_it_stops_being_servable_also_without_the_last_run_s_ad_json(self):
+        # Another --out, or ad.json deleted: out/bridge/ is the same one, and
+        # it is what the ad server reads
+        with tempfile.TemporaryDirectory() as tmp:
+            out, bridge_dir = Path(tmp) / "another-out", Path(tmp) / "bridge"
+            hand_ids = {"hand": WriteBridgeOutput.HAND}
+            package_ad.write_bridge_output(bridge_dir, hand_ids, {"payload": {}}, {**ADS, "other": "type01"})
+            (bridge_dir / "content").mkdir()
+            (bridge_dir / "content" / "content_ids.json").write_text("{}")
+            package_ad.clear_outputs(bridge_dir, out, ADS)
+            # Only the programme's output is left: it is not an ad
+            self.assertEqual([p.relative_to(bridge_dir).as_posix() for p in bridge_dir.rglob("*.json")],
+                             ["content/content_ids.json"])
+
+    def test_an_ad_json_that_names_no_ad_removes_nothing_else(self):
+        for previous in ({"../keep": {}, "content": {}}, ["../keep"], None):
+            with self.subTest(previous), tempfile.TemporaryDirectory() as tmp:
+                out, bridge_dir = Path(tmp) / "ad", Path(tmp) / "bridge"
+                (Path(tmp) / "keep").mkdir()
+                (out / "content").mkdir(parents=True)
+                (out / "ad.json").write_text(json.dumps({"ads": previous}))
+                package_ad.clear_outputs(bridge_dir, out, ADS)
+                self.assertTrue((Path(tmp) / "keep").is_dir())
+                self.assertTrue((out / "content").is_dir())
 
 
 if __name__ == "__main__":

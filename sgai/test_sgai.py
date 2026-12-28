@@ -137,6 +137,22 @@ class SgaiPlaylist(unittest.TestCase):
         [i] = interstitials((Path(tmp.name) / "legit.m3u8").read_text(encoding="utf-8"))
         return i
 
+    def test_by_default_one_playlist_per_ad_of_ids_json(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        tmp = Path(tmp.name)
+        (tmp / "media.m3u8").write_text(CONTENT, encoding="utf-8")
+        ads = {"legit": {"changed": None}, "tampered": {"changed": "type04"}, "other": {"changed": "type01"}}
+        (tmp / "ids.json").write_text(json.dumps({"demo_ads": ads}), encoding="utf-8")
+        argv = ["make_sgai.py", str(tmp / "media.m3u8"), "--vast2sgai", VAST2SGAI, "--vast", VAST,
+                "--content-ids", str(tmp / "none.json"), "--out", str(tmp / "sgai")]
+        with mock.patch.object(sys, "argv", argv), mock.patch.object(make_sgai, "IDS_JSON", tmp / "ids.json"), \
+                mock.patch("builtins.print"):
+            make_sgai.main()
+        self.assertEqual({p.name for p in (tmp / "sgai").iterdir()}, {f"{ad}.m3u8" for ad in ads})
+        [i] = interstitials((tmp / "sgai" / "other.m3u8").read_text(encoding="utf-8"))
+        self.assertEqual(self.vast_url(i), {"ad": ["other"]})
+
     def test_by_default_the_eidr_is_the_bridge_s(self):
         # From the programme's signed mezzanine, through the bridge: never typed in
         self.assertEqual(make_sgai.CONTENT_IDS, ROOT / "out" / "bridge" / "content" / "content_ids.json")

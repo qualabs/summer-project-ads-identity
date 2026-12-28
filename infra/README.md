@@ -177,7 +177,7 @@ The URLs are Terraform outputs (`terraform output`):
 | `content_url` | The content stream, the break still colour bars |
 | `ad_url` | Base of the packaged ad (`/legit/index.m3u8`, `/tampered/ad.mp4`, …) |
 | `vast_url` | The ad server; `?ad=legit`, `?ad=tampered` for a named ad |
-| `ssai_urls` | The content stream with the ad stitched by MediaTailor, one URL per ad (`legit`, `tampered`). Each has `aws.adSignalingEnabled=true`, which makes MediaTailor write the SVTA2053 `EXT-X-DATERANGE`, and `ads.ad=<name>`, which picks the ad |
+| `ssai_urls` | The content stream with the ad stitched by MediaTailor, one URL per ad of `demo_ads` in `ids.json` (`legit`, `tampered`). Each has `aws.adSignalingEnabled=true`, which makes MediaTailor write the SVTA2053 `EXT-X-DATERANGE`, and `ads.ad=<name>`, which picks the ad |
 | `player_links` | The player on each of the streams above |
 
 To check the ad server once `upload.sh` ran:

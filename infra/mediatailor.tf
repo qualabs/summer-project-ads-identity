@@ -47,9 +47,12 @@ locals {
   # stitched playlist has no SVTA2053 EXT-X-DATERANGE, so no HAND IDs.
   ssai_base = var.enable_mediatailor ? "${local.mediatailor_outputs["HlsManifestEndpointPrefix"]}index.m3u8?aws.adSignalingEnabled=true" : null
 
-  # One playback URL per ad of the demo: a name under out/ad/. Empty without
-  # MediaTailor.
-  ssai_urls = { for ad in(var.enable_mediatailor ? ["legit", "tampered"] : []) : ad => "${local.ssai_base}&ads.ad=${ad}" }
+  # The demo's ads: names under out/ad/, from the one list there is
+  # (pipeline/demo_ads.py checks it).
+  demo_ads = keys(jsondecode(file("${path.module}/../ids.json")).demo_ads)
+
+  # One playback URL per ad of the demo. Empty without MediaTailor.
+  ssai_urls = { for ad in(var.enable_mediatailor ? local.demo_ads : []) : ad => "${local.ssai_base}&ads.ad=${ad}" }
 }
 
 # The bridge's content output, if upload.sh put it in the bucket: listed

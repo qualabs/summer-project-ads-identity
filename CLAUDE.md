@@ -55,7 +55,9 @@ parallel and share everything else:
   tickets that went out to "done" (see `infra/README.md`, "Releasing a
   version"). `board.py` is the script both use to read and move the columns
   of the repository's GitHub Project
-- `ids.json` — only what is not in a C2PA manifest (test Ad-ID, SVTA2053 schemes)
+- `ids.json` — only what is not in a C2PA manifest (test Ad-ID, SVTA2053
+  schemes) and `demo_ads`, the one list of the demo's ads, read by
+  `ad-packaging/`, `sgai/` and `infra/` (see `pipeline/README.md`)
 - `media_src/`, `out/` — local only, never committed
 
 ## Running the bridge

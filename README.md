@@ -69,7 +69,8 @@ run it and what we found.
 Also at the root:
 
 - [`ids.json`](ids.json): only what is not in the C2PA manifest (a test
-  Ad-ID and the SVTA2053 schemes). The HAND IDs are never written in the
+  Ad-ID and the SVTA2053 schemes), and the list of the demo's ads
+  (`demo_ads`, see [`pipeline/`](pipeline/README.md)). The HAND IDs are never written in the
   repository: they come from the manifest. Examples use placeholders
   (`10.23/AAAA-…`).
 - `media_src/` and `out/`: the media you bring and what the pipeline writes.
