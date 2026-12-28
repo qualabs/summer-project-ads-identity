@@ -1,5 +1,5 @@
 // Unit tests of handtypes.js: a HAND type added to its list is checked
-// everywhere, and one that is not in it is never taken as checked.
+// everywhere, and an ID in the stream of a type not in it is not taken as checked.
 // No real HAND IDs here: placeholders only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -83,7 +83,7 @@ test("a new type the producer signed that doesn't arrive: the ad is not verified
   assert.equal(state.phase, "notVerified");
 });
 
-test("a type in the stream that is not in the list: couldn't check, never verified", async () => {
+test("a type in the stream that is not in the list: couldn't check, not verified", async () => {
   const { state, row } = await check(SIGNED);
   assert.equal(row.label, "Type 03");
   assert.equal(row.result, COULDNT_CHECK);
