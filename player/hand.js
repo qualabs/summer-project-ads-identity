@@ -16,6 +16,8 @@
 // {"message": "Unauthenticated"}, not 404. A 404 is a wrong URL (the registry's
 // server answers it with an HTML page), so it is "couldn't check".
 
+import { HAND_FIELDS } from "./handtypes.js";
+
 export const REGISTRY = "https://registry.hand-id.org/doip";
 export const TYPE02 = "LicensedHumanLikeness";
 export const CONSENTED = "consented";
@@ -77,11 +79,9 @@ export function compare(hand, record, type04Record) {
   return { ok: problems.length === 0, problems, compared, registry: r };
 }
 
-const TYPES = ["type01", "type02", "type04"];
-
 // Every ID the ad carries, looked up at once: {type: settled retrieve}.
 async function lookUpAll(hand, fetchImpl) {
-  const types = TYPES.filter((t) => hand?.[t]);
+  const types = Object.keys(HAND_FIELDS).filter((t) => hand?.[t]);
   const settled = await Promise.allSettled(types.map((t) => retrieve(hand[t], fetchImpl)));
   return Object.fromEntries(types.map((t, i) => [t, settled[i]]));
 }

@@ -161,6 +161,7 @@ import { journey } from "./journey.js";
 import { overlay } from "./overlay.js";
 import { adEnded, adStarted, checkFinished, next, panelToggled, reset, segmentsRead, START } from "./pagestate.js";
 import { checkAd } from "./checks.js";
+import { typeLabel } from "./handtypes.js";
 import { createPlayer } from "./player.js";
 import { pickScenario, scenarioSources, selectors } from "./scenarios.js";
 import { loadSchemes } from "./svta2053.js";
@@ -403,7 +404,7 @@ for (const id of ["cr", "credentials"]) {
 const fact = (v, yes, no) => (v === true ? yes : v === false ? no : "?");
 function checksSummary(r) {
   const ids = Object.entries(r.ids).map(([type, f]) =>
-    `${type.replace("type", "Type ")} ${fact(f.match, "= signed", "≠ signed")}, ${fact(f.inHand, "in HAND", "not in HAND")}`);
+    `${typeLabel(type)} ${fact(f.match, "= signed", "≠ signed")}, ${fact(f.inHand, "in HAND", "not in HAND")}`);
   return [`signature ${r.signature}`, `permission ${r.permission}`, ...ids].join("; ")
     + (r.problems.length ? ` (${r.problems.join("; ")})` : "");
 }
