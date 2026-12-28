@@ -303,10 +303,11 @@ function drawRow(row) {
     signed.append(el("span", "id", row.signed), el("span", "result", "Signed"));
     li.append(signed);
   }
-  // The ID the ad's segments carry, when it is not the playlist's
+  // What the ad's segments carry, when they disagree with the playlist
   if (row.segment) {
     const segment = el("div", "line signed");
-    segment.append(el("span", "id", row.segment), el("span", "result", "In the segments"));
+    if (row.segment.id) segment.append(el("span", "id", row.segment.id));
+    segment.append(el("span", "result", row.segment.text));
     li.append(segment);
   }
   return li;

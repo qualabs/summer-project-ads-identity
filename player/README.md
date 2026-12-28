@@ -237,23 +237,25 @@ scenario.
 
 ### From the result to the page
 
-**Each row** (`ids`: `{type, label, id, result, signed, segment}`), first
-rule that applies. A known failure wins over a check that did not run:
+**Each row** (`ids`: `{type, label, id, result, signed, segment,
+notInSegments}`), first rule that applies. A known failure wins over a check that did not run:
 
 | `match` | `inHand` | Row |
 |---|---|---|
 | any | `false` | Not in HAND |
 | `false` | `true` or `null` | Differs, with the signed ID when the check knows it |
-| any | `true` or `null`, and the segments carry another ID | Differs |
+| any | `true` or `null`, and the segments carry another ID, or none of that type | Differs |
 | `null` | `true` or `null` | Couldn't check |
 | `true` | `null` | Couldn't check |
 | `true` | `true` | Match |
 
 `segment` is the ID the ad's segments carry for that type when it is not
-the playlist's ("Not in the segments" if they carry none of that type), and
-null when they agree or no segment carried IDs. A type only the segments
-carry gets a row of its own, with no ID: "Differs". The panel shows it on a
-line of its own, "In the segments", whatever the row's result. Segments
+the playlist's, and null when they agree or no segment carried IDs.
+`notInSegments` is true when the segments carry IDs but none of that type,
+and the playlist has one. A type only the segments carry gets a row of its
+own, with no ID: "Differs". Whatever the row's result, the panel shows the
+disagreement on a line of its own: the ID with "In the segments", or just
+"Not in the segments". Segments
 whose payload can't be read are a problem in `problems`, not a failure.
 Segments read after the check finished (`segmentsRead(ad)`) update the ad
 that is playing, on purpose: a verdict already shown (Verified, or Couldn't

@@ -174,7 +174,14 @@ test("an ad whose IDs can't be read: not verified, with a red banner and no rows
 test("a row whose segments carry another ID shows it on a line of its own", () => {
   const a = ad({ segments: { hand: { ...HAND, type02: "10.23/AAAA-AAAA-AAAA-AAAA-FFFF" } } });
   const { rows } = draw(checked(LEGIT, a)).panel;
-  assert.equal(rows[1].segment, "10.23/AAAA-AAAA-AAAA-AAAA-FFFF");
+  assert.deepEqual(rows[1].segment, { id: "10.23/AAAA-AAAA-AAAA-AAAA-FFFF", text: "In the segments" });
   assert.equal(rows[1].tone, "bad");
   assert.equal(rows[0].segment, null);
+});
+
+test("a row whose ID the segments don't carry says so, with no ID on that line", () => {
+  const { type04, ...two } = HAND;
+  const { rows } = draw(checked(LEGIT, ad({ segments: { hand: two } }))).panel;
+  assert.deepEqual(rows[2].segment, { id: null, text: "Not in the segments" });
+  assert.equal(rows[2].tone, "bad");
 });

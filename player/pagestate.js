@@ -15,13 +15,13 @@
 //              "adEnded"       back to the programme after an ad
 //   ad         the ad that is playing, as adreader.js gave it to onAd, or null
 //   ids        its HAND IDs, one row per type the stream or the manifest
-//              has: {type, label, id, result, signed, segment}. result is
+//              has: {type, label, id, result, signed, segment, notInSegments}. result is
 //              null while the check runs, then MATCH, NOT_IN_HAND, DIFFERS
 //              or COULDNT_CHECK; signed is the signed ID of a row that
 //              differs, when the check knows it; segment is the ID the ad's
-//              segments carry when it is not the playlist's (NOT_IN_SEGMENTS
-//              if they carry none of that type), null when they agree or
-//              no segment carried IDs
+//              segments carry when it is not the playlist's, null when they
+//              agree or have no ID to show; notInSegments is true when the
+//              segments carry IDs, but none of a type the playlist has
 //   signature  the manifest's signature: "valid", "invalid" or "unknown";
 //              null until the check finishes
 //   manifest   {signer, issuedOn, app} of the manifest, each a value or null
@@ -72,7 +72,6 @@ export const MATCH = "Match";
 export const NOT_IN_HAND = "Not in HAND";
 export const DIFFERS = "Differs";
 export const COULDNT_CHECK = "Couldn't check";
-export const NOT_IN_SEGMENTS = "Not in the segments";
 
 export const START = Object.freeze({
   phase: "programme", ad: null, ids: [], signature: null, manifest: null, problems: [], last: null, results: [],
@@ -90,19 +89,22 @@ export const segmentsRead = (ad) => ({ type: "segmentsRead", ad }); // ad.segmen
 
 const types = (ad) => Object.keys(ad.hand ?? {});
 
-// The ID the ad's segments carry for a type, when it is not the playlist's;
-// null when they agree, when neither has the type, or when no segment
-// carried readable IDs
-function segmentOf(ad, type, id) {
-  const carried = ad.segments?.hand;
-  if (!carried) return null;
-  if (id === null) return carried[type] ?? null;
-  const segment = carried[type] ?? NOT_IN_SEGMENTS;
-  return segment === id ? null : segment;
+// What the ad's segments say about a type whose ID in the playlist is id:
+//   segment        the ID they carry, when it is not the playlist's
+//   notInSegments  they carry IDs, but none of this type, and the playlist does
+// null and false when they agree, or when no segment carried readable IDs
+function inSegments(ad, type, id) {
+  const hand = ad.segments?.hand;
+  const carried = hand?.[type] ?? null;
+  return { segment: carried === id ? null : carried,
+           notInSegments: Boolean(hand) && id !== null && carried === null };
 }
 
+const segmentsDisagree = (f) => f.segment !== null || f.notInSegments;
+
 const rows = (ad) => types(ad).sort().map((type) => ({
-  type, label: typeLabel(type), id: ad.hand[type], result: null, signed: null, segment: null,
+  type, label: typeLabel(type), id: ad.hand[type], result: null, signed: null,
+  segment: null, notInSegments: false,
 }));
 
 // --- From the result to the rows
@@ -117,29 +119,31 @@ function facts(ad, result) {
   const all = [...new Set([...types(ad), ...Object.keys(said), ...carried])].sort();
   return all.map((type) => {
     const id = ad.hand?.[type] ?? null;
-    return { signed: null, match: null, inHand: null, ...said[type], type, id, segment: segmentOf(ad, type, id),
+    return { signed: null, match: null, inHand: null, ...said[type], type, id, ...inSegments(ad, type, id),
              onlyInSegments: id === null && !(type in said) };
   });
 }
 
 // A known failure wins over a check that did not run.
-function rowResult({ match, inHand, segment }) {
+function rowResult(fact) {
+  const { match, inHand } = fact;
   if (inHand === false) return NOT_IN_HAND;
-  if (match === false || segment !== null) return DIFFERS;
+  if (match === false || segmentsDisagree(fact)) return DIFFERS;
   return match && inHand ? MATCH : COULDNT_CHECK;
 }
 
 function row(fact) {
   const result = rowResult(fact);
   return { type: fact.type, label: typeLabel(fact.type), id: fact.id, result,
-           signed: result === DIFFERS && fact.match === false ? fact.signed : null, segment: fact.segment };
+           signed: result === DIFFERS && fact.match === false ? fact.signed : null,
+           segment: fact.segment, notInSegments: fact.notInSegments };
 }
 
 // --- From the result to the verdict
 
 const failed = (result, known) =>
   result.signature === "invalid" || result.permission === "failed"
-  || known.some((f) => f.match === false || f.inHand === false || f.segment !== null);
+  || known.some((f) => f.match === false || f.inHand === false || segmentsDisagree(f));
 
 // Every ID was compared with a manifest whose signature is valid, and is the
 // signed one. Only then may a sentence call the IDs signed.
@@ -209,7 +213,7 @@ function change(changed) {
 function deliveryOf(known) {
   const notSigned = known.filter((f) => f.match === false);
   if (notSigned.length && noIds(known)) return missing(notSigned.length);
-  const changed = notSigned.length ? notSigned : known.filter((f) => f.segment !== null);
+  const changed = notSigned.length ? notSigned : known.filter(segmentsDisagree);
   if (changed.length) return { state: "changed", ...CHANGES[change(changed)](changed.length) };
   if (!known.length || known.some((f) => f.match !== true)) {
     return { state: "unknown", sentence: "Whether the IDs travelled intact could not be checked.", chip: COULDNT_CHECK };
@@ -276,7 +280,7 @@ const CHECKS = {
     };
   },
   segments: (checked) => {
-    const n = checked.filter((r) => r.segment !== null).length;
+    const n = checked.filter(segmentsDisagree).length;
     return {
       banner: "The talent IDs in the playlist are not the ones in the ad's segments.",
       sentence: `${ids(n)} in the playlist ${oneOr(n, "is not the one", "are not the ones")} in the segments: not verified.`,
@@ -313,7 +317,7 @@ function reason(verdict, ad, result, checked, known) {
   if (noIds(known)) return "noIds";
   if (known.some((f) => f.match === false && f.inHand !== false)) return "differs";
   if (count(checked, NOT_IN_HAND)) return "notInHand";
-  if (known.some((f) => f.segment !== null)) return "segments";
+  if (known.some(segmentsDisagree)) return "segments";
   return allSigned(result, known) ? "permission" : "permissionNotCompared";
 }
 
