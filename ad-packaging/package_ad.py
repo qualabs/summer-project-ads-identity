@@ -167,16 +167,19 @@ def clear_outputs(bridge_dir, out, ads, manifest=None, wm_manifest=None):
     """
     Nothing servable may be left behind: no bridge output, no packaging, no
     manifest, nor its copy under the watermark ID (this run's, and the one
-    the last run recorded in ad.json). ads: the names on the list; the ones
-    the last run packaged go too, listed or not. Only what this script writes is
-    removed, never the whole --out folder.
+    the last run recorded in ad.json). ads: the names on the list. An ad no
+    longer on it goes too: its bridge output whatever --out it was packaged
+    in, since there is one out/bridge/, and its folder in this --out if the
+    last run recorded it. Only what this script writes is removed, never the
+    whole --out folder.
     """
     previous = previous_wm_manifest(out, manifest.parent) if manifest else None
     bridge.clear(bridge_dir)
-    names = {*ads, *previous_ads(out)}
-    for name in names:
-        bridge.clear(bridge_dir / name)
-    for name in (*names, DEFAULT):
+    # Every ad the ad server could serve. Not out/bridge/content/: the
+    # programme's output has no hand_ids.json.
+    for hand_ids in list(bridge_dir.glob("*/hand_ids.json")):
+        bridge.clear(hand_ids.parent)
+    for name in {*ads, *previous_ads(out), DEFAULT}:
         shutil.rmtree(out / name, ignore_errors=True)
     (out / "ad.json").unlink(missing_ok=True)
     for m in (manifest, wm_manifest, previous):

@@ -321,6 +321,20 @@ class PackageEveryListedAd(unittest.TestCase):
             self.assertFalse((bridge_dir / "other" / "hand_ids.json").exists())
             self.assertFalse((out / "other").exists())
 
+    def test_it_stops_being_servable_also_without_the_last_run_s_ad_json(self):
+        # Another --out, or ad.json deleted: out/bridge/ is the same one, and
+        # it is what the ad server reads
+        with tempfile.TemporaryDirectory() as tmp:
+            out, bridge_dir = Path(tmp) / "another-out", Path(tmp) / "bridge"
+            hand_ids = {"hand": WriteBridgeOutput.HAND}
+            package_ad.write_bridge_output(bridge_dir, hand_ids, {"payload": {}}, {**ADS, "other": "type01"})
+            (bridge_dir / "content").mkdir()
+            (bridge_dir / "content" / "content_ids.json").write_text("{}")
+            package_ad.clear_outputs(bridge_dir, out, ADS)
+            # Only the programme's output is left: it is not an ad
+            self.assertEqual([p.relative_to(bridge_dir).as_posix() for p in bridge_dir.rglob("*.json")],
+                             ["content/content_ids.json"])
+
     def test_an_ad_json_that_names_no_ad_removes_nothing_else(self):
         for previous in ({"../keep": {}, "content": {}}, ["../keep"], None):
             with self.subTest(previous), tempfile.TemporaryDirectory() as tmp:

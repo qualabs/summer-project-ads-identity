@@ -41,7 +41,8 @@ altered on the way, `null` for none. To add an ad, add a line, then run
 and release a version (or `terraform apply`, then `infra/upload.sh code`):
 each one goes through the list. To take one off, remove its line and run the
 same; delete its `out/sgai/<name>.m3u8` by hand, `make_sgai.py` only writes.
-`package_ad.py` removes what its last run packaged, as `out/ad/ad.json` says.
+`package_ad.py` removes its bridge output, so it is no longer served, and its
+folder in `out/ad/` if the last run's `ad.json` names it.
 `legit` has to be there, unaltered: the other ads play its segments.
 
 What the list doesn't do:

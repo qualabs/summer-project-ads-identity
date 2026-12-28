@@ -179,10 +179,11 @@ Nothing servable is left behind, so the ad server answers an empty VAST:
 - **Packaging fails** (ffmpeg, a missing duration): it exits with an error.
 
 In both cases it removes the bridge output, the packaged folders and the
-manifest. It only removes what it writes (the folders of the listed ads and
-of the ones the last run packaged, so an ad taken off the list goes too; `default/`,
-`ad.json`, the bridge's JSON files, this Ad-ID's `.c2pa` and its copy under
-the watermark ID), never the whole `--out` folder. A manifest with a
+manifest. The bridge output goes for every ad in `out/bridge/`, listed in
+`demo_ads` or not, so an ad taken off the list, or put there by hand, is no
+longer served. Of the rest it only removes what it writes (the folders of the
+listed ads and of the ones the last run packaged, `default/`, `ad.json`, this
+Ad-ID's `.c2pa` and its copy under the watermark ID), never the whole `--out` folder. A manifest with a
 malformed soft binding of ours stops it too: nothing packaged.
 
 ## How to run
