@@ -20,8 +20,8 @@
 // A tone is how a result looks: "ok" (teal), "bad" (red), "neutral" (grey:
 // the check could not run) or "plain".
 
-import { COULDNT_CHECK, MATCH } from "./pagestate.js";
 import { clock } from "./timeline.js";
+import { COULDNT_CHECK, MATCH } from "./verdict.js";
 
 const TONE = { verified: "ok", notVerified: "bad", couldntCheck: "neutral" };
 const ICON = {

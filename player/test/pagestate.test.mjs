@@ -3,7 +3,7 @@
 // The state of the page (player/pagestate.js): what the page shows after
 // each thing the player reports. An ad here is what adreader.js gives to
 // onAd, a result is what the player's checks give back for it (the shape is
-// in pagestate.js and in the README). The IDs are placeholders.
+// in verdict.js and in the README). The IDs are placeholders.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -392,7 +392,7 @@ test("IDs only in the ad's segments: the disagreement is the reason, not that th
 });
 
 test("an ad with no IDs is not verified, even with a permission that is ok", () => {
-  // checkPermission never gives this today: the guard is in pagestate.js too
+  // checkPermission never gives this today: the guard is in verdict.js too
   const s = checked(result({}, { ids: {} }), ad({ hand: {} }));
   assert.equal(s.phase, "couldntCheck");
 });

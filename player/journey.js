@@ -21,6 +21,8 @@
 // check has read the manifest they follow its signature, as the Content
 // Credentials panel does: the two can't disagree about the same ad.
 
+import { ids } from "./sentences.js";
+
 const PATHS = {
   ssai: {
     name: "SSAI",
@@ -36,8 +38,6 @@ const PATHS = {
 
 const DELIVERY_TONE = { kept: "ok", changed: "bad", unknown: "wait" };
 const VERDICT_TONE = { verified: "ok", notVerified: "bad", couldntCheck: "wait" };
-
-const ids = (n) => (n === 1 ? "1 ID" : `${n} IDs`);
 
 // With no result to show: no ad yet, the ad is here and being checked, or
 // the ad ended before its check finished
