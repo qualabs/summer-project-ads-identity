@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { pickScenario, scenarioSources, selectors } from "../scenarios.js";
+import { outBase, pickScenario, scenarioSources, selectors } from "../scenarios.js";
 
 const STREAMS = { ssai: { legit: "https://mt.example/legit.m3u8", tampered: "https://mt.example/tampered.m3u8" } };
 const pick = (search, sources) => pickScenario(new URLSearchParams(search), sources);
@@ -151,4 +151,9 @@ test("until the module loads, a link from when the page had two ads marks no sce
   for (const ad of ["legit", "tampered"]) {
     assert.deepEqual(markedEarly(`?path=sgai&ad=${ad}`), { path: ["SGAI"], scenario: [] });
   }
+});
+
+test("the pipeline's output is in out/ on this machine, and at the root once deployed", () => {
+  for (const host of ["localhost", "127.0.0.1", "[::1]"]) assert.equal(outBase(host), "../out");
+  assert.equal(outBase("demo.example.com"), "..");
 });

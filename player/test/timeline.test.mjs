@@ -6,7 +6,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clock, seekTarget, timeline } from "../timeline.js";
+import { clock, filled, seekTarget, spoken, timeline } from "../timeline.js";
 
 // SSAI, the shape of test/ssai.m3u8: content 0-8, ad 8-20, content 20-28.
 // One video of 28 s with 16 s of programme.
@@ -177,4 +177,17 @@ test("a programme with no duration yet has no marks", () => {
 test("SSAI seek at the ad's first instant is on the ad's bar, at its end on the programme's", () => {
   assert.equal(seekTarget(ssai(8), 3), 11);
   assert.equal(seekTarget(ssai(20), 13), 25);
+});
+
+// --- The seek bar's look and words
+
+test("how much of the bar is filled: none without a duration, never over all of it", () => {
+  assert.equal(filled({ position: 5, duration: 20 }), 0.25);
+  assert.equal(filled({ position: 5, duration: 0 }), 0);
+  assert.equal(filled({ position: 21, duration: 20 }), 1);
+});
+
+test("the seek bar in words says when the time is the ad's", () => {
+  assert.equal(spoken({ mode: "programme", position: 65, duration: 130 }), "1:05 of 2:10");
+  assert.equal(spoken({ mode: "ad", position: 5, duration: 78 }), "Ad, 0:05 of 1:18");
 });

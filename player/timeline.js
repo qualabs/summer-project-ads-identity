@@ -90,3 +90,10 @@ export function clock(seconds) {
   const s = Math.floor(known(seconds));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
+
+// How much of the bar is filled, from 0 to 1
+export const filled = ({ position, duration }) => (duration ? Math.min(1, position / duration) : 0);
+
+// The bar in words, for a screen reader
+export const spoken = ({ mode, position, duration }) =>
+  `${mode === "ad" ? "Ad, " : ""}${clock(position)} of ${clock(duration)}`;

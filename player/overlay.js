@@ -3,7 +3,7 @@
 //
 // It only words and arranges what the page state (pagestate.js) already
 // decided: no result is worked out here. No DOM, so it runs under Node's
-// test runner; index.html draws what overlay() returns.
+// test runner; draw.js draws what overlay() returns.
 //
 //   overlay(state, video) → null on programme content, or
 //     chips  [{kind, text, id?}]: the ad's clock, its path and its Ad-ID

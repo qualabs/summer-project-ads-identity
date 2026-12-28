@@ -4,7 +4,7 @@
 // It only words and arranges what the page state (pagestate.js) already
 // decided: the delivery and the check are state.last, and until a check
 // finishes there is none, so nothing here can show a failure early. No DOM,
-// so it runs under Node's test runner; index.html draws what journey()
+// so it runs under Node's test runner; draw.js draws what journey()
 // returns.
 //
 //   journey(state, path) → {milestones, steps}
