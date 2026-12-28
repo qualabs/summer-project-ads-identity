@@ -38,13 +38,15 @@ class Run(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.video = Path(tmp.name) / "signed_ad.mp4"
         self.video.write_bytes(b"not a real video")
-        for patch in (mock.patch.object(bridge.extract_hand, "extract", return_value=C2PA),
+        self.store = {"active_manifest": "m"}
+        for patch in (mock.patch.object(bridge.extract_hand, "read_store", return_value=self.store),
+                      mock.patch.object(bridge.extract_hand, "extract_from", return_value=C2PA),
                       mock.patch.object(bridge, "duration", return_value=78.083)):
             patch.start()
             self.addCleanup(patch.stop)
 
     def test_hand_ids_json_carries_the_ids_and_where_they_came_from(self):
-        hand_ids, _ = bridge.run(self.video, AD_ID, CFG)
+        hand_ids, _, _ = bridge.run(self.video, AD_ID, CFG)
         self.assertEqual(hand_ids["ad_id"], AD_ID)
         self.assertEqual(hand_ids["hand"], HAND)
         source = hand_ids["source"]
@@ -55,7 +57,7 @@ class Run(unittest.TestCase):
                                           "untrusted_cert": True, "hand_ids_from": "active manifest"})
 
     def test_svta2053_json_carries_the_payload_and_its_daterange_attributes(self):
-        _, svta = bridge.run(self.video, AD_ID, CFG)
+        _, svta, _ = bridge.run(self.video, AD_ID, CFG)
         payload = json.loads(base64.b64decode(svta["base64"]))
         self.assertEqual(payload, svta["payload"])
         self.assertEqual(payload["identifiers"][0], {"scheme": CFG["schemes"]["ad_id"], "value": AD_ID})
@@ -67,12 +69,19 @@ class Run(unittest.TestCase):
     def test_the_payload_carries_no_eidr(self):
         # The programme's EIDR is where the ad is placed, not the ad: whoever
         # places it writes it (the ad server, the SGAI content playlist)
-        hand_ids, svta = bridge.run(self.video, AD_ID, CFG)
+        hand_ids, svta, _ = bridge.run(self.video, AD_ID, CFG)
         self.assertNotIn(CFG["schemes"]["eidr"], [i["scheme"] for i in svta["payload"]["identifiers"]])
         self.assertNotIn("eidr", hand_ids)
 
+    def test_reads_the_store_once_and_returns_it(self):
+        # package_ad.py reads the soft binding from it, with no second c2patool run
+        *_, store = bridge.run(self.video, AD_ID, CFG)
+        self.assertIs(store, self.store)
+        bridge.extract_hand.read_store.assert_called_once_with(self.video)
+        bridge.extract_hand.extract_from.assert_called_once_with(self.store)
+
     def test_an_untrusted_file_raises_before_anything_is_built(self):
-        bridge.extract_hand.extract.side_effect = extract_hand.NotTrusted("invalid manifest")
+        bridge.extract_hand.extract_from.side_effect = extract_hand.NotTrusted("invalid manifest")
         with self.assertRaises(extract_hand.NotTrusted):
             bridge.run(self.video, AD_ID, CFG)
 
@@ -145,7 +154,7 @@ class Outputs(unittest.TestCase):
         self.main({"return_value": ({"ad_id": AD_ID, "hand": HAND,
                                      "source": {"c2pa": {"validation_state": "Valid", "signer": "Test Signer",
                                                          "untrusted_cert": False}}},
-                                    {"base64": "QUJD"})})
+                                    {"base64": "QUJD"}, {})})
         self.assertEqual(json.loads((self.out / "hand_ids.json").read_text(encoding="utf-8"))["hand"], HAND)
         self.assertEqual(json.loads((self.out / "svta2053.json").read_text(encoding="utf-8")), {"base64": "QUJD"})
         # run gets no EIDR: the ad's outputs don't carry the programme's

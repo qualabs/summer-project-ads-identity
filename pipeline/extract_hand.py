@@ -36,6 +36,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from tools import Failed
+
 CAST = "org.hand-id.cast"
 PROGRAMME = "org.qualabs.programme"
 # An EIDR content ID: the 10.5240 prefix, five groups of four hex digits and a
@@ -66,7 +68,8 @@ def read_store(path):
     c2patool's report of a file's manifest store: a video, or a detached
     .c2pa. Validated against the player's trust anchors, given in a
     settings file: c2patool's trust --trust_anchors takes a Windows path
-    (C:/...) for a URL and refuses it.
+    (C:/...) for a URL and refuses it. No c2patool is a Failed, not an
+    untrusted file.
     """
     settings = {"verify": {"verify_trust": True}, "trust": {"trust_anchors": trust_anchors()}}
     with tempfile.TemporaryDirectory() as tmp:
@@ -76,6 +79,8 @@ def read_store(path):
             out = subprocess.run(["c2patool", str(path), "--settings", str(settings_file)],
                                  capture_output=True, text=True, check=True).stdout
             return json.loads(out)
+        except FileNotFoundError:
+            raise Failed("c2patool is not on the PATH") from None
         except (subprocess.CalledProcessError, json.JSONDecodeError):
             raise NotTrusted("the file has no C2PA manifest (was it already transcoded?)")
 
@@ -114,7 +119,8 @@ def validated(store, tolerated=TOLERATED):
 
 
 def provenance(store, failures, depth):
-    """Where the IDs came from: which manifest, who signed, how it validated."""
+    """Where the IDs came from: which manifest, who signed, how it validated.
+    "accepted": the failures c2patool reported and the caller tolerated."""
     active = store["manifests"][store["active_manifest"]]
     return {
         "from": "active manifest" if depth == 0 else f"ingredient level {depth}",
@@ -122,6 +128,7 @@ def provenance(store, failures, depth):
         # Always false now: kept, as contract 1 has it
         "untrusted_cert": UNTRUSTED in failures,
         "validation_state": store.get("validation_state"),
+        "accepted": failures,
     }
 
 

@@ -82,14 +82,19 @@ class EncodeChecked(unittest.TestCase):
 
 class DaterangeLine(unittest.TestCase):
     def test_the_line_has_the_class_the_dates_and_the_signal(self):
-        line = svta2053.daterange_line("ad-1", "2026-01-01T00:01:00.000Z", 78.0833, "QUJD")
+        line = svta2053.daterange_line("ad-1", "2026-01-01T00:01:00.000Z", 78.0833, "QUJD",
+                                       IDS["svta2053"]["class"])
         self.assertEqual(
             line,
             '#EXT-X-DATERANGE:ID="ad-1",CLASS="urn:svta:advertising-wg:ad-creative-signaling",'
             'START-DATE="2026-01-01T00:01:00.000Z",DURATION=78.083,'
             'X-AD-CREATIVE-SIGNALING="QUJD"',
         )
-        self.assertEqual(svta2053.CLASS, IDS["svta2053"]["class"])
+
+    def test_the_class_comes_from_whoever_calls(self):
+        # ids.json's svta2053.class, the one production uses: no default here
+        with self.assertRaises(TypeError):
+            svta2053.daterange_line("ad-1", "2026-01-01T00:01:00.000Z", 78.0833, "QUJD")
 
 
 if __name__ == "__main__":

@@ -22,8 +22,9 @@ Prints JSON. "accepted" lists the failures c2patool reported and this
 accepts; c2patool's own validation_state is "Invalid" for any failure, so it
 says Invalid for a manifest read without its video. Exit code 3 when there
 is no watermark (or no manifest for it), 2 when the manifest can't be
-trusted or is not this watermark's, 1 when the inputs can't be read or the
-repository can't be reached (or answers with an error other than 403/404).
+trusted or is not this watermark's, 1 when a tool is missing, the inputs
+can't be read or the repository can't be reached (or answers with an error
+other than 403/404).
 
 Needs node, ffmpeg, ffprobe and c2patool on the PATH.
 """
@@ -42,6 +43,7 @@ ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
 import extract_hand  # noqa: E402
 import softbinding  # noqa: E402
+from tools import Failed, step  # noqa: E402
 
 # The manifest is read without the video it was signed on
 TOLERATED = extract_hand.TOLERATED | {"assertion.bmffHash.mismatch"}
@@ -51,19 +53,15 @@ class NotFound(Exception):
     pass
 
 
-class Failed(Exception):
-    """The inputs couldn't be read, or the repository couldn't be reached."""
-
-
 def read_watermark(inputs, run=subprocess.run):
     """What wmtool.mjs reads from the inputs: {"id", "ok", "strength", "frames"}."""
+    shown = " ".join(map(str, inputs))
+    out = step(run, ["node", str(HERE / "wmtool.mjs"), "read", *map(str, inputs)], f"reading {shown}",
+               capture_output=True, text=True).stdout
     try:
-        out = run(["node", str(HERE / "wmtool.mjs"), "read", *map(str, inputs)],
-                  capture_output=True, text=True, check=True).stdout
-    except subprocess.CalledProcessError as e:
-        last = (e.stderr or "").strip().splitlines()[-1:] or ["no message"]
-        raise Failed(f"couldn't read {' '.join(map(str, inputs))}: {last[0]}")
-    return json.loads(out)
+        return json.loads(out)
+    except json.JSONDecodeError:
+        raise Failed(f"wmtool.mjs read {shown}: its answer is not JSON") from None
 
 
 def fetch_manifest(repo, wm_id, dst, urlopen=urllib.request.urlopen):
@@ -98,8 +96,7 @@ def check_manifest(store, wm_id):
     if bound != wm_id:
         raise extract_hand.NotTrusted(
             f"the repository's manifest for watermark {wm_id} binds to {bound or 'no watermark'}: it is not this ad's")
-    failures = [f["code"] for f in store.get("validation_results", {}).get("activeManifest", {}).get("failure", [])]
-    return {**found, "accepted": failures}
+    return found
 
 
 def recover(inputs, repo, read=read_watermark, fetch=fetch_manifest, read_store=extract_hand.read_store):

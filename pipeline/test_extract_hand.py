@@ -65,6 +65,12 @@ class NoManifest(unittest.TestCase):
                 self.assertRaisesRegex(extract_hand.NotTrusted, "no C2PA manifest"):
             extract_hand.extract("ad.mp4")
 
+    def test_a_missing_c2patool_is_a_failure_not_an_untrusted_file(self):
+        with mock.patch.object(extract_hand.subprocess, "run", side_effect=FileNotFoundError("c2patool")), \
+                self.assertRaises(extract_hand.Failed) as e:
+            extract_hand.extract("ad.mp4")
+        self.assertEqual(str(e.exception), "c2patool is not on the PATH")
+
     def test_c2patool_is_called_on_the_file_with_the_player_s_trust_anchors(self):
         seen = {}
 
@@ -126,6 +132,7 @@ class Validation(unittest.TestCase):
         with c2patool_prints(store([identity(humanIdentity=T01, licensedHumanLikeness=T02)])):
             r = extract_hand.extract("ad.mp4")
         self.assertFalse(r["untrusted_cert"])
+        self.assertEqual(r["accepted"], [])
 
 
 class WhereTheIdsAre(unittest.TestCase):

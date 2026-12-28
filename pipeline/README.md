@@ -21,7 +21,11 @@ manifest, and handed to the ad chain only when the signature holds?
   ingredient).
 - [`svta2053.py`](svta2053.py): the SVTA2053 payload
   (`{"version": 1, "identifiers": [...]}`, base64) and the
-  `EXT-X-DATERANGE` line (contract 3).
+  `EXT-X-DATERANGE` line (contract 3), with the class its caller gives
+  (`ids.json`'s `svta2053.class`).
+- [`tools.py`](tools.py): how a tool is run here and in `ad-packaging/`
+  (`recover.py`, `sign_mezzanine.py`): a missing or failing tool is a
+  `Failed` that names it and gives the last line it wrote.
 - [`demo_ads.py`](demo_ads.py): the demo's ads, from `demo_ads` in
   [`ids.json`](../ids.json), checked.
 
@@ -120,7 +124,7 @@ the tests with placeholder IDs (`10.23/AAAA-…`). They cover:
   a type with no scheme in `ids.json` refused), its decoding (other
   versions and identifiers without scheme or value refused), the round trip
   and the `EXT-X-DATERANGE` line.
-- `test_extract_hand.py`: no manifest, the trust anchors (the player's,
+- `test_extract_hand.py`: no manifest, no c2patool, the trust anchors (the player's,
   given to c2patool), the validation failures (refused and named, a signer
   outside our root CA too),
   the IDs in the active manifest or an ingredient, and the refusals (no
@@ -129,8 +133,9 @@ the tests with placeholder IDs (`10.23/AAAA-…`). They cover:
   `legit`, a name that can't be a folder, an entry without a known type), and
   that the repository's own list is valid.
 - `test_bridge.py`: what `hand_ids.json` and `svta2053.json` carry, the
-  duration, and that an untrusted file (a signer outside our root CA
-  among them) exits 2 and removes the previous output. With `--content`:
+  manifest store read once and returned, the duration, and that an
+  untrusted file (a signer outside our root CA among them) exits 2 and
+  removes the previous output. With `--content`:
   what `content_ids.json` carries (no Ad-ID, no SVTA2053), its default
   folder, and that an untrusted programme (same) exits 2 and removes only
   its own previous output.
@@ -138,6 +143,8 @@ the tests with placeholder IDs (`10.23/AAAA-…`). They cover:
   missing cast as an empty list, both from an ingredient, the same
   validation as an ad, and the refusals (no `org.qualabs.programme`, an
   EIDR that is not one, a cast that is not a list of Type 01).
+- `test_tools.py`: a missing tool, a failing one (the last line it wrote,
+  or its exit code).
 
 Not covered: `c2patool` itself and a real signed file. That still needs the
 mezzanine in `media_src/` and a run of the bridge by hand.

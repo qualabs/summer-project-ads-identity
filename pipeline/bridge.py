@@ -95,8 +95,13 @@ def run_content(video):
 
 
 def run(video, ad_id, cfg):
-    """Returns (hand_ids, svta). Raises extract_hand.NotTrusted."""
-    c2pa = extract_hand.extract(video)
+    """
+    Returns (hand_ids, svta, store): store is c2patool's report of the
+    manifest, read once, for whoever needs more of it (package_ad.py, the
+    soft binding). Raises extract_hand.NotTrusted.
+    """
+    store = extract_hand.read_store(video)
+    c2pa = extract_hand.extract_from(store)
     source = source_of(video, c2pa, "hand_ids_from")
     video = Path(video)
     hand_ids = {
@@ -122,13 +127,18 @@ def run(video, ad_id, cfg):
                 "SSAI: where the ad landed in the stitched playlist).",
         "source": {"file": video.name, "sha256": source["sha256"]},
     }
-    return hand_ids, svta
+    return hand_ids, svta, store
+
+
+def write_json(path, obj):
+    """One output file, written the way every bridge output is."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def write(out_dir, hand_ids, svta):
-    out_dir.mkdir(parents=True, exist_ok=True)
     for name, obj in zip(OUTPUTS, (hand_ids, svta)):
-        (out_dir / name).write_text(json.dumps(obj, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        write_json(out_dir / name, obj)
 
 
 def clear(out_dir):
@@ -137,9 +147,7 @@ def clear(out_dir):
 
 
 def write_content(out_dir, content_ids):
-    out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / CONTENT_OUTPUT).write_text(json.dumps(content_ids, indent=2, ensure_ascii=False) + "\n",
-                                          encoding="utf-8")
+    write_json(out_dir / CONTENT_OUTPUT, content_ids)
 
 
 def clear_content(out_dir):
@@ -189,7 +197,7 @@ def main():
 
     out_dir = Path(args.out or ROOT / "out" / "bridge")
     try:
-        hand_ids, svta = run(args.video, args.ad_id, ids["svta2053"])
+        hand_ids, svta, _ = run(args.video, args.ad_id, ids["svta2053"])
     except extract_hand.NotTrusted as e:
         clear(out_dir)
         print(f"⛔ {e}. Nothing is written.")
