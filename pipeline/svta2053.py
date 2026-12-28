@@ -25,7 +25,6 @@ import base64
 import json
 import sys
 
-CLASS = "urn:svta:advertising-wg:ad-creative-signaling"
 ATTRIBUTE = "X-AD-CREATIVE-SIGNALING"
 
 
@@ -60,7 +59,7 @@ def encode_checked(p):
     return b64
 
 
-def daterange_line(event_id, start_iso, duration, b64, cls=CLASS):
+def daterange_line(event_id, start_iso, duration, b64, cls):
     """
     The line whoever writes the playlist adds: the ad's own playlist (SGAI,
     START-DATE = its first PROGRAM-DATE-TIME) or the stitched one after SSAI

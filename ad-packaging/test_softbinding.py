@@ -187,6 +187,23 @@ class Recover(unittest.TestCase):
             recover.read_watermark(["copy.mp4"], run=broken)
         self.assertIn("ffmpeg exited with 69", str(e.exception))
 
+    def test_a_missing_tool_or_an_unreadable_answer_is_a_failure_not_a_traceback(self):
+        import subprocess
+
+        def no_node(cmd, **kwargs):
+            raise FileNotFoundError(cmd[0])
+        with self.assertRaises(recover.Failed) as e:
+            recover.read_watermark(["copy.mp4"], run=no_node)
+        self.assertEqual(str(e.exception), "node is not on the PATH")
+
+        def not_json(cmd, **kwargs):
+            return subprocess.CompletedProcess(cmd, 0, stdout="Warning: something\n")
+        with self.assertRaisesRegex(recover.Failed, "copy.mp4.*not JSON"):
+            recover.read_watermark(["copy.mp4"], run=not_json)
+
+    def test_recover_and_sign_mezzanine_fail_the_same_way(self):
+        self.assertIs(recover.Failed, sign_mezzanine.Failed)
+
     def test_only_403_and_404_mean_no_manifest(self):
         import urllib.error
 

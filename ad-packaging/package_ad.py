@@ -209,11 +209,8 @@ def write_bridge_output(bridge_dir, hand_ids, svta, ads):
     """
     bridge.write(bridge_dir, hand_ids, svta)
     for name, changed in ads.items():
-        d = bridge_dir / name
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "hand_ids.json").write_text(
-            json.dumps({**hand_ids, "hand": with_changed_id(hand_ids["hand"], changed)},
-                       indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        bridge.write_json(bridge_dir / name / bridge.OUTPUTS[0],
+                          {**hand_ids, "hand": with_changed_id(hand_ids["hand"], changed)})
 
 
 def with_daterange(playlist_text, daterange, segment_prefix=""):
@@ -260,7 +257,7 @@ def package(args, ids, ads, out, hand_ids, attrs, manifest, wm=None):
     """
     Encode and write every playlist and the manifest. ads: {name: the HAND
     type changed, or None} (demo_ads.read). wm: the watermark ID and where its
-    copy of the manifest goes, or None.
+    copy of the manifest goes, or None. Returns how many segments the ad has.
     """
     # 2. The manifest the bridge just verified, for the player (contract 4),
     #    and under the watermark ID, then encode once
@@ -279,7 +276,7 @@ def package(args, ids, ads, out, hand_ids, attrs, manifest, wm=None):
     (legit / "index.m3u8").write_text(with_daterange(raw, line))
     #    and the same payload inside every segment, which the other playlists
     #    point at too
-    tag_segments(legit, attrs[svta2053.ATTRIBUTE])
+    segments = tag_segments(legit, attrs[svta2053.ATTRIBUTE])
 
     # 4. The other ads, and the legit one under the ad server's default name:
     #    same segments, with one HAND ID changed in the payload if the ad has
@@ -307,6 +304,7 @@ def package(args, ids, ads, out, hand_ids, attrs, manifest, wm=None):
         "manifest": manifest.name,
         "watermark": {"id": wm["id"], "manifest": wm["manifest"].relative_to(manifest.parent).as_posix()} if wm else None,
     }, indent=2) + "\n", encoding="utf-8")
+    return segments
 
 
 def main():
@@ -329,7 +327,7 @@ def main():
 
     # 1. Bridge: verify and extract before encoding (the re-encode breaks the signature)
     try:
-        hand_ids, svta = bridge.run(args.mezzanine, args.ad_id, ids["svta2053"])
+        hand_ids, svta, store = bridge.run(args.mezzanine, args.ad_id, ids["svta2053"])
     except extract_hand.NotTrusted as e:
         clear_outputs(bridge_dir, out, ads, manifest)
         print(f"⛔ {e}. Nothing packaged: this ad must not be served.")
@@ -344,14 +342,10 @@ def main():
         sys.exit("the bridge could not read the duration. Nothing packaged.")
     # The watermark ID the manifest binds to, if any (softbinding.py)
     try:
-        wm_id = softbinding.watermark_id(extract_hand.read_store(args.mezzanine))
+        wm_id = softbinding.watermark_id(store)
     except ValueError as e:
         clear_outputs(bridge_dir, out, ads, manifest)
         sys.exit(f"the manifest's soft binding is malformed: {e}. Nothing packaged.")
-    except extract_hand.NotTrusted as e:
-        clear_outputs(bridge_dir, out, ads, manifest)
-        print(f"⛔ {e}. Nothing packaged: this ad must not be served.")
-        sys.exit(2)
     wm = {"id": wm_id, "manifest": softbinding.repo_path(args.c2pa_out, wm_id)} if wm_id else None
     wm_manifest = wm["manifest"] if wm else None
     if wm_taken(wm_manifest, out, manifest.parent):
@@ -362,7 +356,7 @@ def main():
     # Remove the previous run first: until the end, nothing is servable
     clear_outputs(bridge_dir, out, ads, manifest, wm_manifest)
     try:
-        package(args, ids, ads, out, hand_ids, attrs, manifest, wm)
+        n = package(args, ids, ads, out, hand_ids, attrs, manifest, wm)
     except BaseException:
         clear_outputs(bridge_dir, out, ads, manifest, wm_manifest)
         print("⛔ Packaging failed. Nothing packaged: this ad must not be served.")
@@ -373,7 +367,6 @@ def main():
 
     c = hand_ids["source"]["c2pa"]
     print(f"✅ C2PA {c['validation_state']}, signed by \"{c['signer']}\"")
-    n = sum(1 for l in (out / LEGIT / "index.m3u8").read_text().splitlines() if l.endswith(".ts"))
     print(f"→ {out / LEGIT / 'index.m3u8'}  ({n} segments, {attrs['DURATION']} s)")
     for name, changed in ads.items():
         if changed:

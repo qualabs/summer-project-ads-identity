@@ -45,23 +45,9 @@ ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
 import extract_hand  # noqa: E402
 import softbinding  # noqa: E402
+from tools import Failed, step  # noqa: E402
 
 ACTIONS = ("c2pa.actions", "c2pa.actions.v2")
-
-
-class Failed(Exception):
-    """wmtool.mjs or c2patool failed."""
-
-
-def step(run, cmd, what, **kwargs):
-    """Runs one tool; its failure is a Failed with the last line it wrote."""
-    try:
-        run(cmd, check=True, **kwargs)
-    except FileNotFoundError:
-        raise Failed(f"{cmd[0]} is not on the PATH") from None
-    except subprocess.CalledProcessError as e:
-        last = [line.strip() for line in (e.stderr or "").splitlines() if line.strip()][-1:]
-        raise Failed(f"{what} failed: {last[0] if last else f'exit code {e.returncode}'}") from None
 
 
 def checkouts(root=ROOT, run=subprocess.run):
