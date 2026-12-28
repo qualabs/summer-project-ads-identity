@@ -70,19 +70,8 @@ python ad-packaging/id3ts.py out/ad/legit/seg_000.ts   # the payloads a segment 
 ffprobe -v error -show_entries stream=codec_name -of csv=p=0 out/ad/legit/seg_000.ts   # h264, aac, timed_id3
 ```
 
-`emsg.py` is the SSAI experiment (see "What we found"): MediaTailor takes
-the MP4, ffmpeg can't put timed ID3 in one, and the standard place is an
-`emsg` box in a fragmented MP4 (AOM, ID3 in CMAF:
-`https://aomedia.org/emsg/ID3`, the message is the same ID3 tag). It
-remuxes the MP4 without re-encoding and writes one before every fragment,
-at that fragment's video decode time (`tfdt`). It writes no `mfra` index,
-whose absolute offsets the inserted boxes would make wrong.
-It is not part of `package_ad.py`.
-
-```bash
-python ad-packaging/emsg.py out/ad/legit/ad.mp4 out/ad/id3test/ad.mp4 <base64 payload>
-python ad-packaging/id3ts.py <segment MediaTailor stitched>   # what is left of it
-```
+On SSAI the IDs don't reach the segments: the experiment that tried, with
+`emsg` boxes in the MP4, is in "What we found".
 
 ## The watermark in the picture (#167)
 
@@ -266,15 +255,22 @@ python pipeline/svta2053.py <base64 of X-AD-CREATIVE-SIGNALING>
   Type 04 "In the segments" under the changed one.
 - **They don't survive MediaTailor (SSAI).** ffmpeg writes a broken file when
   asked to copy the `timed_id3` stream into an MP4 or MOV, so the
-  progressive `ad.mp4` has no place for them. With the payload as ID3 in
-  `emsg` boxes of a fragmented MP4 (`emsg.py`, 43 boxes, uploaded as the ad
-  `id3test` on 14 December 2026), MediaTailor stitched the ad as MPEG-TS
+  progressive `ad.mp4` has no place for them. The standard place is an
+  `emsg` box in a fragmented MP4 (AOM, ID3 in CMAF:
+  `https://aomedia.org/emsg/ID3`, the message is the same ID3 tag).
+  `emsg.py` remuxed the MP4 without re-encoding and wrote one before every
+  fragment, at that fragment's video decode time (`tfdt`), with no `mfra`
+  index, whose absolute offsets the inserted boxes would have made wrong.
+  With the payload in those boxes (43 of them, uploaded as the ad `id3test`
+  on 14 December 2026), MediaTailor stitched the ad as MPEG-TS
   segments with only PAT, PMT, H.264 and AAC: no ID3 stream, no `emsg`, no
   payload in any of the 39 segments (78 s), in a session opened right after
   the upload and in a new one three minutes later, once the transcode was
   done. It transcodes the ad and writes no
   metadata of the creative. On SSAI the IDs reach the player only through
   the VAST and the `EXT-X-DATERANGE` MediaTailor writes (contract 3).
+  `emsg.py` and its tests were then removed; the code is in the history
+  ([`ad-packaging/emsg.py` at `ed2fefc`](https://github.com/qualabs/summer-project-ads-identity/blob/ed2fefcc94f2ac3b5138d20f28195e3e1c636995/ad-packaging/emsg.py)).
 - **The watermark survives our packaging and lower re-encodes, read over the
   whole ad** (14 December 2026, the 4K mezzanine, 78 s, 1874 frames, before
   MediaTailor). The ID comes back from segments made with packaging's encode
