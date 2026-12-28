@@ -838,6 +838,15 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
 
 ## What we found
 
+- Up to v0.7.1 the player's files had no `Cache-Control`, so Chrome used its
+  copies of them for a while without asking. With v0.7.1's modules cached, a
+  new page that imports something they don't export stops with a
+  `SyntaxError` before anything runs (tried in headless Chrome). The upload
+  now says `no-cache`, and the import map in `index.html` gives those modules
+  a new URL (`?v=2`) for the browsers that still hold the old ones. It doesn't
+  need a new number at each version. The desktop app's built-in browser
+  doesn't show this: it always fetches again.
+
 - In SGAI the main player never sees the ad's playlist: the IDs have to be read
   from the interstitial's asset player. The ad's playlist is preloaded, so the
   IDs arrive before the ad starts, in time for a permission check. How early

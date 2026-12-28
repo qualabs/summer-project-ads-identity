@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,400;0,500;0,600;0,700;1,600&family=Manrope:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="./page.css">
+<link rel="stylesheet" href="./page.css?v=2">
 </head>
 <body>
 <div class="page">
@@ -156,6 +156,30 @@
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.6.15/dist/hls.min.js"
         integrity="sha384-iZBI1/lW9u8FcBjxuQ8nPTsU7TXhZNtzkV8H3gQHSTgz+VYQoKWqGlBHqhO84alJ"
         crossorigin="anonymous"></script>
+<!-- Up to v0.7.1 the upload set no Cache-Control, so a browser may still use
+     its old copy of these modules, which lacks what the new ones import. Here
+     they get a URL it has no copy of. The upload says no-cache now
+     (infra/upload.sh), so this needs no change at each version. -->
+<script type="importmap">
+{
+  "imports": {
+    "./adreader.js": "./adreader.js?v=2",
+    "./checks.js": "./checks.js?v=2",
+    "./hand.js": "./hand.js?v=2",
+    "./id3.js": "./id3.js?v=2",
+    "./journey.js": "./journey.js?v=2",
+    "./overlay.js": "./overlay.js?v=2",
+    "./pagestate.js": "./pagestate.js?v=2",
+    "./player.js": "./player.js?v=2",
+    "./scenarios.js": "./scenarios.js?v=2",
+    "./seekguard.js": "./seekguard.js?v=2",
+    "./signature.js": "./signature.js?v=2",
+    "./svta2053.js": "./svta2053.js?v=2",
+    "./timeline.js": "./timeline.js?v=2",
+    "./trustanchors.js": "./trustanchors.js?v=2"
+  }
+}
+</script>
 <script type="module" src="./page.js"></script>
 </body>
 </html>
