@@ -43,8 +43,3 @@ output "ssai_urls" {
   description = "The content stream with each ad stitched by MediaTailor, by ad name (empty without MediaTailor)."
   value       = local.ssai_urls
 }
-
-output "ssai_session_url" {
-  description = "MediaTailor's session initialization prefix, for client-side reporting (null without MediaTailor)."
-  value       = var.enable_mediatailor ? local.mediatailor_outputs["SessionInitializationEndpointPrefix"] : null
-}

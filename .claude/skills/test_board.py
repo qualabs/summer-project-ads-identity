@@ -1,5 +1,8 @@
 """Unit tests for board.py: the parts that don't talk to GitHub."""
+import contextlib
+import io
 import unittest
+from unittest import mock
 
 import board
 
@@ -59,8 +62,29 @@ class MatchColumn(unittest.TestCase):
 
 
 class CommandLine(unittest.TestCase):
+    def main(self, *argv, run=None):
+        """board.main with gh never really run: (exit code, what it printed on stderr)."""
+        stderr = io.StringIO()
+        no_gh = AssertionError("gh was run")
+        with mock.patch.object(board.subprocess, "run", side_effect=run or no_gh), \
+                contextlib.redirect_stderr(stderr):
+            code = board.main(list(argv))
+        return code, stderr.getvalue()
+
     def test_a_wrong_command_is_a_usage_error(self):
         self.assertEqual(board.main(["move", "57"]), 64)
+
+    def test_a_bad_issue_number_is_refused_before_gh_runs(self):
+        for argv in (["status", "abc"], ["move", "5x", "Backlog"], ["sub", "48", "#57"], ["sub", "", "57"]):
+            with self.subTest(argv=argv):
+                code, printed = self.main(*argv)
+                self.assertEqual(code, 1)
+                self.assertIn("board: Not an issue number", printed)
+
+    def test_a_missing_gh_is_a_board_error(self):
+        code, printed = self.main("columns", run=FileNotFoundError(2, "No such file", "gh"))
+        self.assertEqual(code, 1)
+        self.assertIn("board: gh is not installed", printed)
 
 
 if __name__ == "__main__":

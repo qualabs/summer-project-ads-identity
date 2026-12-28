@@ -108,9 +108,6 @@ resource "aws_cloudformation_stack" "mediatailor" {
       HlsManifestEndpointPrefix = {
         Value = { "Fn::GetAtt" = ["Playback", "HlsConfiguration.ManifestEndpointPrefix"] }
       }
-      SessionInitializationEndpointPrefix = {
-        Value = { "Fn::GetAtt" = ["Playback", "SessionInitializationEndpointPrefix"] }
-      }
     }
   })
 }

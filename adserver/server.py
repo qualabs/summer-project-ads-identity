@@ -226,7 +226,7 @@ def make_handler(bridge_output, media_base, candidates=()):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8080)
-    ap.add_argument("--bridge-output", "--bridge-dir", dest="bridge_output",
+    ap.add_argument("--bridge-output",
                     default=os.environ.get("BRIDGE_OUTPUT", str(ROOT / "out" / "bridge")),
                     help="local folder, http(s):// base URL or s3://bucket/prefix")
     ap.add_argument("--media-base", default=os.environ.get("AD_MEDIA_BASE", "http://localhost:8090/out/ad"))
