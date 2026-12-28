@@ -174,3 +174,27 @@ test("checkAd: both checks, joined", async () => {
   assert.deepEqual(r.ids.type04, { id: T04, signed: T04, match: true, inHand: true });
   assert.equal(r.manifest.signer, "C2PA Test Signing Cert");
 });
+
+// A check that crashes, instead of saying it couldn't run, counts as one that
+// couldn't: checkAd never throws, and the other check's result still counts.
+const NOT_FOUND = async () => ({ ok: false, status: 404 });
+
+test("checkAd: a manifest with an unexpected shape is couldn't check, and the HAND look-up still counts", async () => {
+  const store = { active_manifest: "m", manifests: { m: { assertions: "not a list" } } };
+  const fetchImpl = async (url) => (url.endsWith(".c2pa")
+    ? { ok: true, status: 200, arrayBuffer: async () => store }
+    : { ok: false, status: 401, json: async () => ({ message: "Unauthenticated" }) });
+  const r = await checkAd(AD, { base: "../out", fetchImpl, read: async (bytes) => bytes });
+  assert.equal(r.signature, "unknown");
+  assert.equal(r.ids.type02.inHand, false);
+  assert.match(r.problems[0], /^couldn't check the signature: /);
+  assert.equal(page(AD, r).phase, "notVerified");
+});
+
+test("checkAd: a HAND check that crashes is couldn't check", async () => {
+  const fetchImpl = (url) => (url.endsWith(".c2pa") ? NOT_FOUND() : Promise.reject(undefined));
+  const r = await checkAd(AD, { base: "../out", fetchImpl });
+  assert.equal(r.permission, "unknown");
+  assert.ok(r.problems.some((p) => p.startsWith("couldn't check HAND: ")));
+  assert.equal(page(AD, r).phase, "couldntCheck");
+});

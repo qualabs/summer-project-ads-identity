@@ -37,8 +37,9 @@ parallel and share everything else:
   README). `infra/vast2sgai/` deploys vast-2-sgai as a Lambda, with its own
   Terraform state. Both states are in S3 (see `infra/README.md`).
   `infra/ci/` has the roles GitHub Actions assumes (see its README)
-- `.github/workflows/` — `plan.yml` shows the Terraform plan of `infra/` in a
-  pull request; `deploy.yml` applies it and uploads the player when a version
+- `.github/workflows/` — `plan.yml` validates the three Terraform roots and
+  shows the plan of `infra/` in a pull request; `deploy.yml` applies it and
+  uploads the player when a version
   tag (`v*`) is pushed, not on a merge (see `infra/README.md`, "Releasing a
   version"). The media is never uploaded from there (see `infra/README.md`).
   `tests.yml` runs every piece's unit tests on each pull request and on pushes

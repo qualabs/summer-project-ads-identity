@@ -87,12 +87,29 @@ The options are written in `index.html` too, so the selectors are on the page
 from its first paint, on a reload as well: the page's script draws them only
 after it has loaded its modules and fetched `streams.json`. Until then a small
 inline script marks the option the URL asks for (the first one of each
-selector with no parameters). A unit test keeps the written options equal to
-the ones `scenarios.js` gives.
+selector with no parameters; no scenario on an old `?ad=` link, since only
+`scenarios.js` knows which one it opens). Unit tests keep the written options
+equal to the ones `scenarios.js` gives, and that script from marking another
+option than the module will.
 `?src=<url>` still loads any other stream; then no option is marked. A link
 from when the page had two ads still works: `?ad=legit` opens the legitimate
 ad and `?ad=tampered` opens "Swapped HAND ID", the one that shows an ID that
 differs as the tampered ad did.
+
+When the page itself can't do its work, a notice in the middle of the video
+says so (#205):
+
+- `ids.json` doesn't load, or has no SVTA2053 schemes: no ID can be read, so
+  no stream is loaded either. The selectors are plain links then: picking an
+  option loads the page again.
+- The page fails while it works out or draws an ad's result, whether the
+  result came before the ad or during it. The error is in the console, and
+  the notice goes away when the ad ends.
+
+A check that fails to run is not one of these: the ad's own panel says
+"Couldn't check" (see "The result per ID"). That includes a check that
+crashes, on a manifest with a shape nobody expected for example; what the
+other check found still counts.
 
 - **Over the video, while an ad plays** (see "Over the video"): chips with
   the ad's clock, its path and its Ad-ID, the CR icon, and the Content
@@ -137,7 +154,8 @@ from").
 - `hand.js`: the permission check (see "Permission check")
 - `seekguard.js`: on SSAI, what a seek does around the ad (see "The ad can't
   be skipped"): the decision, and `guardSeeks`, which applies it to the video
-- `svta2053.js`: decodes the payload and sorts the identifiers by scheme
+- `svta2053.js`: loads the schemes from `ids.json`, decodes the payload and
+  sorts the identifiers by scheme
 - `timeline.js`: what the control bar shows (the programme's bar, or the
   ad's) and where in the video a seek on it goes. No DOM and no hls.js
 - `pagestate.js`: what the page shows, from what the player reports (see
@@ -252,11 +270,11 @@ about is "Couldn't check".
 | Part | Values | Rule |
 |---|---|---|
 | `delivery.state` (milestone 2, steps 4 and 5) | `kept` | every `match` is true |
-| | `changed` | a `match` is false, or the segments carry another ID |
+| | `changed` | a `match` is false (also when none of the signed IDs arrived: "3 IDs missing"), the segments carry another ID, or the only IDs are in the segments and can't be read |
 | | `unknown` | neither: something was not compared |
 | `verdict`, also the phase (CR icon, banner, milestone 3, step 6) | `verified` | the signature is valid, every ID matches and is in HAND, and the permission is ok |
-| | `notVerified` | anything failed |
-| | `couldntCheck` | nothing failed, but something could not run. An ad with no IDs to check is here too, not verified |
+| | `notVerified` | anything failed. An ad with no HAND IDs is here too: with no Type 02 the permission check fails |
+| | `couldntCheck` | nothing failed, but something could not run |
 
 So the delivery and the check are two results: "Non-existent HAND ID" is
 `kept` and `notVerified`.
@@ -266,10 +284,14 @@ So the delivery and the check are two results: "Non-existent HAND ID" is
 `check.after` (milestone 3, during the ad and after it) and `check.step`
 (step 6: `text`, `note`, `chip`). Those of the three scenarios are the
 design's (#118, #119). Of several failures the sentences name the first one
-the checks meet: the signature, the comparison, the look-up in HAND, the
-segments, the permission. The segments come after HAND so that the three
-scenarios keep the design's sentences when the segments disagree too (on
-SGAI the tampered ad's do).
+the checks meet: the signature, an ad with no IDs (neither in the playlist nor
+in the segments; if the segments' can't be read, the sentences are those of an
+unreadable ad, since it may have some), the comparison, the look-up in HAND, the segments, the
+permission. The segments come after HAND so that the three scenarios keep the
+design's sentences when the segments disagree too (on SGAI the tampered ad's
+do). When only the permission fails, the banner calls the IDs "the signed
+ones" only if the signature is valid and every ID matches; if they were not
+compared, it says that could not be checked.
 
 The state also passes on `signature`, `manifest` and `problems` for the
 panel, while the ad plays.
@@ -293,8 +315,9 @@ panel, while the ad plays.
 - An ID changed on the way to one HAND does not have (today's tampered ad):
   the row says "Not in HAND", the delivery is `changed` ("One ID was changed
   on the way to one that does not exist in HAND.").
-- The sentences for an invalid signature, a failed permission, a check that
-  could not run and an unreadable ad are ours, written after the design's.
+- The sentences for an invalid signature, an ad with no IDs, a failed
+  permission, a check that could not run and an unreadable ad are ours,
+  written after the design's.
 - With an invalid signature the state still passes on `manifest`: whether
   the panel shows "Signed by" then is for #118.
 

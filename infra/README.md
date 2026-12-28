@@ -103,11 +103,21 @@ deploys what the repository holds at that tag:
 
 | Workflow | When | What |
 |---|---|---|
-| `.github/workflows/plan.yml` | A pull request that touches `infra/`, `adserver/`, `player/`, `ids.json` or the workflows | The ad server's tests, `terraform fmt -check`, `validate` and `plan` of `infra/`. The plan is a comment in the pull request. Changes nothing |
+| `.github/workflows/tests.yml` | Every pull request, and every push to main | Every piece's unit tests (the ad server's on Python 3.13, as on Lambda). Its job `tests` is meant to be required (below) |
+| `.github/workflows/plan.yml` | A pull request that touches `infra/`, `adserver/`, `player/`, `ids.json` or the workflows | `terraform fmt -check`, and `validate` of the three roots (`infra/`, `ci/`, `vast2sgai/`, with no backend and no AWS role); then the ad server's tests and the `plan` of `infra/`. The plan is a comment in the pull request. Changes nothing |
 | `.github/workflows/deploy.yml` | A pushed tag that starts with `v` (every one, whatever changed); or by hand (Actions → Deploy → Run workflow) with a tag as the ref | The ad server's tests, `terraform apply` of `infra/` (the infrastructure and the ad server Lambda), `upload.sh code`, CloudFront invalidation |
 
 They reach the account through the roles of [`ci/`](ci/README.md), with no
 stored keys. The deploy role trusts only tags `v*`, so no branch can deploy.
+
+Every action is pinned to a commit SHA, with its version as a comment;
+Dependabot (`.github/dependabot.yml`) proposes the new ones.
+
+A pull request with failing tests can be merged until main's ruleset requires
+the check: Settings → Rules → Rulesets → main's → "Require status checks to
+pass" → `tests` (GitHub Actions). A repository admin has to add it.
+`tests.yml` has no paths filter, so a pull request that changes only docs
+gets the check too and doesn't wait for it forever.
 
 ### Releasing a version
 
