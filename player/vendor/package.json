@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "description": "What build.sh bundles into c2pa-web.js. The player itself has no npm dependencies.",
+  "type": "module",
+  "dependencies": {
+    "@contentauth/c2pa-web": "0.17.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1"
+  }
+}
