@@ -25,7 +25,7 @@ ad/        out/ad          legit/, tampered/, default/  (ad.mp4, index.m3u8, seg
 c2pa/      out/c2pa        <Ad-ID>.c2pa: the ad's signed C2PA manifest (CONTRACTS.md contract 4)
 bridge/    out/bridge      hand_ids.json, legit/hand_ids.json, tampered/hand_ids.json (one HAND ID changed),
                            content/content_ids.json (the programme's EIDR and cast: only Terraform reads it)
-player/    player/         index.html, the player's *.js, its page.css and the
+player/    player/         index.html, the player's *.js (vendor/c2pa-web.js too), its page.css and the
                            logo (*.svg), test/ (playlists),
                            streams.json (written by upload.sh: the ssai_urls output)
 out/test-media/  out/test-media  content/seg_*.ts, ad/seg_*.ts (synthetic)

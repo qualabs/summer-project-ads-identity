@@ -17,13 +17,16 @@
 // manifest the producer signed, and its changed ID doesn't match.
 //
 // No DOM here. c2pa-web (the C2PA SDK for the browser) is loaded only when a
-// manifest is read; the tests pass a stand-in for it.
+// manifest is read, from our own copy (vendor/, #203); the tests pass a
+// stand-in for it.
 
 import { HAND_FIELDS, typeLabel } from "./handtypes.js";
 import { TRUST_ANCHORS } from "./trustanchors.js";
 
 export const C2PA_WEB_VERSION = "0.17.1";
-const C2PA_WEB = `https://cdn.jsdelivr.net/npm/@contentauth/c2pa-web@${C2PA_WEB_VERSION}`;
+// 9 MB, so from the CDN and not in vendor/. c2pa-web has its hash and refuses
+// any other file (fetch's integrity).
+const C2PA_WASM = `https://cdn.jsdelivr.net/npm/@contentauth/c2pa-web@${C2PA_WEB_VERSION}/dist/resources/c2pa_bg.wasm`;
 export const HAND_ASSERTION = "org.hand-id.identity";
 export const SIGNED = "claimSignature.validated";
 export const TRUSTED = "signingCredential.trusted";
@@ -100,9 +103,9 @@ export function compareWithManifest(hand, signed) {
 // the trust settings: verify the signer against our trust anchors only.
 let sdk;
 function loadSdk() {
-  sdk ??= import(`${C2PA_WEB}/+esm`).then(async (m) => ({
+  sdk ??= import("./vendor/c2pa-web.js").then(async (m) => ({
     m,
-    c2pa: await m.createC2pa({ wasmSrc: `${C2PA_WEB}/dist/resources/c2pa_bg.wasm` }),
+    c2pa: await m.createC2pa({ wasmSrc: C2PA_WASM }),
     context: new m.Context({ verify: { verifyTrust: true }, trust: { trustAnchors: TRUST_ANCHORS } }),
   }));
   return sdk;

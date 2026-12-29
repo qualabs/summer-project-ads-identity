@@ -532,8 +532,9 @@ Did the producer sign the HAND IDs that came with the ad? `signature.js`
 downloads the ad's C2PA manifest and checks it in two steps (CONTRACTS.md
 contract 4):
 
-1. **The signature**, with c2pa-js (`@contentauth/c2pa-web` 0.17.1, loaded
-   from jsdelivr the first time a manifest is read). It passes when the claim
+1. **The signature**, with c2pa-js (`@contentauth/c2pa-web` 0.17.1, our own
+   copy, loaded the first time a manifest is read: "Our copy of c2pa-web"
+   below). It passes when the claim
    signature validates (`claimSignature.validated`), the signer's certificate
    chains to the Qualabs demo root CA (`signingCredential.trusted`, #111) and
    nothing fails but one expected code: `assertion.bmffHash.mismatch` (the
@@ -563,6 +564,34 @@ signature's time. The signature carries no time (signed with no timestamp
 authority), so "Issued on" is null for the signed ad today. It starts in
 `onRead`, like the permission check, and its result goes into the result per
 ID.
+
+### Our copy of c2pa-web (#203)
+
+c2pa-web decides whether the signature is valid, so the player doesn't run
+whatever a CDN serves in its place:
+
+- **The code** is `vendor/c2pa-web.js`: the package and its dependencies in
+  one file, uploaded with the player. `vendor/build.sh` writes it from the
+  packages in `vendor/package-lock.json`, each checked against its hash, and
+  the same lock gives the same file.
+- **The wasm** (9 MB, not in the repository) comes from jsdelivr. c2pa-web
+  has its SHA-512 in its own code and passes it to `fetch` as `integrity`: a
+  changed file is refused before any of it runs, and the check says
+  "couldn't check".
+
+To update c2pa-web: change its version in `vendor/package.json` and in
+`C2PA_WEB_VERSION` (`signature.js`), then
+
+```bash
+npm install --prefix player/vendor --package-lock-only
+player/vendor/build.sh
+node --test player/test/*.test.mjs
+```
+
+and read the signer cases again ("How to run"). A new version may have other
+dependencies: `build.sh` has the list of the ones whose licence goes in the
+file. Don't run a plain `npm install` in `vendor/`: `infra/upload.sh` uploads
+every `*.js` under `player/`, `node_modules/` too.
 
 ### Signer certificates over time, and with many sources (#162)
 
@@ -760,7 +789,8 @@ scheme), the permission check (`hand.test.mjs`, with a stand-in for the
 registry: every ID looked up, `inHand` per ID), the signature check
 (`signature.test.mjs`, with a stand-in for c2pa-js: which codes pass, the
 comparison, legit, tampered, swapped, the signed IDs and the manifest's
-details, and each "couldn't check") and the result per ID (`checks.test.mjs`:
+details, and each "couldn't check"), our copy of c2pa-web (`vendor.test.mjs`:
+no code from another site, and a changed wasm is not run) and the result per ID (`checks.test.mjs`:
 the three scenarios, each "couldn't check", an ID only the stream or only the
 manifest has, and each scenario's result read by `pagestate.js`).
 
@@ -1053,6 +1083,16 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
   real streams, legit and tampered, with the manifest published: the deployed
   ad playlist sends no CORS header to `localhost`, so SGAI doesn't play there,
   and the manifest isn't uploaded until `upload.sh media` runs.
+- **c2pa-web can't be loaded from jsdelivr with an integrity hash** (#203, 29
+  December 2026). `+esm` is a bundle jsdelivr makes itself: its own header
+  says "Do NOT use SRI with dynamically generated files", and it imports two
+  more of them. So the code is our own copy. Read in the browser, it gives
+  the same manifest store as the `+esm` one, for two manifests; the two
+  signer cases that need no demo CA agree; a manifest whose CA is made the
+  trust anchor passes, and with its Type 04 changed the IDs don't match. With
+  one bit of the wasm changed the browser blocks it and the check says
+  "couldn't check the signature: couldn't read the manifest: Failed to
+  fetch". **Not seen:** the signed ad's own manifest with this copy.
 - **Signers the player must refuse** (#162, 14 December 2026). A 1 s clip
   with placeholder IDs, signed once per signer with c2patool 0.27.22; each
   detached manifest read in the browser by `signature.js` (c2pa-web 0.17.1,

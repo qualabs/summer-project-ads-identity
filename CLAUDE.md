@@ -30,7 +30,8 @@ parallel and share everything else:
 - `player/` — the demo player: reads the HAND IDs from the SVTA2053
   `EXT-X-DATERANGE` in both paths (SSAI and SGAI interstitials) and checks
   them against the HAND registry (`hand.js`) and the signed C2PA manifest
-  (`signature.js`), joined per ID for the page state (`checks.js`); `test/`
+  (`signature.js`), joined per ID for the page state (`checks.js`); `vendor/`
+  is our copy of the C2PA SDK, written by its `build.sh`, never by hand; `test/`
   has hand-written playlists and the unit tests of the player's modules (see
   its README)
 - `infra/` — the AWS side, in Terraform: the bucket and CloudFront that publish
