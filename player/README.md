@@ -790,9 +790,16 @@ registry: every ID looked up, `inHand` per ID), the signature check
 (`signature.test.mjs`, with a stand-in for c2pa-js: which codes pass, the
 comparison, legit, tampered, swapped, the signed IDs and the manifest's
 details, and each "couldn't check"), our copy of c2pa-web (`vendor.test.mjs`:
-no code from another site, and a changed wasm is not run) and the result per ID (`checks.test.mjs`:
+no code from another site, and a changed wasm is not run), the result per ID
+(`checks.test.mjs`:
 the three scenarios, each "couldn't check", an ID only the stream or only the
-manifest has, and each scenario's result read by `pagestate.js`).
+manifest has, and each scenario's result read by `pagestate.js`) and the test
+playlists (`playlists.test.mjs`: their Ad-ID is the one in `ids.json` and
+their HAND IDs are placeholders).
+
+A new Ad-ID in `ids.json` makes `playlists.test.mjs` fail. For each playlist
+it prints the `X-AD-CREATIVE-SIGNALING` value to paste in: nothing to encode
+by hand.
 
 The signature check needs a manifest in `out/c2pa/`: `package_ad.py` writes
 the signed ad's. The test playlists carry the same Ad-ID with placeholder

@@ -36,8 +36,8 @@ Ad-ID and video, so the player checks it against the manifest the producer
 signed, and its changed HAND ID doesn't match.
 
 The bridge output is written **last**, once all of that is in place:
-`hand_ids.json` and `svta2053.json` in `out/bridge/` (the default ad, and what
-the other pieces read by default), and only `hand_ids.json` in
+`hand_ids.json` and `svta2053.json` in `out/bridge/` (`--bridge-out`; the
+default ad, and what the other pieces read by default), and only `hand_ids.json` in
 `out/bridge/legit/` and `out/bridge/tampered/` (all the ad server reads there).
 
 `out/bridge/tampered/hand_ids.json` is the only one that is not what the
@@ -202,7 +202,14 @@ node ad-packaging/wmtool.mjs read copy.mp4                     # only the ID
 Writing it took about 8 minutes for the 78 s of 4K ad.
 
 Tests (no mezzanine, c2patool or ffmpeg needed; the watermark's three ffmpeg
-tests are skipped without it):
+tests are skipped without it). `test_package_ad.py` runs `main()` with the
+bridge and the encode replaced, through each way it ends: a packaged ad
+(the bridge output written last), an untrusted mezzanine (exit 2), a list of
+ads that is wrong, an ad that changes an ID the manifest doesn't have, no
+duration, a malformed soft binding, a watermark ID another ad has (exit 1),
+and a failed packaging. It also checks what each one leaves in the output
+folders, and that nothing is written in the repository's `out/` when `--out`,
+`--c2pa-out` and `--bridge-out` point elsewhere.
 
 ```bash
 python -m unittest discover ad-packaging
