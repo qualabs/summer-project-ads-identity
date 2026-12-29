@@ -5,17 +5,21 @@ Tests for package_ad.py that need no mezzanine, c2patool or ffmpeg.
 """
 
 import base64
+import contextlib
+import io
 import json
 import re
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import id3ts  # noqa: E402
 import package_ad  # noqa: E402
 from test_id3ts import PAYLOAD, tiny_ts  # noqa: E402
+from test_softbinding import ours, store  # noqa: E402
 
 FFMPEG_PLAYLIST = """#EXTM3U
 #EXT-X-VERSION:3
@@ -234,7 +238,6 @@ def fake_write_manifest(mezzanine, dst, run=None):
 def run_package(out, c2pa_dir, wm=None, ads=ADS):
     """package() with the encode and c2patool replaced: no media, no tools."""
     import types
-    from unittest import mock
     ids = json.loads((Path(package_ad.ROOT) / "ids.json").read_text(encoding="utf-8"))
     hand = {"type01": "10.23/AAAA-AAAA-AAAA-AAAA-0001", "type02": "10.23/AAAA-AAAA-AAAA-AAAA-0002",
             "type04": "10.23/AAAA-AAAA-AAAA-AAAA-0004"}
@@ -345,6 +348,153 @@ class PackageEveryListedAd(unittest.TestCase):
                 package_ad.clear_outputs(bridge_dir, out, ADS)
                 self.assertTrue((Path(tmp) / "keep").is_dir())
                 self.assertTrue((out / "content").is_dir())
+
+
+class Main(unittest.TestCase):
+    """
+    main() with the bridge (c2patool, ffprobe) and the packaging (ffmpeg,
+    c2patool) replaced: each way it ends, and what it leaves in the three
+    output folders. Every run starts with the outputs of a previous one.
+    """
+    HAND = WriteBridgeOutput.HAND
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.out, self.c2pa, self.bridge = self.tmp / "ad", self.tmp / "c2pa", self.tmp / "bridge"
+        # A repository with no out/ yet: a run given the three folders leaves it
+        # so. Its list of ads is the tests', whatever the demo's is.
+        self.root = self.tmp / "repo"
+        self.root.mkdir()
+        self.ids = json.loads((package_ad.ROOT / "ids.json").read_text(encoding="utf-8"))
+        self.lists({name: {"changed": changed} for name, changed in ADS.items()})
+        self.AD_ID = self.ids["ad_id"]["id"]  # the default --ad-id, which names the manifest
+        patch = mock.patch.object(package_ad, "ROOT", self.root)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.previous_run()
+
+    def lists(self, ads):
+        """The repository's ids.json, with these demo_ads."""
+        (self.root / "ids.json").write_text(json.dumps({**self.ids, "demo_ads": ads}), encoding="utf-8")
+
+    def previous_run(self):
+        for f in (self.bridge / "hand_ids.json", self.bridge / "svta2053.json",
+                  self.bridge / "legit" / "hand_ids.json", self.bridge / "tampered" / "hand_ids.json",
+                  self.out / "legit" / "index.m3u8", self.out / "tampered" / "index.m3u8",
+                  self.out / "default" / "index.m3u8", self.out / "ad.json",
+                  self.c2pa / f"{self.AD_ID}.c2pa"):
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("from the previous run")
+
+    def left(self):
+        """What is in the three output folders, and whether the repository got an out/."""
+        files = sorted(p.relative_to(self.tmp).as_posix()
+                       for d in (self.out, self.c2pa, self.bridge) if d.exists()
+                       for p in d.rglob("*") if p.is_file())
+        self.assertFalse((self.root / "out").exists(), "a run with the three folders wrote to the repository")
+        return files
+
+    def verified(self, hand=None, duration=78.083, soft=None):
+        """What the bridge would return for a trusted mezzanine."""
+        hand_ids = {"ad_id": self.AD_ID, "hand": hand or self.HAND, "resolver": "https://doi.org/",
+                    "source": {"file": "signed_ad.mp4", "sha256": "0" * 64, "duration": duration,
+                               "c2pa": {"validation_state": "Valid", "signer": "Test Signer",
+                                        "untrusted_cert": False, "hand_ids_from": "active manifest"}}}
+        svta = {"daterange_attributes": {"CLASS": "urn:test", "X-AD-CREATIVE-SIGNALING": "QUJD",
+                                         "DURATION": duration}}
+        return lambda mezzanine, ad_id, cfg: (hand_ids, svta, store(soft))
+
+    def packs(self, args, ids, ads, out, hand_ids, attrs, manifest, wm=None):
+        """The packaging, writing what package() writes; the bridge output must not be there yet."""
+        self.assertEqual([p for p in self.bridge.rglob("*") if p.is_file()], [],
+                         "the bridge output is there before the packaging is done")
+        for name in (*ads, "default"):
+            (out / name).mkdir(parents=True, exist_ok=True)
+            (out / name / "index.m3u8").write_text("#EXTM3U\n")
+        (out / "ad.json").write_text(json.dumps({"watermark": {"id": wm["id"]} if wm else None}))
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_bytes(b"store")
+        if wm:
+            wm["manifest"].parent.mkdir(parents=True, exist_ok=True)
+            wm["manifest"].write_bytes(b"store")
+        return 20
+
+    def main(self, verify, pack=None, *extra):
+        argv = ["signed_ad.mp4", "--out", str(self.out), "--c2pa-out", str(self.c2pa),
+                "--bridge-out", str(self.bridge), *extra]
+        # A real text stream: main() reconfigures stdout to UTF-8, as on Windows
+        stdout, stderr = io.TextIOWrapper(io.BytesIO(), encoding="utf-8"), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            try:
+                package_ad.main(argv, verify=verify, pack=pack or self.packs)
+            finally:
+                stdout.flush()
+                self.printed = stdout.buffer.getvalue().decode("utf-8") + stderr.getvalue()
+
+    def exits(self, code, verify, pack=None, *extra):
+        with self.assertRaises(SystemExit) as e:
+            self.main(verify, pack, *extra)
+        self.assertEqual(e.exception.code, code, self.printed)
+
+    def test_a_packaged_ad_with_the_bridge_output_written_last(self):
+        self.main(self.verified(soft=ours()))
+        self.assertEqual(self.left(), [
+            "ad/ad.json", "ad/default/index.m3u8", "ad/legit/index.m3u8", "ad/tampered/index.m3u8",
+            "bridge/hand_ids.json", "bridge/legit/hand_ids.json", "bridge/svta2053.json",
+            "bridge/tampered/hand_ids.json", f"c2pa/{self.AD_ID}.c2pa", "c2pa/watermark/3fa9c1.c2pa"])
+        self.assertIn("20 segments", self.printed)
+
+    def test_an_untrusted_mezzanine_exits_2_and_leaves_nothing(self):
+        def untrusted(*a):
+            raise package_ad.extract_hand.NotTrusted("invalid manifest: assertion.dataHash.mismatch")
+        self.exits(2, untrusted)
+        self.assertEqual(self.left(), [])
+        self.assertIn("assertion.dataHash.mismatch", self.printed)
+
+    def test_an_ad_that_changes_an_id_the_manifest_has_not_exits_1_and_leaves_nothing(self):
+        self.exits(1, self.verified(hand={k: v for k, v in self.HAND.items() if k != "type04"}))
+        self.assertEqual(self.left(), [])
+        self.assertIn("no type04", self.printed)
+
+    def test_a_list_of_ads_that_is_wrong_exits_1_before_the_bridge_runs(self):
+        self.lists({"tampered": {"changed": "type04"}})
+        self.exits(1, lambda *a: self.fail("the bridge ran"))
+        self.assertIn("demo_ads in ids.json needs", self.printed)
+
+    def test_no_duration_exits_1_and_leaves_nothing(self):
+        self.exits(1, self.verified(duration=None))
+        self.assertEqual(self.left(), [])
+        self.assertIn("duration", self.printed)
+
+    def test_a_malformed_soft_binding_exits_1_and_leaves_nothing(self):
+        self.exits(1, self.verified(soft={"alg": ours()["alg"], "blocks": []}))
+        self.assertEqual(self.left(), [])
+        self.assertIn("soft binding is malformed", self.printed)
+
+    def test_a_watermark_id_of_another_ad_exits_1_and_leaves_only_that_ad_s_manifest(self):
+        other = self.c2pa / "watermark" / "3fa9c1.c2pa"
+        other.parent.mkdir(parents=True)
+        other.write_bytes(b"another ad")
+        self.exits(1, self.verified(soft=ours()))
+        self.assertEqual(self.left(), ["c2pa/watermark/3fa9c1.c2pa"])
+        self.assertEqual(other.read_bytes(), b"another ad")
+        self.assertIn("3fa9c1", self.printed)
+
+    def test_a_failed_packaging_leaves_nothing_and_says_why(self):
+        def breaks(args, ids, ads, out, hand_ids, attrs, manifest, wm=None):
+            (out / "legit").mkdir(parents=True, exist_ok=True)
+            (out / "legit" / "seg_000.ts").write_bytes(b"half")
+            raise RuntimeError("ffmpeg failed")
+        with self.assertRaisesRegex(RuntimeError, "ffmpeg failed"):
+            self.main(self.verified(soft=ours()), breaks)
+        self.assertEqual(self.left(), [])
+        self.assertIn("Packaging failed", self.printed)
+
+    def test_the_bridge_output_defaults_to_the_repository_s(self):
+        args = package_ad.arguments(self.ids, ["signed_ad.mp4"])
+        self.assertEqual(Path(args.bridge_out), self.root / "out" / "bridge")
 
 
 if __name__ == "__main__":
