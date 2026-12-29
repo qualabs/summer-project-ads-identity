@@ -3,7 +3,7 @@
 # build.sh
 #
 # Writes c2pa-web.js: the C2PA SDK the signature check runs, bundled with its
-# dependencies into one file, so the player runs no code from a CDN (#203).
+# dependencies into one file, so that code doesn't come from a CDN (#203).
 # npm checks every package against the hash in package-lock.json, and the same
 # lock gives the same file: run it and `git diff` shows if the copy was edited.
 #
