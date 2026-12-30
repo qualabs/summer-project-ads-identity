@@ -73,7 +73,7 @@ const crashed = (e) => ({ ok: null, error: e.message, problems: [],
 // base: where the pipeline's output is, seen from the page (signature.js).
 export async function checkAd(ad, { base, fetchImpl = fetch, read } = {}) {
   const [sig, perm] = await Promise.all([
-    checkSignature(ad, { base, fetchImpl, ...(read ? { read } : {}) }).catch(crashed),
+    checkSignature(ad, { base, fetchImpl, read }).catch(crashed),
     checkPermission(ad?.hand, fetchImpl).catch(crashed),
   ]);
   return joinChecks(ad, sig, perm);
