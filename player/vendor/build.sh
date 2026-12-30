@@ -33,5 +33,9 @@ npm ci --ignore-scripts --no-audit --no-fund
   echo "*/"
 } > licences.txt
 
-npx --no-install esbuild entry.mjs --bundle --format=esm --charset=utf8 \
-  --banner:js="$(cat licences.txt)" --outfile="$here/c2pa-web.js"
+# Not through npx: on Windows it goes through cmd.exe, which cuts the command
+# at the banner's first line break and loses --outfile. Written here and then
+# copied, so a build that writes no file fails instead of keeping the old copy.
+./node_modules/.bin/esbuild entry.mjs --bundle --format=esm --charset=utf8 \
+  --banner:js="$(cat licences.txt)" --outfile=c2pa-web.js
+cp c2pa-web.js "$here/c2pa-web.js"
