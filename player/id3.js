@@ -11,8 +11,6 @@
 
 import { ATTRIBUTE, byScheme, decode } from "./svta2053.js";
 
-export const DESCRIPTION = ATTRIBUTE;
-
 const syncsafe = (d, i) => (d[i] << 21) | (d[i + 1] << 14) | (d[i + 2] << 7) | d[i + 3];
 const plain = (d, i) => ((d[i] << 24) | (d[i + 1] << 16) | (d[i + 2] << 8) | d[i + 3]) >>> 0;
 const isId3 = (d, i) => d[i] === 0x49 && d[i + 1] === 0x44 && d[i + 2] === 0x33; // "ID3"
@@ -57,7 +55,7 @@ export function parseTxxx(data) {
 //   {error}                       a payload of ours that doesn't decode
 //   null                          no payload of ours in the segment
 export function segmentIds(samples, schemes) {
-  const value = samples.flatMap((s) => parseTxxx(s.data)).find((f) => f.description === DESCRIPTION)?.value;
+  const value = samples.flatMap((s) => parseTxxx(s.data)).find((f) => f.description === ATTRIBUTE)?.value;
   if (value === undefined) return null;
   try {
     const payload = decode(value);
