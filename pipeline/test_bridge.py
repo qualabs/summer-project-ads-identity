@@ -21,6 +21,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bridge  # noqa: E402
 import extract_hand  # noqa: E402
+import tools  # noqa: E402
 
 IDS = json.loads((bridge.ROOT / "ids.json").read_text(encoding="utf-8"))
 CFG = IDS["svta2053"]
@@ -102,6 +103,12 @@ class Duration(unittest.TestCase):
         with self.ffprobe_prints(""):
             self.assertIsNone(bridge.duration("ad.mp4"))
 
+    def test_no_ffprobe_is_a_failure(self):
+        with mock.patch.object(bridge.subprocess, "run", side_effect=FileNotFoundError("ffprobe")), \
+                self.assertRaises(tools.Failed) as e:
+            bridge.duration("ad.mp4")
+        self.assertEqual(str(e.exception), "ffprobe is not on the PATH")
+
 
 class Outputs(unittest.TestCase):
     def setUp(self):
@@ -149,6 +156,23 @@ class Outputs(unittest.TestCase):
         self.assertEqual(e.exception.code, 2)
         self.assertEqual(list(self.out.iterdir()), [])
         self.assertIn("root CA", self.printed)
+
+    def test_a_missing_tool_or_a_bad_payload_exits_1_and_removes_the_previous_output(self):
+        for error in (tools.Failed("c2patool is not on the PATH"),
+                      ValueError("SVTA2053 payload does not round-trip")):
+            with self.subTest(error=str(error)):
+                bridge.write(self.out, {"stale": True}, {"stale": True})
+                with self.assertRaises(SystemExit) as e:
+                    self.main({"side_effect": error})
+                self.assertEqual(e.exception.code, 1)
+                self.assertEqual(list(self.out.iterdir()), [])
+                self.assertIn(str(error), self.printed)
+
+    def test_any_other_failure_removes_the_previous_output_too(self):
+        bridge.write(self.out, {"stale": True}, {"stale": True})
+        with self.assertRaisesRegex(RuntimeError, "unexpected"):
+            self.main({"side_effect": RuntimeError("unexpected")})
+        self.assertEqual(list(self.out.iterdir()), [])
 
     def test_a_trusted_file_writes_both_outputs(self):
         self.main({"return_value": ({"ad_id": AD_ID, "hand": HAND,
@@ -250,6 +274,20 @@ class ContentOutput(unittest.TestCase):
         self.assertFalse((self.out / "content_ids.json").exists())
         self.assertTrue((self.out / "hand_ids.json").exists())
         self.assertTrue((self.out / "svta2053.json").exists())
+
+    def test_a_missing_tool_exits_1_and_removes_the_previous_content_ids(self):
+        bridge.write_content(self.out, {"stale": True})
+        with self.assertRaises(SystemExit) as e:
+            self.main({"side_effect": tools.Failed("c2patool is not on the PATH")}, "--out", str(self.out))
+        self.assertEqual(e.exception.code, 1)
+        self.assertEqual(list(self.out.iterdir()), [])
+        self.assertIn("c2patool is not on the PATH", self.printed)
+
+    def test_any_other_failure_removes_the_previous_content_ids_too(self):
+        bridge.write_content(self.out, {"stale": True})
+        with self.assertRaisesRegex(RuntimeError, "unexpected"):
+            self.main({"side_effect": RuntimeError("unexpected")}, "--out", str(self.out))
+        self.assertEqual(list(self.out.iterdir()), [])
 
     def test_a_programme_signed_outside_our_root_ca_exits_2_and_removes_the_previous_one(self):
         # Someone else's EIDR and cast would choose the ads

@@ -198,4 +198,7 @@ if __name__ == "__main__":
     except NotTrusted as e:
         print(f"⛔ {e}. No IDs written.")
         sys.exit(2)
+    except Failed as e:
+        print(f"⛔ {e}.")
+        sys.exit(1)
     print(json.dumps(r, indent=2, ensure_ascii=False))

@@ -54,8 +54,8 @@ def decode(b64):
 
 def encode_checked(p):
     b64 = encode(p)
-    if decode(b64) != p:  # round trip, like hand_scte35.py does
-        raise SystemExit("SVTA2053 payload does not round-trip")
+    if decode(b64) != p:  # round trip, like content/scte35.py does
+        raise ValueError("SVTA2053 payload does not round-trip")
     return b64
 
 

@@ -66,9 +66,10 @@ packaging: a re-encode breaks the signature.
 python pipeline/bridge.py media_src/signed_ad.mp4 [--ad-id QLAB0000002H] [--out out/bridge]
 ```
 
-Exit code 2 means the file can't be trusted: nothing is written, and any
-previous output in `--out` is removed, so nobody picks up stale IDs (a
-missing bridge output means the ad is not served).
+Exit code 2 means the file can't be trusted, 1 that a tool is missing
+(c2patool, ffprobe) or the payload is wrong. Either way nothing is written,
+and any previous output in `--out` is removed, so nobody picks up stale IDs
+(a missing bridge output means the ad is not served).
 
 ### The programme's mezzanine (`--content`)
 
@@ -82,8 +83,9 @@ the bucket, MediaTailor's ADS URL.
 python pipeline/bridge.py --content media_src/signed_programme.mov [--out out/bridge/content]
 ```
 
-Exit code 2 when the C2PA does not validate or carries no EIDR: the file is
-removed, and the ad is placed without the programme's EIDR. The folder stays,
+Exit code 2 when the C2PA does not validate or carries no EIDR, 1 when a tool
+is missing: the file is removed, and the ad is placed without the programme's
+EIDR. The folder stays,
 empty, so `infra/upload.sh` removes the deployed file too.
 
 The manifest is two assertions, next to the signing fields (`alg`,
@@ -133,12 +135,12 @@ the tests with placeholder IDs (`10.23/AAAA-…`). They cover:
   `legit`, a name that can't be a folder, an entry without a known type), and
   that the repository's own list is valid.
 - `test_bridge.py`: what `hand_ids.json` and `svta2053.json` carry, the
-  manifest store read once and returned, the duration, and that an
-  untrusted file (a signer outside our root CA among them) exits 2 and
-  removes the previous output. With `--content`:
+  manifest store read once and returned, the duration, and that any
+  failure removes the previous output: an untrusted file (a signer outside
+  our root CA among them) exits 2, a missing tool or a payload that doesn't
+  round-trip exits 1. With `--content`:
   what `content_ids.json` carries (no Ad-ID, no SVTA2053), its default
-  folder, and that an untrusted programme (same) exits 2 and removes only
-  its own previous output.
+  folder, and that a failure (same) removes only its own previous output.
 - `test_extract_hand.py`, the programme: the EIDR and the cast in order, a
   missing cast as an empty list, both from an ingredient, the same
   validation as an ad, and the refusals (no `org.qualabs.programme`, an

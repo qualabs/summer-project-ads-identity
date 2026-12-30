@@ -9,6 +9,7 @@ import contextlib
 import io
 import json
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -172,6 +173,49 @@ class WriteManifest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 package_ad.write_manifest("unsigned.mp4", dst, run=self.fake_c2patool(writes_manifest=False))
             self.assertFalse(dst.exists())
+
+
+class MissingTools(unittest.TestCase):
+    @staticmethod
+    def missing(cmd, **kwargs):
+        raise FileNotFoundError(cmd[0])
+
+    def test_no_ffmpeg_is_a_failure(self):
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(package_ad.Failed) as e:
+            package_ad.encode("signed_ad.mp4", Path(tmp), run=self.missing)
+        self.assertEqual(str(e.exception), "ffmpeg is not on the PATH")
+
+    def test_no_c2patool_is_a_failure(self):
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(package_ad.Failed) as e:
+            package_ad.write_manifest("signed_ad.mp4", Path(tmp) / "m.c2pa", run=self.missing)
+        self.assertEqual(str(e.exception), "c2patool is not on the PATH")
+
+
+class FfmpegWarnings(unittest.TestCase):
+    """ffmpeg can meet damaged video and still exit 0: what it says is shown."""
+
+    @staticmethod
+    def encode(encode_says="", cut_says=""):
+        """What encode() writes to stderr when each ffmpeg run succeeds saying this."""
+        def run(cmd, **kwargs):
+            says = cut_says if "hls" in cmd else encode_says
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr=says)
+
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(err):
+            package_ad.encode("signed_ad.mp4", Path(tmp), run=run)
+        return err.getvalue()
+
+    def test_the_encodes_are_shown(self):
+        self.assertEqual(self.encode(encode_says="error while decoding MB 3 4\nconcealing errors\n"),
+                         "ffmpeg (the encode):\nerror while decoding MB 3 4\nconcealing errors\n")
+
+    def test_the_hls_cuts_are_shown(self):
+        self.assertEqual(self.encode(cut_says="Non-monotonic DTS\n"),
+                         "ffmpeg (the HLS cut):\nNon-monotonic DTS\n")
+
+    def test_a_clean_run_says_nothing(self):
+        self.assertEqual(self.encode(), "")
 
 
 class WriteBridgeOutput(unittest.TestCase):
@@ -458,9 +502,12 @@ class Main(unittest.TestCase):
         self.assertEqual(self.left(), [])
         self.assertIn("no type04", self.printed)
 
-    def test_a_list_of_ads_that_is_wrong_exits_1_before_the_bridge_runs(self):
+    def test_a_list_of_ads_that_is_wrong_exits_1_before_the_bridge_and_leaves_nothing_servable(self):
         self.lists({"tampered": {"changed": "type04"}})
         self.exits(1, lambda *a: self.fail("the bridge ran"))
+        # With no list, only the ads ad.json names have their folder removed;
+        # with no bridge output and no manifest, none is served
+        self.assertEqual([f for f in self.left() if not f.startswith("ad/")], [])
         self.assertIn("demo_ads in ids.json needs", self.printed)
 
     def test_no_duration_exits_1_and_leaves_nothing(self):
@@ -491,6 +538,37 @@ class Main(unittest.TestCase):
             self.main(self.verified(soft=ours()), breaks)
         self.assertEqual(self.left(), [])
         self.assertIn("Packaging failed", self.printed)
+
+    def test_a_missing_tool_in_the_bridge_exits_1_and_leaves_nothing(self):
+        def no_c2patool(*a):
+            raise package_ad.Failed("c2patool is not on the PATH")
+        self.exits(1, no_c2patool)
+        self.assertEqual(self.left(), [])
+        self.assertIn("c2patool is not on the PATH", self.printed)
+
+    def test_any_other_failure_of_the_bridge_leaves_nothing(self):
+        def breaks(*a):
+            raise RuntimeError("unexpected")
+        with self.assertRaisesRegex(RuntimeError, "unexpected"):
+            self.main(breaks)
+        self.assertEqual(self.left(), [])
+
+    def test_a_missing_tool_in_the_packaging_exits_1_and_leaves_nothing(self):
+        def no_ffmpeg(args, ids, ads, out, hand_ids, attrs, manifest, wm=None):
+            (out / "legit").mkdir(parents=True, exist_ok=True)
+            raise package_ad.Failed("ffmpeg is not on the PATH")
+        self.exits(1, self.verified(soft=ours()), no_ffmpeg)
+        self.assertEqual(self.left(), [])
+        self.assertIn("ffmpeg is not on the PATH", self.printed)
+
+    def test_a_bridge_output_written_halfway_is_removed(self):
+        def half(bridge_dir, *a):
+            package_ad.bridge.write_json(bridge_dir / "hand_ids.json", {"half": True})
+            raise OSError("no space left on device")
+        with mock.patch.object(package_ad, "write_bridge_output", side_effect=half), \
+                self.assertRaisesRegex(OSError, "no space"):
+            self.main(self.verified(soft=ours()))
+        self.assertEqual(self.left(), [])
 
     def test_the_bridge_output_defaults_to_the_repository_s(self):
         args = package_ad.arguments(self.ids, ["signed_ad.mp4"])

@@ -64,7 +64,7 @@ def _checked(cue, type_id):
     """Round trip, like svta2053.encode_checked: never write a cue we can't read back."""
     hexed = cue.hex()  # 0xFC30...: the form HLS wants in SCTE35-OUT / SCTE35-IN
     if decode(hexed)["segmentation_type_id"] != type_id:
-        raise SystemExit("SCTE-35 cue does not round-trip")
+        raise ValueError("SCTE-35 cue does not round-trip")
     return hexed.upper().replace("0X", "0x")
 
 
