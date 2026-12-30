@@ -7,6 +7,7 @@
 #   out/test-media/  synthetic segments of the player's test playlists  public
 #   sgai/      the SGAI path's content playlists (out/sgai)  public
 #   c2pa/      the ad's signed C2PA manifest, <Ad-ID>.c2pa (out/c2pa)  public
+#              and, for a watermarked ad, the same file as watermark/<id>.c2pa
 #   bridge/    the bridge's hand_ids.json files       only the ad server reads it
 #              and the programme's content/content_ids.json  only Terraform reads it
 

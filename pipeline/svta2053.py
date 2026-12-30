@@ -61,10 +61,10 @@ def encode_checked(p):
 
 def daterange_line(event_id, start_iso, duration, b64, cls):
     """
-    The line whoever writes the playlist adds: the ad's own playlist (SGAI,
-    START-DATE = its first PROGRAM-DATE-TIME) or the stitched one after SSAI
-    (START-DATE = where the ad landed). The ID is unique in the playlist,
-    not the ad ID (that goes in the JSON).
+    The line the ad's own playlist carries (SGAI): START-DATE is its first
+    PROGRAM-DATE-TIME. On SSAI, MediaTailor writes the DATERANGE itself
+    (CONTRACTS.md, contract 3). The ID is unique in the playlist, not the ad
+    ID (that goes in the JSON).
     """
     return (
         "#EXT-X-DATERANGE:"

@@ -243,8 +243,8 @@ python pipeline/svta2053.py <base64 of X-AD-CREATIVE-SIGNALING>
   [infra/](../infra/README.md)).
 - A changed `type04` is caught by the permission check (the HAND registry says
   who produced the Type 02). A changed ID of any type is caught by the
-  signature check (Phase 6), which compares the playlist with the signed
-  manifest.
+  player's signature check (player/README.md), which compares the playlist
+  with the signed manifest.
 - The manifest comes out of the mezzanine unchanged (7 December 2026, on the
   signed ad): `c2patool --ingredient` writes the manifest store as
   `manifest_data.c2pa`, 14 KB, and `c2patool` reads it on its own with only

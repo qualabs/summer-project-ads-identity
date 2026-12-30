@@ -9,7 +9,7 @@ The break is a stretch of slate (colour bars, silence) cut into the programme,
 as long as the ad. Whatever inserts the ad replaces the slate, so no programme
 is lost, and bars on screen mean the ad was not inserted.
 
-  python content/make_stream.py media_src/bbb.mp4 --break-at 60
+  python content/make_stream.py media_src/tears_of_steel_720p.mov --break-at 60
 
 The break duration is the ad's: source.duration in the bridge's hand_ids.json,
 or --break-duration. Output goes to out/content/, self-contained and with

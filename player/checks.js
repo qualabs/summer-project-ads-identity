@@ -21,8 +21,8 @@
 //   problems    the checks' reasons, as they gave them, and why a check
 //               couldn't run
 //   manifest    {signer, issuedOn, app}, each a value or null
-// No verdict here: pagestate.js works out the rows, the delivery and the
-// verdict from these facts.
+// No verdict here: verdict.js works out the rows, the delivery and the
+// verdict from these facts, and sentences.js words them.
 //
 // No DOM. The tests give the two checks' results to joinChecks directly.
 
