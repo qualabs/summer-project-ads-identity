@@ -48,18 +48,17 @@ from pathlib import Path
 from urllib.parse import quote, urljoin
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "pipeline"))
+sys.path[:0] = [str(ROOT / "pipeline"), str(ROOT / "content")]
 import demo_ads  # noqa: E402
+from extract_hand import EIDR  # noqa: E402
+from hls import attributes  # noqa: E402
 
-ATTRIBUTE = re.compile(r'([A-Z0-9-]+)=("[^"]*"|[^,]*)')
 INTERSTITIAL = "com.apple.hls.interstitial"
 RESTRICT = "JUMP"
-# An EIDR content ID: the 10.5240 prefix, five groups of four hex digits and a
-# check character. It goes inside a quoted attribute, so nothing else gets in.
-EIDR = re.compile(r"^10\.5240/[0-9A-F]{4}(-[0-9A-F]{4}){4}-[0-9A-Z]$")
 # A HAND ID of the cast, as the ad server accepts it in the ad call
 # (adserver/server.py): the 10.23 prefix and up to 64 letters, digits or
-# hyphens, at most MAX_CAST of them.
+# hyphens, at most MAX_CAST of them. The ad server has its own copy, since the
+# Lambda zip carries only adserver/: test_sgai.py checks they are equal.
 HAND_ID = re.compile(r"10\.23/[0-9A-Za-z-]{1,64}")
 MAX_CAST = 100
 IDS_JSON = ROOT / "ids.json"
@@ -85,11 +84,6 @@ def content_ids(path):
             or not all(isinstance(i, str) and HAND_ID.fullmatch(i) for i in ids)):
         raise ValueError(f"{path}: the cast is not a list of up to {MAX_CAST} Type 01 HAND IDs (10.23/...)")
     return eidr, ids
-
-
-def attributes(line):
-    """The attribute list of a tag as a dict, without the quotes."""
-    return {k: v.strip('"') for k, v in ATTRIBUTE.findall(line.split(":", 1)[1])}
 
 
 def asset_list_url(vast2sgai, vast, ad, cast=()):
@@ -167,7 +161,8 @@ def main():
     ap.add_argument("--segments", default="../content/",
                     help="where the content's segments are, from the written playlist "
                          "(default ../content/, as on CloudFront); a URL for a local test")
-    ap.add_argument("--out", default="out/sgai", help="output folder (default out/sgai)")
+    ap.add_argument("--out", default=str(ROOT / "out" / "sgai"),
+                    help="output folder (default: the repository's out/sgai, from any folder)")
     ap.add_argument("--content-ids", default=str(CONTENT_IDS),
                     help="the bridge's output for this content, with its EIDR and cast "
                          "(default out/bridge/content/content_ids.json)")

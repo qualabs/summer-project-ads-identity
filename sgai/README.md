@@ -84,7 +84,7 @@ python sgai/make_sgai.py <content media.m3u8, path or URL> \
 | `--vast` | (required) | the ad server's `/vast` URL, without `?ad=` |
 | `--ads` | every ad of `demo_ads` in [`ids.json`](../ids.json) (`legit` and `tampered` today) | one playlist per ad |
 | `--segments` | `../content/` | where the content's segments are, seen from the written playlist. A URL (`https://<cloudfront>/content/`) for a playlist served from somewhere else, such as locally |
-| `--out` | `out/sgai` | output folder; only `<ad>.m3u8` is written |
+| `--out` | the repository's `out/sgai` | output folder, the same from any working folder; only `<ad>.m3u8` is written |
 | `--content-ids` | `out/bridge/content/content_ids.json` | the bridge's output for this content: its `eidr` is written as `X-CONTENT-EIDR` on the interstitial, and its `cast` goes in the VAST URL (`&cast=`). Another programme passes its own; an `eidr` that is not an EIDR, or a cast the ad server would refuse, stops it |
 
 It stops and writes nothing if the playlist has no break with `START-DATE` and

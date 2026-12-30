@@ -6,6 +6,8 @@ playlist with the break as content/make_stream.py writes it.
 """
 
 import json
+import os
+import re
 import sys
 import tempfile
 import unittest
@@ -198,6 +200,24 @@ class SgaiPlaylist(unittest.TestCase):
             with self.subTest(eidr=eidr), self.assertRaises(ValueError):
                 self.main(content_ids={"eidr": eidr})
 
+    def test_by_default_out_sgai_of_the_repository_from_any_folder(self):
+        # upload.sh looks for out/sgai at the repository's root
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root, elsewhere = Path(tmp.name) / "repo", Path(tmp.name) / "elsewhere"
+        root.mkdir()
+        elsewhere.mkdir()
+        content = Path(tmp.name) / "media.m3u8"
+        content.write_text(CONTENT, encoding="utf-8")
+        argv = ["make_sgai.py", str(content), "--vast2sgai", VAST2SGAI, "--vast", VAST, "--ads", "legit"]
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(elsewhere)
+        with mock.patch.object(make_sgai, "ROOT", root), mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(make_sgai, "CONTENT_IDS", root / "none.json"), mock.patch("builtins.print"):
+            make_sgai.main()
+        self.assertTrue((root / "out" / "sgai" / "legit.m3u8").is_file())
+        self.assertFalse((elsewhere / "out").exists())
+
     def test_segments_base(self):
         text = make_sgai.sgai_playlist(CONTENT, self.asset_list, "../content/")
         segs = [l for l in text.splitlines() if l and not l.startswith("#")]
@@ -214,6 +234,25 @@ class SgaiPlaylist(unittest.TestCase):
             "#EXTINF:6.000000,\nseg_0004.ts\n"))
         ids = [i["ID"] for i in interstitials(make_sgai.sgai_playlist(two, self.asset_list))]
         self.assertEqual(ids, ["break-1-sgai", "break-2-sgai"])
+
+
+class SameIdsEverywhere(unittest.TestCase):
+    """The copies that can't be shared: the Lambda zip carries only adserver/,
+    and Terraform has its own. They say what a programme's EIDR and cast are,
+    as the bridge and make_sgai.py do."""
+
+    def test_the_ad_server(self):
+        sys.path.append(str(ROOT / "adserver"))
+        import server
+        self.assertEqual(server.EIDR.pattern, make_sgai.EIDR.pattern)
+        self.assertEqual(server.HAND_ID.pattern, make_sgai.HAND_ID.pattern)
+        self.assertEqual(server.MAX_CAST, make_sgai.MAX_CAST)
+
+    def test_terraform(self):
+        tf = (ROOT / "infra" / "mediatailor.tf").read_text(encoding="utf-8")
+        patterns = [p.replace("\\\\", "\\") for p in re.findall(r'regex\("([^"]+)"', tf)]
+        self.assertEqual(patterns, [make_sgai.EIDR.pattern, f"^{make_sgai.HAND_ID.pattern}$"])
+        self.assertIn(f"length(local.content_cast) <= {make_sgai.MAX_CAST} ", tf)
 
 
 class BadInput(unittest.TestCase):

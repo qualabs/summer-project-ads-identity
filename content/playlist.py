@@ -17,12 +17,10 @@ EXT-X-PROGRAM-DATE-TIME, so the break is located both by position (what
 MediaTailor uses) and by date (what a player uses).
 """
 
-import re
 from datetime import datetime, timedelta, timezone
 
 import scte35
-
-ATTRIBUTE = re.compile(r'([A-Z0-9-]+)=("[^"]*"|[^,]*)')
+from hls import attributes  # the attribute list of a tag, shared with sgai/
 
 
 def iso(start, ms):
@@ -102,11 +100,6 @@ def multivariant_playlist(media_uri, bandwidth, average_bandwidth, width, height
         f'RESOLUTION={width}x{height},FRAME-RATE={frame_rate:.3f},CODECS="{codecs}"\n'
         f"{media_uri}\n"
     )
-
-
-def attributes(line):
-    """The attribute list of a tag as a dict, without the quotes."""
-    return {k: v.strip('"') for k, v in ATTRIBUTE.findall(line.split(":", 1)[1])}
 
 
 def parse_media(text):
