@@ -19,6 +19,10 @@
 // plain objects. A playlist is {url, dateRanges}; a scope says which ad it
 // is: MAIN, the playlist the player loads (SSAI, or an ad's own playlist), or
 // one interstitial asset (SGAI).
+//
+// Debug output: no module reads an ad's playlist, id, class and payload, nor
+// its segments' adId, eidr and payload. They are there to be inspected in the
+// browser's console, in window.__ads (page.js).
 
 import { inBreak } from "./breaks.js";
 import { segmentIds } from "./id3.js";
