@@ -27,10 +27,10 @@ export const C2PA_WEB_VERSION = "0.17.1";
 // 9 MB, so from the CDN and not in vendor/. c2pa-web has its hash and refuses
 // any other file (fetch's integrity).
 const C2PA_WASM = `https://cdn.jsdelivr.net/npm/@contentauth/c2pa-web@${C2PA_WEB_VERSION}/dist/resources/c2pa_bg.wasm`;
-export const HAND_ASSERTION = "org.hand-id.identity";
-export const SIGNED = "claimSignature.validated";
-export const TRUSTED = "signingCredential.trusted";
-export const ACCEPTED_FAILURES = ["assertion.bmffHash.mismatch"];
+const HAND_ASSERTION = "org.hand-id.identity";
+const SIGNED = "claimSignature.validated";
+const TRUSTED = "signingCredential.trusted";
+const ACCEPTED_FAILURES = ["assertion.bmffHash.mismatch"];
 
 // base: where the pipeline's output is, seen from the page ("../out" served
 // locally, ".." deployed).
@@ -125,7 +125,7 @@ export async function readStore(bytes) {
 }
 
 // The check for one ad. Never throws. Returns
-//   {ok, signature: {ok, problems}, match: {ok, problems}, signed, manifest, error?, url?}
+//   {ok, signature: {ok, problems}, match: {ok, problems}, signed, manifest, error?}
 // ok: true if both steps pass, false if one fails, null if it couldn't be
 // checked (no Ad-ID, the manifest didn't load or couldn't be read): then
 // signature.ok and match.ok are null too. If the signature fails, match.ok
@@ -134,8 +134,8 @@ export async function readStore(bytes) {
 // details (manifestInfo); both null when the manifest wasn't read. For the
 // result per ID (checks.js).
 export async function checkSignature(ad, { base, fetchImpl = fetch, read = readStore } = {}) {
-  const unknown = (error, url) => ({
-    ok: null, error, url, signature: { ok: null, problems: [] }, match: { ok: null, problems: [] },
+  const unknown = (error) => ({
+    ok: null, error, signature: { ok: null, problems: [] }, match: { ok: null, problems: [] },
     signed: null, manifest: null,
   });
   if (!ad?.adId) return unknown("the ad carries no Ad-ID, so there is no manifest to look up");
@@ -143,13 +143,13 @@ export async function checkSignature(ad, { base, fetchImpl = fetch, read = readS
   let store;
   try {
     const res = await fetchImpl(url);
-    if (!res.ok) return unknown(`no manifest for this Ad-ID (${res.status})`, url);
+    if (!res.ok) return unknown(`no manifest for this Ad-ID (${res.status})`);
     store = await read(await res.arrayBuffer());
   } catch (e) {
-    return unknown(`couldn't read the manifest: ${e.message}`, url);
+    return unknown(`couldn't read the manifest: ${e.message}`);
   }
   const signature = judgeSignature(store);
   const signed = signedHand(store);
   const match = signature.ok ? compareWithManifest(ad.hand, signed) : { ok: null, problems: [] };
-  return { ok: signature.ok && match.ok, url, signature, match, signed, manifest: manifestInfo(store) };
+  return { ok: signature.ok && match.ok, signature, match, signed, manifest: manifestInfo(store) };
 }

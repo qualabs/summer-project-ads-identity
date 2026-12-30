@@ -7,7 +7,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DESCRIPTION, parseTxxx, segmentIds } from "../id3.js";
+import { parseTxxx, segmentIds } from "../id3.js";
+import { ATTRIBUTE } from "../svta2053.js";
 
 const SCHEMES = { ad_id: "urn:example:ad-id", type01: "urn:example:type01", type02: "urn:example:type02" };
 const IDS = btoa(JSON.stringify({ version: 1, identifiers: [
@@ -28,11 +29,11 @@ const txxx = (description, value) => tag("TXXX", [3, ...enc(description), 0, ...
 const sample = (data) => ({ pts: 10, dts: 10, len: data.length, data, type: "org.id3" });
 
 test("the description is the playlist attribute that carries the same payload", () => {
-  assert.equal(DESCRIPTION, "X-AD-CREATIVE-SIGNALING");
+  assert.equal(ATTRIBUTE, "X-AD-CREATIVE-SIGNALING");
 });
 
 test("a TXXX frame reads as its description and value", () => {
-  assert.deepEqual(parseTxxx(txxx(DESCRIPTION, IDS)), [{ description: DESCRIPTION, value: IDS }]);
+  assert.deepEqual(parseTxxx(txxx(ATTRIBUTE, IDS)), [{ description: ATTRIBUTE, value: IDS }]);
 });
 
 test("other frames and data that is not ID3 give nothing", () => {
@@ -41,7 +42,7 @@ test("other frames and data that is not ID3 give nothing", () => {
 });
 
 test("the samples of a segment give its IDs by scheme", () => {
-  const ids = segmentIds([sample(txxx(DESCRIPTION, IDS))], SCHEMES);
+  const ids = segmentIds([sample(txxx(ATTRIBUTE, IDS))], SCHEMES);
   assert.deepEqual(ids.hand, { type01: "10.23/AAAA-AAAA-AAAA-AAAA-0001", type02: "10.23/AAAA-AAAA-AAAA-AAAA-0002" });
   assert.equal(ids.adId, "TEST0000000H");
 });
@@ -52,7 +53,7 @@ test("samples with no payload of ours give null", () => {
 });
 
 test("a payload that doesn't decode is an error, not IDs", () => {
-  const ids = segmentIds([sample(txxx(DESCRIPTION, btoa('{"version":2}')))], SCHEMES);
+  const ids = segmentIds([sample(txxx(ATTRIBUTE, btoa('{"version":2}')))], SCHEMES);
   assert.match(ids.error, /version/);
   assert.equal(ids.hand, undefined);
 });

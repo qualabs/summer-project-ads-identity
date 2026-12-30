@@ -39,7 +39,7 @@ export function decideSeek(breaks, from, to) {
 
 // Playback (not a seek) moved from `from` to `to`: the breaks whose end it
 // ran through, played before or not.
-export const ranThrough = (breaks, from, to) =>
+const ranThrough = (breaks, from, to) =>
   breaks.filter((b) => inBreak(b, from) && to >= b.end);
 
 // Playback (not a seek) moved from `from` to `to`. Marks as played the breaks
