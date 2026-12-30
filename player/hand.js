@@ -18,11 +18,11 @@
 
 import { HAND_FIELDS } from "./handtypes.js";
 
-export const REGISTRY = "https://registry.hand-id.org/doip";
+const REGISTRY = "https://registry.hand-id.org/doip";
 export const TYPE02 = "LicensedHumanLikeness";
 export const CONSENTED = "consented";
 
-export const UNKNOWN_ID = "Unauthenticated"; // the 401's message for an unknown ID
+const UNKNOWN_ID = "Unauthenticated"; // the 401's message for an unknown ID
 
 // One DOIP Retrieve. Returns the record, or null if HAND doesn't have the ID:
 // only a 401 whose message is "Unauthenticated". Throws if the registry can't
@@ -44,12 +44,10 @@ export async function retrieve(id, fetchImpl = fetch) {
 export function readType02(record) {
   const c = record?.attributes?.content ?? {};
   return {
-    id: record?.id,
     type: record?.type,
     type01: c.licensedHuman ?? null,
     type04: c.productionEntity ?? null,
     consentStatus: c.consent?.consentStatus ?? null,
-    consentDate: c.consent?.consentDate ?? null,
   };
 }
 
@@ -63,20 +61,18 @@ function type04Problem(type04Record) {
 }
 
 // hand: the IDs the stream carried ({type01, type02, type04}).
-// Returns {ok, problems: [..], compared: [..], registry: readType02(record) | null}.
-// compared names the IDs that were checked against the Type 02 ("Type 04",
-// and "Type 01" only if the ad carried one), so a pass says no more than that.
+// Returns {ok, problems: [..]}. The Type 01 is compared only if the ad carried
+// one.
 export function compare(hand, record, type04Record) {
-  if (!record) return { ok: false, problems: ["the Type 02 is not in HAND"], compared: [], registry: null };
+  if (!record) return { ok: false, problems: ["the Type 02 is not in HAND"] };
   const r = readType02(record);
-  const compared = ["Type 04", ...(hand.type01 ? ["Type 01"] : [])];
   const problems = [];
   if (r.type !== TYPE02) problems.push(`HAND has the ID as ${r.type ?? "?"}, not as a Type 02`);
   if (!hand.type04) problems.push("the ad carries no Type 04");
   else if (r.type04 !== hand.type04) problems.push(type04Problem(type04Record));
   if (hand.type01 && r.type01 !== hand.type01) problems.push("the Type 01 is not the Type 02's licensedHuman in HAND");
   if (r.consentStatus !== CONSENTED) problems.push(`consent is ${r.consentStatus ?? "missing"}, not ${CONSENTED}`);
-  return { ok: problems.length === 0, problems, compared, registry: r };
+  return { ok: problems.length === 0, problems };
 }
 
 // Every ID the ad carries, looked up at once: {type: settled retrieve}.
@@ -98,9 +94,9 @@ const inHandOf = (found) => Object.fromEntries(Object.entries(found)
 export async function checkPermission(hand, fetchImpl = fetch) {
   const found = await lookUpAll(hand, fetchImpl);
   const inHand = inHandOf(found);
-  if (!hand?.type02) return { ok: false, problems: ["the ad carries no Type 02"], registry: null, inHand };
+  if (!hand?.type02) return { ok: false, problems: ["the ad carries no Type 02"], inHand };
   const type02 = found.type02;
-  if (type02.status === "rejected") return { ok: null, error: type02.reason.message, problems: [], registry: null, inHand };
+  if (type02.status === "rejected") return { ok: null, error: type02.reason.message, problems: [], inHand };
   const type04 = found.type04?.status === "fulfilled" ? found.type04.value : undefined;
   return { ...compare(hand, type02.value, type04), inHand };
 }

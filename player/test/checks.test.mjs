@@ -16,12 +16,12 @@ const MANIFEST = { signer: "C2PA Test Signing Cert", issuedOn: null, app: "Ident
 
 // What the two checks give, shaped like signature.js and hand.js
 const sig = (over = {}) => ({
-  ok: true, url: "../out/c2pa/QLAB0000001H.c2pa",
+  ok: true,
   signature: { ok: true, problems: [] }, match: { ok: true, problems: [] },
   signed: HAND, manifest: MANIFEST, ...over,
 });
 const perm = (over = {}) => ({
-  ok: true, problems: [], registry: {}, inHand: { type01: true, type02: true, type04: true }, ...over,
+  ok: true, problems: [], inHand: { type01: true, type02: true, type04: true }, ...over,
 });
 
 // The three scenarios, as the two checks see them
@@ -91,7 +91,7 @@ test("no manifest: signature unknown, nothing signed or compared, and why", () =
 });
 
 test("the registry down: permission unknown, inHand null, and why", () => {
-  const r = joinChecks(AD, sig(), perm({ ok: null, error: "HAND registry answered 503", registry: null,
+  const r = joinChecks(AD, sig(), perm({ ok: null, error: "HAND registry answered 503",
                                          inHand: { type01: null, type02: null, type04: null } }));
   assert.equal(r.permission, "unknown");
   assert.equal(r.ids.type02.inHand, null);
