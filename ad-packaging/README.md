@@ -175,6 +175,9 @@ listed ads and of the ones the last run packaged, `default/`, `ad.json`, this
 Ad-ID's `.c2pa` and its copy under the watermark ID), never the whole `--out` folder. A manifest with a
 malformed soft binding of ours stops it too: nothing packaged.
 
+Damaged video doesn't always make ffmpeg fail: it can say so and finish. The
+ad is then packaged, and what ffmpeg said is shown on stderr.
+
 ## How to run
 
 Needs `c2patool`, `ffmpeg` and `ffprobe` on the PATH. The mezzanine stays

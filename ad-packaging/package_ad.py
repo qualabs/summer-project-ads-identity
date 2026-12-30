@@ -86,6 +86,17 @@ LEGIT = demo_ads.LEGIT
 DEFAULT = "default"  # the ad server's name when no ?ad= is given
 
 
+def ffmpeg(run, args, what):
+    """
+    One ffmpeg run. It can meet damaged video, say so and still exit 0, so
+    what it wrote is shown then too: step only tells of a run that failed.
+    """
+    done = step(run, ["ffmpeg", "-y", "-loglevel", "error", *args], what,
+                capture_output=True, text=True, errors="replace")
+    if done.stderr.strip():
+        print(f"{what}:\n{done.stderr.rstrip()}", file=sys.stderr)
+
+
 def encode(src, out_dir, run=subprocess.run):
     """
     Re-encode once to a 720p MP4 (ad.mp4) with a keyframe every segment, then
@@ -93,18 +104,18 @@ def encode(src, out_dir, run=subprocess.run):
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     mp4 = out_dir / "ad.mp4"
-    step(run, [
-        "ffmpeg", "-y", "-loglevel", "error", "-i", str(src),
+    ffmpeg(run, [
+        "-i", str(src),
         "-vf", "scale=-2:720", "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
         "-force_key_frames", f"expr:gte(t,n_forced*{SEGMENT_SECONDS})",
         "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(mp4),
-    ], "ffmpeg (the encode)", capture_output=True, text=True, errors="replace")
-    step(run, [
-        "ffmpeg", "-y", "-loglevel", "error", "-i", str(mp4), "-c", "copy",
+    ], "ffmpeg (the encode)")
+    ffmpeg(run, [
+        "-i", str(mp4), "-c", "copy",
         "-f", "hls", "-hls_time", str(SEGMENT_SECONDS), "-hls_playlist_type", "vod",
         "-hls_segment_filename", str(out_dir / "seg_%03d.ts"),
         str(out_dir / "index.m3u8"),
-    ], "ffmpeg (the HLS cut)", capture_output=True, text=True, errors="replace")
+    ], "ffmpeg (the HLS cut)")
 
 
 def tag_segments(folder, payload):

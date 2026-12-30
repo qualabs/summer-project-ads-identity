@@ -9,6 +9,7 @@ import contextlib
 import io
 import json
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -188,6 +189,33 @@ class MissingTools(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(package_ad.Failed) as e:
             package_ad.write_manifest("signed_ad.mp4", Path(tmp) / "m.c2pa", run=self.missing)
         self.assertEqual(str(e.exception), "c2patool is not on the PATH")
+
+
+class FfmpegWarnings(unittest.TestCase):
+    """ffmpeg can meet damaged video and still exit 0: what it says is shown."""
+
+    @staticmethod
+    def encode(encode_says="", cut_says=""):
+        """What encode() writes to stderr when each ffmpeg run succeeds saying this."""
+        def run(cmd, **kwargs):
+            says = cut_says if "hls" in cmd else encode_says
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr=says)
+
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(err):
+            package_ad.encode("signed_ad.mp4", Path(tmp), run=run)
+        return err.getvalue()
+
+    def test_the_encodes_are_shown(self):
+        self.assertEqual(self.encode(encode_says="error while decoding MB 3 4\nconcealing errors\n"),
+                         "ffmpeg (the encode):\nerror while decoding MB 3 4\nconcealing errors\n")
+
+    def test_the_hls_cuts_are_shown(self):
+        self.assertEqual(self.encode(cut_says="Non-monotonic DTS\n"),
+                         "ffmpeg (the HLS cut):\nNon-monotonic DTS\n")
+
+    def test_a_clean_run_says_nothing(self):
+        self.assertEqual(self.encode(), "")
 
 
 class WriteBridgeOutput(unittest.TestCase):
