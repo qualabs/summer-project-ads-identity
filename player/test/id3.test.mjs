@@ -20,10 +20,14 @@ const IDS = btoa(JSON.stringify({ version: 1, identifiers: [
 const syncsafe = (n) => [(n >> 21) & 0x7f, (n >> 14) & 0x7f, (n >> 7) & 0x7f, n & 0x7f];
 const enc = (s) => [...new TextEncoder().encode(s)];
 
-// An ID3v2.4 tag with one text frame
-function tag(id, body) {
-  const frame = [...enc(id), ...syncsafe(body.length), 0, 0, ...body];
-  return new Uint8Array([...enc("ID3"), 4, 0, 0, ...syncsafe(frame.length), ...frame]);
+const plain = (n) => [n >>> 24, (n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
+
+// An ID3 tag with one text frame. A frame's size is syncsafe in v2.4 and
+// plain in v2.3 (the tag's is syncsafe in both); size is what the frame says
+// it holds, its body's length unless a test makes it lie.
+function tag(id, body, { version = 4, size = body.length } = {}) {
+  const frame = [...enc(id), ...(version === 4 ? syncsafe(size) : plain(size)), 0, 0, ...body];
+  return new Uint8Array([...enc("ID3"), version, 0, 0, ...syncsafe(frame.length), ...frame]);
 }
 const txxx = (description, value) => tag("TXXX", [3, ...enc(description), 0, ...enc(value)]);
 const sample = (data) => ({ pts: 10, dts: 10, len: data.length, data, type: "org.id3" });
@@ -56,4 +60,36 @@ test("a payload that doesn't decode is an error, not IDs", () => {
   const ids = segmentIds([sample(txxx(ATTRIBUTE, btoa('{"version":2}')))], SCHEMES);
   assert.match(ids.error, /version/);
   assert.equal(ids.hand, undefined);
+});
+
+test("an ID3v2.3 frame's size is a plain number, not a syncsafe one", () => {
+  // Over 127 bytes, where the two ways of writing a size differ
+  const body = [3, ...enc(ATTRIBUTE), 0, ...enc(IDS)];
+  assert.ok(body.length > 127);
+  assert.deepEqual(parseTxxx(tag("TXXX", body, { version: 3 })), [{ description: ATTRIBUTE, value: IDS }]);
+});
+
+test("a TXXX frame in Latin-1 reads as Latin-1, one in UTF-16 is left out", () => {
+  assert.deepEqual(parseTxxx(tag("TXXX", [0, 0x64, 0xe9, 0, 0xf1])), [{ description: "d\u00e9", value: "\u00f1" }]);
+  assert.deepEqual(parseTxxx(tag("TXXX", [1, 0xff, 0xfe, 0x64, 0, 0, 0, 0xff, 0xfe, 0x65, 0])), []);
+});
+
+test("every tag of a sample is read: the payload is found after another tag", () => {
+  const data = new Uint8Array([...txxx("SOMETHING-ELSE", "x"), ...txxx(ATTRIBUTE, IDS)]);
+  assert.deepEqual(parseTxxx(data).map((f) => f.description), ["SOMETHING-ELSE", ATTRIBUTE]);
+  assert.equal(segmentIds([sample(data)], SCHEMES).adId, "TEST0000000H");
+});
+
+// Contract 3: a payload in the segments that doesn't decode is a problem to
+// report. Taken for "no payload", a cut one would go unnoticed.
+test("a payload cut by a frame that runs past its tag is an error, not IDs and not null", () => {
+  const body = [3, ...enc(ATTRIBUTE), 0, ...enc(IDS)];
+  const cut = tag("TXXX", body.slice(0, -40), { size: body.length });
+  const alone = segmentIds([sample(cut)], SCHEMES);
+  assert.ok(alone.error);
+  assert.equal(alone.hand, undefined);
+  // Nor is it completed with the bytes of the tag after it
+  const followed = segmentIds([sample(new Uint8Array([...cut, ...txxx("SOMETHING-ELSE", "x")]))], SCHEMES);
+  assert.ok(followed.error);
+  assert.equal(followed.hand, undefined);
 });

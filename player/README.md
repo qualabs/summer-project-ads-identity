@@ -16,7 +16,7 @@ through, SSAI (MediaTailor stitches it) or SGAI (an HLS Interstitial)?
 For each ad it reads the Ad-ID, the HAND IDs and, when the payload has it,
 the EIDR of the programme (SSAI only: on SGAI the content playlist's
 interstitial carries it, and the player doesn't read it there), matched by
-`scheme` (from `ids.json`, not hardcoded). It accepts both `CLASS` values
+`scheme` (from `ids.json`, not hardcoded). It accepts three `CLASS` values
 (`ad-creative-signaling`, `ad-id-signaling`, and MediaTailor's
 `urn:sva:…:ad-id-signaling`) and only version 1 payloads
 with `identifiers`, so vast-2-sgai's asset list `X-AD-CREATIVE-SIGNALING`
@@ -58,8 +58,7 @@ given to the page again, the same ad.
 
 ## The page
 
-`index.html` is being rebuilt to the demo's design (the Qualabs design
-system), one part at a time. What it has today:
+`index.html` follows the demo's design (the Qualabs design system):
 
 - **Header**: the Qualabs logo and "Ads identity demo", the title, and two
   selectors: **Ad path** (SSAI / SGAI) and **Scenario** (Legitimate ad /
@@ -180,7 +179,8 @@ from").
   from the page state. No DOM
 - `test/`: hand-written playlists with placeholder IDs (`10.23/AAAA-…`, not in
   HAND, so their permission check fails), and the unit tests of the modules
-  above, all but `player.js`, `page.js` and `draw.js`
+  above, all but `page.js` and `draw.js` (of `player.js`, only the wiring of the
+  IDs inside the segments)
 
 ## The three scenarios
 
@@ -204,53 +204,31 @@ show once each scenario has an ad of its own (#145).
 
 ## The state of the page
 
-The new page (the overlay on the video, the Content Credentials panel, the
-"How the IDs travel" section) shows one state, so its parts can't disagree
-and none shows a result the player has not reached. `pagestate.js` decides
-it: the page gives each thing that happens to `next(state, event)` and draws
-the state it gets back. The verdict in it is `verdict.js`'s, and its
-sentences are `sentences.js`'s.
+The page (the overlay on the video, the Content Credentials panel, the "How
+the IDs travel" section) shows one state, so its parts can't disagree and none
+shows a result the player has not reached. `pagestate.js` decides it: the page
+gives each thing that happens to `next(state, event)` and draws the state it
+gets back. The verdict in it is `verdict.js`'s, and its sentences are
+`sentences.js`'s.
 
 | Event | Where it comes from | Phase after it |
 |---|---|---|
 | `adStarted(ad)` | `onAd(ad)` | `checking`; `notVerified` at once if the ad's IDs can't be read; the verdict at once if the ad's check already finished (it started early, or the ad is playing again) |
 | `checkFinished(ad, result)` | the checks of that ad | `verified`, `notVerified` or `couldntCheck` |
+| `segmentsRead(ad)` | `onSegments(ad)`: the ad's first segment with our payload was read | the same while the check runs; the verdict worked out again if it is done, so a verified ad can turn to `notVerified`. Nothing if that ad is not playing |
 | `adEnded()` | `onAdEnd()` of `createPlayer` | `adEnded` |
 | `panelToggled()` | a click on the CR icon, or Escape | the same; `panelOpen` flips once the ad's check is done |
 | `reset()` | the page loads another stream | `programme`, as at the start |
 
-### The result the state takes
-
-One object per ad, with what the checks say about each ID. It is what
-`checkAd` gives (`checks.js`, #113), and the page passes it on as it comes:
-
-```js
-{
-  signature: "valid" | "invalid" | "unknown",   // the manifest's signature
-  ids: {                                         // one entry per type the stream or the manifest has
-    type01: { id: "10.23/AAAA-…", signed: "10.23/AAAA-…", match: true, inHand: true },
-    type02: { … },
-    type04: { … },
-  },
-  permission: "ok" | "failed" | "unknown",      // consent and the Type 02's links in HAND
-  problems: ["the Type 04 is not in HAND", …],   // the checks' reasons
-  manifest: { signer, issuedOn, app },           // each a value or null
-}
-```
-
-`id` is the ID the stream carried (null if only the manifest has that type),
-`signed` the one in the signed manifest. The rows show the ID the player read
-from the DATERANGE, never the result's `id`. `match` is null when they were not
-compared (the signature is invalid or unknown), `inHand` is null when the
-registry did not answer.
-
-The state is worked out from these facts only, never from the name of the
-scenario.
+What a state has, field by field, is in the comment at the top of
+`pagestate.js`. The result it takes, one object per ad with what the checks
+say about each ID, is `checkAd`'s: see "The result per ID". The state is
+worked out from those facts only, never from the name of the scenario.
 
 ### From the result to the page
 
-**Each row** (`ids`: `{type, label, id, result, signed, segment,
-notInSegments}`), first rule that applies. A known failure wins over a check that did not run:
+**Each row**, first rule that applies. A known failure wins over a check
+that did not run:
 
 | `match` | `inHand` | Row |
 |---|---|---|
@@ -261,20 +239,17 @@ notInSegments}`), first rule that applies. A known failure wins over a check tha
 | `true` | `null` | Couldn't check |
 | `true` | `true` | Match |
 
-`segment` is the ID the ad's segments carry for that type when it is not
-the playlist's, and null when they agree or no segment carried IDs.
-`notInSegments` is true when the segments carry IDs but none of that type,
-and the playlist has one. A type only the segments carry gets a row of its
-own, with no ID: "Differs". Whatever the row's result, the panel shows the
-disagreement on a line of its own: the ID with "In the segments", or just
-"Not in the segments". Segments
-whose payload can't be read are a problem in `problems`, not a failure.
-Segments read after the check finished (`segmentsRead(ad)`) update the ad
-that is playing, on purpose: a verdict already shown (Verified, or Couldn't
-check) turns to Not verified if they disagree. It can happen on SGAI after a
-seek into the break, when the first fragment loads after the checks. A
-disagreement found late is still one, and the page never shows red before
-the checks finish.
+The ID of a row is the one the player read from the DATERANGE, never the
+result's `id`. A type only the segments carry gets a row of its own, with no
+ID: "Differs". Whatever the row's result, the panel shows the disagreement on
+a line of its own: the ID with "In the segments", or just "Not in the
+segments". Segments whose payload can't be read are a problem in `problems`,
+not a failure. Segments read after the check finished (`segmentsRead(ad)`)
+update the ad that is playing, on purpose: a verdict already shown (Verified,
+or Couldn't check) turns to Not verified if they disagree. It can happen on
+SGAI after a seek into the break, when the first fragment loads after the
+checks. A disagreement found late is still one, and the page never shows red
+before the checks finish.
 
 An ID the producer signed that the stream does not carry gets a row with no
 ID, "Differs" and the signed one. An ID of the ad the result says nothing
@@ -294,22 +269,16 @@ about is "Couldn't check".
 So the delivery and the check are two results: "Non-existent HAND ID" is
 `kept` and `notVerified`.
 
-`last` also has the sentences: `banner` (the panel), `delivery.sentence` and
-`delivery.chip` (milestone 2, steps 4 and 5), `check.sentence` and
-`check.after` (milestone 3, during the ad and after it) and `check.step`
-(step 6: `text`, `note`, `chip`). Those of the three scenarios are the
-design's (#118, #119). Of several failures the sentences name the first one
-the checks meet: the signature, an ad with no IDs (neither in the playlist nor
-in the segments; if the segments' can't be read, the sentences are those of an
-unreadable ad, since it may have some), the comparison, the look-up in HAND, the segments, the
-permission. The segments come after HAND so that the three scenarios keep the
-design's sentences when the segments disagree too (on SGAI the tampered ad's
-do). When only the permission fails, the banner calls the IDs "the signed
-ones" only if the signature is valid and every ID matches; if they were not
-compared, it says that could not be checked.
-
-The state also passes on `signature`, `manifest` and `problems` for the
-panel, while the ad plays.
+The sentences of the three scenarios are the design's (#118, #119). Of several
+failures the sentences name the first one the checks meet: the signature, an
+ad with no IDs (neither in the playlist nor in the segments; if the segments'
+can't be read, the sentences are those of an unreadable ad, since it may have
+some), the comparison, the look-up in HAND, the segments, the permission. The
+segments come after HAND so that the three scenarios keep the design's
+sentences when the segments disagree too (on SGAI the tampered ad's do). When
+only the permission fails, the banner calls the IDs "the signed ones" only if
+the signature is valid and every ID matches; if they were not compared, it
+says that could not be checked.
 
 - **No failure before the check.** While an ad is `checking` no row has a
   result and `last` is empty, so the page has nothing red to show, in any
@@ -323,18 +292,16 @@ panel, while the ad plays.
   result is made up for a scenario, and a `?src=` stream is checked like
   any other.
 
-**Not in the design**, and so to be agreed (#144's "to decide"):
+Where this is not the design:
 
-- `couldntCheck` is a third state, neither green nor red. What the CR icon
-  and the banner look like in it is for #118 and #119.
+- `couldntCheck` is a third state, neither green nor red: the page shows it
+  in grey.
 - An ID changed on the way to one HAND does not have (today's tampered ad):
   the row says "Not in HAND", the delivery is `changed` ("One ID was changed
   on the way to one that does not exist in HAND.").
 - The sentences for an invalid signature, an ad with no IDs, a failed
   permission, a check that could not run and an unreadable ad are ours,
   written after the design's.
-- With an invalid signature the state still passes on `manifest`: whether
-  the panel shows "Signed by" then is for #118.
 
 ## Over the video
 
@@ -821,6 +788,7 @@ manifest with the test playlists' IDs and put it there (`c2patool <any mp4>
 
 ```bash
 node --test player/test/*.test.mjs
+python -m unittest discover player/test   # make_signer_cases.py, with stand-ins for its tools
 ```
 
 The signer cases (#162) check what those unit tests can't: that the real
@@ -850,10 +818,12 @@ in place, never copied. The time-stamped cases
 send a hash of the signature to DigiCert's public time stamp authority
 (`--tsa` for another, `--no-tsa` to skip them).
 
-`player.js` itself has none: it needs hls.js and a video. It is checked in
-the browser with the three test playlists above. Two more have
-none: `page.js`, which wires the page, and `draw.js`, which only draws what
-`scenarios.js`, `overlay.js`, `journey.js` and `timeline.js` decided.
+Of `player.js` only the wiring of the IDs inside the segments has a test
+(`player-wiring.test.mjs`, with a stand-in for hls.js): the rest needs hls.js
+and a video, and is checked in the browser with the three test playlists
+above. Two modules have none: `page.js`, which wires the page, and `draw.js`,
+which only draws what `scenarios.js`, `overlay.js`, `journey.js` and
+`timeline.js` decided.
 
 The player has no `package.json`, so for crapper and mutator the coverage
 comes from Node's own test runner, written as LCOV where they read it. Node
@@ -875,254 +845,128 @@ Deployed (see [infra/](../infra/README.md)) `out/` has no level of its own
 
 ## What we found
 
-- Up to v0.7.1 the player's files had no `Cache-Control`, so Chrome used its
-  copies of them for a while without asking. With v0.7.1's modules cached, a
-  new page that imports something they don't export stops with a
-  `SyntaxError` before anything runs (tried in headless Chrome). The upload
-  now says `no-cache`, and the import map in `index.html` gives those modules
-  a new URL (`?v=2`) for the browsers that still hold the old ones. It doesn't
-  need a new number at each version. The desktop app's built-in browser
-  doesn't show this: it always fetches again.
+What is true of the current player, and what it took to find out. How each
+part was tried when it was built is in its pull request and the git history.
 
-- In SGAI the main player never sees the ad's playlist: the IDs have to be read
-  from the interstitial's asset player. The ad's playlist is preloaded, so the
-  IDs arrive before the ad starts, in time for a permission check. How early
-  depends on hls.js's buffering: in the SGAI test (ad at 8 s) we saw them at
-  5 s in one run and at 0.1 s in another; on the deployed SGAI stream (break
-  at 60 s, 30 s of forward buffer by default) at about 30 s. So the player
-  keeps what it read and calls `onAd(ad)` when the ad starts: on
-  `INTERSTITIAL_ASSET_STARTED` for an interstitial asset, and when playback
-  reaches the DATERANGE's `START-DATE` for the main playlist. The Events list
-  shows both moments ("SVTA2053 read from …", then "Ad playing").
-- The HAND registry needs no credentials for a Retrieve, and its CORS allows
-  any origin (it echoes the request's `Origin`), so the player calls it
-  directly: no proxy. An ID it doesn't know comes back as 401 with
-  `{"message": "Unauthenticated"}`, not 404; `hand.js` reads only that as
-  "not in HAND". Any other answer is "couldn't check": another 401 (if the
-  registry started asking for a token), or a 404, which is a wrong URL (the
-  server answers it with an HTML page).
-- hls.js 1.6.15 resolves a relative `URI` in the asset list against the page,
-  not against the asset list's URL. vast-2-sgai returns absolute URLs; the test
+### hls.js (1.6.15)
+
+- In SGAI the main player never sees the ad's playlist: the IDs have to be
+  read from the interstitial's asset player. The ad's playlist is preloaded,
+  so the IDs arrive before the ad starts, in time for the checks. How early
+  depends on the buffering: in the SGAI test (ad at 8 s) at 5 s in one run
+  and at 0.1 s in another; on the deployed stream (break at 60 s, 30 s of
+  forward buffer by default) at about 30 s. So the player keeps what it read
+  and calls `onAd(ad)` when the ad starts: on `INTERSTITIAL_ASSET_STARTED`
+  for an interstitial asset, and when playback reaches the DATERANGE's
+  `START-DATE` for the main playlist.
+- A relative `URI` in the asset list is resolved against the page, not
+  against the asset list's URL. vast-2-sgai returns absolute URLs; the test
   asset list uses a path from the server root.
 - One hls.js does not load a second stream while it plays an interstitial:
   attaching the video again from the middle of an SGAI ad left it with no
-  media (hls.js 1.6.15). So `player.js` makes a new hls.js for each stream
-  and destroys the one before; the seek guard and the ad reader stay and are
-  reset.
-- hls.js turns DATERANGEs into metadata cues only if the media is attached when
-  the playlist arrives: attach first, then load.
+  media. So `player.js` makes a new hls.js for each stream and destroys the
+  one before; the seek guard and the ad reader stay and are reset.
+- DATERANGEs become metadata cues only if the media is attached when the
+  playlist arrives: attach first, then load.
 - During an interstitial, `video.currentTime` counts from 0 (the ad's own
   clock), and the seek bar is the ad's. That is because the player sets
   `interstitialAppendInPlace: false`: otherwise hls.js appends the ad into the
   programme's buffer (our break resumes exactly where the ad ends) and
   ignores `X-RESTRICT="JUMP"`, so a seek past the break skips the ad and its
   HAND IDs ([sgai/README.md](../sgai/README.md)).
-- The playlist MediaTailor stitches has no SVTA2053 `EXT-X-DATERANGE` unless
-  the session is opened with `?aws.adSignalingEnabled=true`. It transcodes the
-  MP4 and never reads the ad's own playlist: what it writes comes from the
-  VAST (the `Creative` `id` and the `creative_signaling` extension).
-- With that parameter the deployed stream has the DATERANGE and the player
-  finds it, with CLASS `urn:sva:advertising-wg:ad-id-signaling`. Against the
-  ad server deployed before this change it is unreadable (empty Ad-ID, empty
-  `custom_vast_data`). `test/ssai-mediatailor.m3u8`, the same tag filled in by
-  hand, shows the Ad-ID and the three HAND IDs. With the new VAST (a
-  static file, a temporary playback configuration) the player shows the Ad-ID
-  and the three HAND IDs of the stitched ad. Still to be seen on the deployed
-  demo, once the ad server is.
-- The seek guard, tried in the browser on `test/ssai.m3u8` and
-  `test/ssai-mediatailor.m3u8` (ad at 8–20 s): a seek from 2 s to 25 s plays
-  the ad from 8 s and then jumps to 25 s; during the ad, seeks to 15 s and
-  10 s land where asked and seeks to 25 s and 2 s come back; once the ad has
-  played, seeks to 2 s, 15 s and 26 s land where asked.
-  `test/sgai.m3u8` behaves as before (no ad in the main playlist, so nothing to
-  guard). There, during the interstitial, seeks inside the ad go through in
-  both directions (`X-RESTRICT="JUMP"` only stops the jump over the break), so
-  the SSAI guard allows them too.
+- `X-RESTRICT="JUMP"` only stops the jump over the break: seeks inside the ad
+  go through in both directions. The SSAI seek guard allows them too.
 - hls.js moves `currentTime` by itself over small gaps (a stitched ad starts
   and ends at a discontinuity), which also fires `seeking`. The guard ignores
   a seek shorter than 0.5 s, or it would send those back and stall.
-- `createPlayer` was the most complex function in the repository
-  (complexity 53 in ub-mode's crapper, no tests). Split into `adreader.js`,
-  `guardSeeks` and the hls.js wiring, it is at 2 and no function of the
-  player is over 9; the two moved parts have unit tests. The three test
-  playlists give the same events, IDs and seek results as before the split.
-  What is left without a unit test is the hls.js wiring in `player.js`.
-- On the deployed MediaTailor stream the player finds the ad at 60–138 s from
-  the DATERANGE. Seeking there is not tried yet: the segments' CloudFront
-  sends no CORS header to a page on `localhost`, so that stream only plays
-  from the deployed page.
-- `svta2053.js` was only checked by hand in the browser until its unit
-  tests (2 December 2026). With them, crapper (coverage from Node's test
-  runner) puts its four functions at CRAP 3–6, down from 12–42, and mutator
-  kills its 13 mutants (0 before). dryer reads TypeScript but not `.js` or
-  `.mjs`, so it does not see the player; run on `.ts` copies of
-  `svta2053.js`, its tests and `seekguard.js`, it finds no duplicates.
-- The page with the design's layout (7 December 2026), served locally: at
-  1440 px and at 375 px nothing overflows, the selectors sit under the title
-  and each option is 44 px high. Each of the four selector combinations
-  loads its stream's URL. `test/ssai-mediatailor.m3u8` and `test/sgai.m3u8`
-  with `?debug=1` give the same events and the same IDs as the old page, and
-  the seek over the ad is still sent back to it. **Not seen yet:** the four
-  scenarios playing, which needs the deployed page (the MediaTailor stream
-  does not play from `localhost`, and there was no `out/sgai/` locally).
-- `scenarios.js` under ub-mode's tools: crapper puts its functions at CRAP
-  1–5. mutator found a fallback no input could reach (a default path for
-  when no path has a stream; SGAI always has one), now removed. Its five
-  other survivors are all `??` → `||`, which give the same answer here: the
-  values are a URL, a name from the list, or nothing, never an empty string.
-- mutator (ub-mode's tools) kills every mutant of `decideSeek` and
-  `markPlayed` (in `seekguard.js`) but one, which no test can kill:
-  `from < b.start` → `<=` in `decideSeek`. With `from === b.start` the ad
-  already counts as playing (the check before it), so the two never give
-  different answers. The tests sit on every other edge.
-- `pagestate.js` and `onAdEnd`, tried in the browser with `?debug=1`:
-  `?src=test/ssai.m3u8` gives "Page: checking" when the ad starts (8.3 s),
-  "verified" 1.5 s later and "adEnded" at 21.0 s, just past the ad's end,
-  with the last ad's sentence. A copy of `test/sgai.m3u8` in the place of
-  the SGAI tampered stream (`?path=sgai&ad=tampered`) gives "checking" with
-  no result on any row, then "notVerified" with one ID that differs, then
-  "adEnded" when the interstitial ends. The real tampered streams are not
-  tried: they need the deployment. crapper puts every function of
-  `pagestate.js` at CRAP 3 or less; mutator kills its mutants but one, which
-  no test can kill (`ad.hand ?? {}` → `||`: `hand` is an object or missing,
-  never another falsy value).
-- The three scenarios (#144), tried in the browser with `?debug=1` on SGAI,
-  with a copy of `test/sgai.m3u8` in the place of `out/sgai/legit.m3u8` and
-  `tampered.m3u8`. Legitimate ad: "checking" when the ad starts, "verified"
-  1.5 s later with three rows "Match" and the delivery kept, then "adEnded"
-  with "Last ad: all 3 IDs matched what was signed.". Non-existent HAND ID:
-  "notVerified" with the last row "Not in HAND" and the delivery kept.
-  Swapped HAND ID: "notVerified" with the last row "Differs", no signed ID
-  (the mock has none) and the delivery changed. At 375 px the three options
-  of the selector wrap to two lines inside it; nothing overflows. **Not
-  seen:** SSAI and the real streams, which need the deployment. Nothing
-  draws the state yet (#118, #119), so this is `window.__page` and the
-  Events list, not the page's look.
-- The overlay (#118), tried in the browser on the same local SGAI stream.
-  The chips and the CR icon with its three dots appear when the ad starts;
-  1.5 s later the badge turns and the panel opens by itself: teal with
-  three "Match" rows for the legitimate ad, red with "Not in HAND" on one
-  line for the non-existent ID, red with "Differs" for the swapped one. A
-  click on the icon closes and reopens the panel; Escape from a link inside
-  it closes it and puts the focus back on the icon. When the ad ends all
-  three go away. At 375 px the panel is inside the video, above the
-  controls (133 px high, so it scrolls), and nothing overflows the page.
-  A click on the icon while it shows the three dots changes nothing and
-  the panel still opens; with the focus on a link of the panel when the ad
-  ends, it lands on the play button.
-  **Not seen:** SSAI and the real streams, a screen reader, and the grey
-  "couldn't check" look, which the mock never gives (the unit tests have
-  it).
-- "How the IDs travel" (#119), tried in the browser on the same local SGAI
-  stream with the non-existent ID: before the ad the signing side is teal
-  ("Signed") and the rest grey ("Pending", "Waiting"); while the check runs
-  it is still grey, with the checking sentences; when it finishes the
-  delivery turns teal ("3 IDs") and the check red ("Not verified", "ID not
-  found in HAND"), together with the CR icon; after the ad the steps are
-  the same and the third milestone says "Last ad: 1 ID did not exist in
-  HAND. Validation failed.". The button opens and closes the steps. Six
-  steps in a row with arrows at 1360 px, three at 1024 px, one at 375 px
-  with the milestones stacked; nothing overflows. **Not seen in the
-  browser:** the other two scenarios in this section (the unit tests have
-  them), SSAI and the real streams.
-- A review found the signing side green next to "Manifest signature: Not
-  valid" in the panel: it was always "ok". It now follows the signature
-  once there is a result. Only the unit tests have it: the mock always
-  gave a valid signature, and so do the two packaged ads.
-- The real checks on the page (#120), tried in the browser: this page served
-  locally, on the deployed streams and manifests, SGAI and SSAI, with
-  `?debug=1`. The entries above that say "1.5 s later" and "the mock" are
-  from before it. Legitimate ad: "verified", three "Match" rows, "Signed by"
-  and "App or device used" with the manifest's values and "Issued on" "Not
-  in the manifest". Non-existent and Swapped HAND ID, both the tampered ad:
-  "notVerified", the last row "Not in HAND", the delivery "One ID was
-  changed on the way to one that does not exist in HAND." In each the page
-  agrees with the "Checks:" line of the events. The result came before the
-  ad started every time, so the three dots of "checking" were not seen.
-  Before the ad nothing is red. **Not seen:** the deployed page itself
-  (it needs a release), a scenario that differs from the other (#145), a
-  check that could not run and an invalid signature (the unit tests have
-  both).
-- The player's height follows the window, tried in the browser: 526 px in
-  a 1440 × 780 window and 296 px in a 1000 × 550 one, both with the controls
-  inside the window; still 640 px in a 1440 × 1000 one, and 16:9 at 375 px.
-  In the 550 px window the Content Credentials panel is 160 px high, so it
-  scrolls. The header's height is a number in the rule (230 px, its height
-  on one line): where the selectors wrap, the player ends a little below
-  the window.
-- The page's own controls, tried in the browser at 800 px and at 375 px
-  (nothing overflows, the button and the bar are 44 px high). On
-  `test/ssai.m3u8` the programme's bar is 0:16 long (the video is 28 s), with
-  the dot at its half; a seek to 0:13 on it plays the ad first, on the ad's
-  bar (0:00 to 0:12), and then goes on to 0:13. Space on the button plays,
-  and the right arrow on the bar moves one second. On `test/sgai.m3u8` the
-  same bar and dot; a seek to 0:13 starts the interstitial and the bar
-  becomes the ad's, seeks inside the ad land where asked, and a seek to its
-  end ends it. Touch was not tried: the bar is a range input, which the
-  browser handles, but no touch device was used.
-- **The programme's bar was 78 s longer on SGAI** (#156, found on the
-  deployed v0.5.0): 13:32 against 12:14 on SSAI, and the clock went from
-  1:00 to 2:18 when the ad ended. The SGAI content playlist keeps the
-  break's filler, which the interstitial replaces (`X-RESUME-OFFSET` is the
-  break's duration, `sgai/README.md`); `test/sgai.m3u8` has
-  `X-RESUME-OFFSET=0`, so it never showed. The bar now leaves out what each
-  interstitial replaces. Checked with this player served locally on the
-  deployed streams (8 December 2026, hls.js 1.6.15, Chromium): both paths
-  show 12:14 with the dot at 8.17 % of the bar, and on SGAI the clock reads
-  1:01 a second after the ad ends. Not checked on the deployed player until
-  this change is released.
-- One difference between the paths is left: after an ad started by a seek
-  over it, SSAI goes on to the position asked for (the seek guard's
-  `resume`), and SGAI resumes at the break (hls.js). The controls don't
-  change either rule.
-- hls.js lists the interstitials before any of them plays
+- The interstitials are listed before any of them plays
   (`hls.interstitialsManager.events`, each with its `startTime` on the
   programme's timeline): that is where the SGAI marks come from.
-- crapper puts every function of `timeline.js` at CRAP 4 or less; mutator
-  kills its mutants.
-- The signature check in the browser (7 December 2026, served locally, c2pa-web
-  0.17.1 from jsdelivr), with `?src=test/sgai.m3u8&debug=1` and
-  `test/ssai-mediatailor.m3u8`: against the signed ad's manifest, signature ✓
-  and IDs ✗ (the test playlists' placeholder IDs aren't the signed ones);
-  against a test manifest signed with those IDs, both ✓; with one byte of its
-  Type 04 changed, signature ✗ (`assertion.hashedURI.mismatch`) and IDs not
-  compared; with no manifest, "couldn't check" (404). **Not seen yet:** the
-  real streams, legit and tampered, with the manifest published: the deployed
-  ad playlist sends no CORS header to `localhost`, so SGAI doesn't play there,
-  and the manifest isn't uploaded until `upload.sh media` runs.
-- **c2pa-web can't be loaded from jsdelivr with an integrity hash** (#203, 29
-  December 2026). `+esm` is a bundle jsdelivr makes itself: its own header
-  says "Do NOT use SRI with dynamically generated files", and it imports two
-  more of them. So the code is our own copy. Read in the browser, it gives
-  the same manifest store as the `+esm` one, for two manifests; the two
-  signer cases that need no demo CA agree; a manifest whose CA is made the
-  trust anchor passes, and with its Type 04 changed the IDs don't match. With
-  one bit of the wasm changed the browser blocks it and the check says
-  "couldn't check the signature: couldn't read the manifest: Failed to
-  fetch". **Not seen:** the signed ad's own manifest with this copy.
-- **Signers the player must refuse** (#162, 14 December 2026). A 1 s clip
-  with placeholder IDs, signed once per signer with c2patool 0.27.22; each
-  detached manifest read in the browser by `signature.js` (c2pa-web 0.17.1,
-  `trustanchors.js` as the only anchor). `test/make_signer_cases.py` and
-  `test/signer-cases.html` make and read them again ("How to run"); the
-  codes are in `test/signature.test.mjs`. The script makes neither of the
-  last row's certificates: c2patool would not sign with them, and one valid
-  in 2030 from the demo CA is better not issued at all.
+- **The programme is longer than it looks on SGAI** (#156). The content
+  playlist keeps the break's filler, which the interstitial replaces
+  (`X-RESUME-OFFSET` is the break's duration, `sgai/README.md`), so the
+  video is 78 s longer than what plays. The bar leaves out what each
+  interstitial replaces, and both paths show 12:14 on the deployed streams.
+  `test/sgai.m3u8` has `X-RESUME-OFFSET=0`, so it does not show this.
+- One difference between the paths is left: after an ad started by a seek
+  over it, SSAI goes on to the position asked for (the seek guard's
+  `resume`), and SGAI resumes at the break (hls.js).
 
-  | Signer | c2pa-web gives | The check |
-  |---|---|---|
-  | The demo producer certificate (control) | `signingCredential.trusted`; only `assertion.bmffHash.mismatch` fails | Passes |
-  | A chain from another CA | `signingCredential.untrusted` | Fails, the IDs not compared |
-  | Another CA with the demo CA's names (O=Qualabs, the same CNs), other keys | `signingCredential.untrusted` | Fails. The manifest's issuer is "Qualabs", but the panel shows "Signature not valid" in its place (`overlay.js`) |
-  | Issued by the demo intermediate CA for three minutes, signed while valid, read after | `signingCredential.untrusted`, `signingCredential.expired` | Fails. Read before it expired, it passed |
-  | The same with an RFC 3161 time stamp (DigiCert's TSA) | `timeStamp.validated`, and still `untrusted` and `expired` | Fails |
-  | Valid only from 2030, or only in 2025 | Nothing: c2patool won't sign, "the certificate was not valid at time of signing" | Not tried |
+### MediaTailor
 
-  c2patool reads the expired ones differently: it keeps
-  `signingCredential.trusted` and adds `signingCredential.expired`. Both
-  refuse them. **Not tried:** a certificate that is not valid yet when the
-  player reads it (it needs the reader's clock set back, or a tool that
-  signs without that check; changing `Date` in the page does not reach
-  c2pa-web), revocation (the demo CA publishes none), and the time stamp
-  authority in the trust list. The panel with these signers was not seen on
-  the page: the `overlay.js` behaviour is from its unit tests.
+- The playlist it stitches has no SVTA2053 `EXT-X-DATERANGE` unless the
+  session is opened with `?aws.adSignalingEnabled=true`. With it, the
+  DATERANGE has the CLASS `urn:sva:advertising-wg:ad-id-signaling`.
+- It transcodes the MP4 and never reads the ad's own playlist: what it writes
+  comes from the VAST (the `Creative` `id` and the `creative_signaling`
+  extension).
+
+### The HAND registry
+
+- A Retrieve needs no credentials, and its CORS allows any origin (it echoes
+  the request's `Origin`), so the player calls it directly: no proxy.
+- An ID it doesn't know comes back as 401 with
+  `{"message": "Unauthenticated"}`, not 404; `hand.js` reads only that as
+  "not in HAND". Any other answer is "couldn't check": another 401 (if the
+  registry started asking for a token), or a 404, which is a wrong URL (the
+  server answers it with an HTML page).
+
+### Old modules in the browser's cache
+
+Up to v0.7.1 the player's files had no `Cache-Control`, so Chrome used its
+copies of them for a while without asking. With v0.7.1's modules cached, a
+new page that imports something they don't export stops with a `SyntaxError`
+before anything runs (tried in headless Chrome). The upload now says
+`no-cache`, and the import map in `index.html` gives those modules a new URL
+(`?v=2`) for the browsers that still hold the old ones. It doesn't need a new
+number at each version. The desktop app's built-in browser doesn't show this:
+it always fetches again.
+
+### c2pa-web from a CDN (#203)
+
+c2pa-web can't be loaded from jsdelivr with an integrity hash. `+esm` is a
+bundle jsdelivr makes itself: its own header says "Do NOT use SRI with
+dynamically generated files", and it imports two more of them. So the code is
+our own copy, and in the browser it gives the same manifest store as the
+`+esm` one, for two manifests. With one bit of the wasm changed the browser
+blocks it and the check says "couldn't check the signature: couldn't read the
+manifest: Failed to fetch".
+
+### Signers the player must refuse (#162)
+
+A 1 s clip with placeholder IDs, signed once per signer with c2patool
+0.27.22; each detached manifest read in the browser by `signature.js`
+(c2pa-web 0.17.1, `trustanchors.js` as the only anchor), on 14 December 2026.
+`test/make_signer_cases.py` and `test/signer-cases.html` make and read them
+again ("How to run"); the codes are in `test/signature.test.mjs`. The script
+makes neither of the last row's certificates: c2patool would not sign with
+them, and one valid in 2030 from the demo CA is better not issued at all.
+
+| Signer | c2pa-web gives | The check |
+|---|---|---|
+| The demo producer certificate (control) | `signingCredential.trusted`; only `assertion.bmffHash.mismatch` fails | Passes |
+| A chain from another CA | `signingCredential.untrusted` | Fails, the IDs not compared |
+| Another CA with the demo CA's names (O=Qualabs, the same CNs), other keys | `signingCredential.untrusted` | Fails. The manifest's issuer is "Qualabs", but the panel shows "Signature not valid" in its place (`overlay.js`) |
+| Issued by the demo intermediate CA for three minutes, signed while valid, read after | `signingCredential.untrusted`, `signingCredential.expired` | Fails. Read before it expired, it passed |
+| The same with an RFC 3161 time stamp (DigiCert's TSA) | `timeStamp.validated`, and still `untrusted` and `expired` | Fails |
+| Valid only from 2030, or only in 2025 | Nothing: c2patool won't sign, "the certificate was not valid at time of signing" | Not tried |
+
+c2patool reads the expired ones differently: it keeps
+`signingCredential.trusted` and adds `signingCredential.expired`. Both
+refuse them.
+
+### Not tried
+
+The unit tests cover the ones marked (u).
+
+- A scenario that differs from the other failing one: both load the tampered
+  ad (#145) (u).
+- On the page, a check that could not run and an invalid signature, the
+  refused signers' included (u).
+- The signed ad's own manifest read with our copy of c2pa-web.
+- A certificate that is not valid yet when the player reads it (it needs the
+  reader's clock set back, or a tool that signs without that check; changing
+  `Date` in the page does not reach c2pa-web), revocation (the demo CA
+  publishes none), and the time stamp authority in the trust list.
+- A touch device (the seek bar is a range input, which the browser handles)
+  and a screen reader.

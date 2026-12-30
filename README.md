@@ -137,6 +137,7 @@ python -m unittest discover ad-packaging
 python -m unittest discover content
 python -m unittest discover sgai
 node --test player/test/*.test.mjs
+python -m unittest discover player/test
 ```
 
 ## The deployed demo
