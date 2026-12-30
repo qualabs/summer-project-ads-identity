@@ -79,3 +79,7 @@ jobs:
 
       - name: Player
         run: node --test player/test/*.test.mjs
+
+      # Its tools (openssl, c2patool, ffmpeg) are stand-ins in the tests
+      - name: Player's signer cases script
+        run: python -m unittest discover player/test

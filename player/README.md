@@ -821,6 +821,7 @@ manifest with the test playlists' IDs and put it there (`c2patool <any mp4>
 
 ```bash
 node --test player/test/*.test.mjs
+python -m unittest discover player/test   # make_signer_cases.py, with stand-ins for its tools
 ```
 
 The signer cases (#162) check what those unit tests can't: that the real
